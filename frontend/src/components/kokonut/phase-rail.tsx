@@ -7,7 +7,7 @@ export const FLIGHT_PHASES = [
   "Taxi",
   "Climb",
   "Cruise",
-  "TOD",
+  "TOD / Descent",
   "Approach",
   "Landed",
 ] as const;
@@ -30,11 +30,11 @@ export function PhaseRail({
 
   return (
     <div
-      className={`w-full min-w-0 overflow-x-hidden pb-3 ${className}`}
+      className={`w-full min-w-0 overflow-x-auto pb-3 ${className}`}
       aria-label="Flight phase progress"
     >
       <div
-        className="flex w-full min-w-0 items-start sm:min-w-[680px]"
+        className="flex w-full min-w-0 items-start sm:min-w-[744px]"
         role="group"
         aria-label="Flight phases"
       >
@@ -99,7 +99,14 @@ export function PhaseRail({
                         : "text-slate-500 dark:text-slate-400"
                   }`}
                 >
-                  {phase}
+                  {phase === "TOD / Descent" ? (
+                    <>
+                      <span className="sm:hidden">TOD</span>
+                      <span className="hidden sm:inline">TOD / Descent</span>
+                    </>
+                  ) : (
+                    phase
+                  )}
                 </span>
               </button>
 
