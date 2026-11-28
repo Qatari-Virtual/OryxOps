@@ -128,22 +128,25 @@ stateDiagram-v2
     Unassigned --> [*]
 ```
 
+### Key Operational Rules (MVP Scope)
+1. **Available Aircraft Definition (Unclaimed Next Routes):** An aircraft is shown as available for booking when its **next scheduled route(s) are not claimed by any other pilot**.
+2. **AP+ / TOD Stopped-Flight Takeover:** Pilots using Autopilot+ (AP+) often leave the simulator during cruise; if they do not return by Top of Descent (TOD), **OryxGate** explicitly flags the flight as `stopped`. Flagged aircraft trigger Discord alerts and become eligible for release/takeover so other pilots are not blocked.
+3. **2-Leg Booking Takeoff Enforcement (`X` Hours Rule):** When a pilot books **2 consecutive legs**, they must **take off in the aircraft within `X` hours** (configurable deadline). If no takeoff is detected by OryxGate before the deadline expires, the multi-leg reservation is automatically cancelled/released back to the available pool.
+
 ---
 
-## 4. Architectural Boundaries: OryxGate vs. OryxOps
+## 4. Architectural Boundaries: OryxGate vs. OryxOps & Direct DB
 
-To maintain clean separation of concerns and prevent code duplication:
+To maintain clean separation of concerns, prevent IF rate-limit bans, and eliminate duplicate upstream clients:
 
-1. **OryxGate Microservice (FastAPI Backend):**
-   - Single source of truth for upstream Infinite Flight v2/v3, Crew Center, and MySQL connections.
-   - Responsible for state fusion, Great Circle corridor calculations, Null Island filtering, and rate-limit shielding.
-   - Exposes REST telemetry endpoints (`GET /api/v1/fleet/live`, `GET /api/v1/fleet/stopped`).
-   - Pure, stateless observer boundary.
-2. **OryxOps WebApp (React 19 Frontend):**
-   - User-facing operations portal and EFB for pilots and staff.
-   - Built on the Qatari Virtual Al-Annabi design system with shadcn/ui and Kokonut UI.
-   - Provides intuitive UI for self-assignment, fleet inspection, live tracking, and reminder triggers.
-   - Consumes OryxGate for high-performance telemetry ($< 5\text{ms}$ cached responses).
+1. **OryxGate Microservice (Sole Proxy for All IF & Crew Center Data):**
+   - **Always call OryxGate** (see [oryxgate-api-contract.md](./oryxgate-api-contract.md)) for all Infinite Flight v2/v3 data, live fleet telemetry (`GET /api/v1/fleet/live`), stopped-at-TOD flags (`GET /api/v1/fleet/stopped`), ACARS/state-transition events (`GET /api/v1/fleet/events`), fleet claim/release (`POST /api/v1/fleet/aircraft/{id}/claim` & `/release`), pilot lookup & takeoff verification (`GET /api/v1/pilots/{id}`, `GET /api/v1/pilots/{if_user_id}/flights`), and Crew Center PIREP submission (`POST /api/v1/pireps`).
+   - **Never call Infinite Flight APIs directly** from OryxOps backend services.
+2. **OryxOps Backend & Direct DB Access:**
+   - **Call the database directly** only for OryxOps' own local operational tables: route schedules, 1-leg/2-leg bookings, `takeoff_deadline_at`, guard alerts, and audit logs.
+3. **OryxOps WebApp (React 19 Frontend):**
+   - User-facing minimal operations portal built on the Qatari Virtual Al-Annabi design system (`shadcn/ui` + Kokonut UI).
+   - Consumes OryxOps backend endpoints (which proxy IF/telemetry via OryxGate and read local operational state from DB).
 
 ---
 
