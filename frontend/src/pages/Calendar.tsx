@@ -2,14 +2,14 @@ import { useEffect, useMemo, useState, useRef, Fragment } from "react";
 import { useAppDispatch, useAppSelector } from "../store/hooks";
 import {
   fetchSchedules, createSchedule, updateSchedule, deleteSchedule,
-  approveSchedule, rejectSchedule, proposeSchedule, bulkApproveSchedules, fetchWaves,
+  approveSchedule, rejectSchedule, proposeSchedule, fetchWaves,
 } from "../store/slices/scheduleSlice";
 import { createBooking, cancelBooking } from "../store/slices/bookingSlice";
-import { fetchGroups } from "../store/slices/groupSlice";
 import { fetchAirframes, fetchAircraftTypes } from "../store/slices/aircraftSlice";
 import { fetchMyProfile } from "../store/slices/pilotSlice";
 import { api } from "../api/client";
 import aircraftImages from "../assets/aircraft_images.json";
+import { isFleetAircraft } from "../utils/aircraftCategories";
 
 interface AvailableRoute { id: number; fltnum: string; dep: string; arr: string; duration: number; notes: string | null; }
 interface PositionError { aircraftId: number; registration: string; scheduleId: number; expectedDep: string; actualDep: string; status: "ok" | "mismatch" | "ground_short"; }
@@ -31,12 +31,10 @@ function getISOWeek(dateString: string) {
 export default function Calendar() {
   const dispatch = useAppDispatch();
   const { schedules, waves, loading } = useAppSelector((s) => s.schedule);
-  const { groups } = useAppSelector((s) => s.group);
   const { airframes, types } = useAppSelector((s) => s.aircraft);
   const { currentPilot } = useAppSelector((s) => s.pilot);
   const user = useAppSelector((s: any) => s.auth.user);
 
-  const [activeGroup, setActiveGroup] = useState<number | null>(null);
   const [weekStart, setWeekStart] = useState(getWeekStart);
   const [filterAircraftId, setFilterAircraftId] = useState(0);
   const [statusFilter, setStatusFilter] = useState<string | null>("active");
@@ -57,7 +55,6 @@ export default function Calendar() {
   const [updatingTime, setUpdatingTime] = useState(false);
   const [bookings, setBookings] = useState<Record<number, any[]>>({});
   const [myBookingsFilter, setMyBookingsFilter] = useState(false);
-  const [cloning, setCloning] = useState(false);
   const [currentTime, setCurrentTime] = useState(new Date());
   const [dismissedWarnings, setDismissedWarnings] = useState<Set<string>>(() => {
     try {
@@ -68,86 +65,49 @@ export default function Calendar() {
     }
   });
   const [quota, setQuota] = useState<any>(null);
-  const [notifyingStaff, setNotifyingStaff] = useState(false);
-  const [notifyingPilots, setNotifyingPilots] = useState(false);
 
-  // Auto-Scheduler Modal State
-  const [autoScheduleModalOpen, setAutoScheduleModalOpen] = useState(false);
-  const [autoAircraftId, setAutoAircraftId] = useState<number>(0);
-  const [autoNumRoundtrips, setAutoNumRoundtrips] = useState<number>(3);
-  const [autoHaulPreference, setAutoHaulPreference] = useState<"mixed" | "short" | "long">("mixed");
-  const [autoMinHours, setAutoMinHours] = useState<number>(0);
-  const [autoMaxHours, setAutoMaxHours] = useState<number>(0);
-  const [autoStartTime, setAutoStartTime] = useState<string>(() => {
-    const d = new Date();
-    d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7));
-    if (d < new Date()) {
-      d.setUTCDate(d.getUTCDate() + 7);
+
+  // Filter airframes to strictly the 25 specified aircraft
+  const fleetAirframes = useMemo(() => {
+    return airframes.filter(a => isFleetAircraft(a.registration));
+  }, [airframes]);
+
+  const [fleetSortOrder, setFleetSortOrder] = useState<"least_flights" | "most_flights" | "registration">("least_flights");
+
+  // Flight count scheduled for each aircraft in current week (excluding cancelled & deleted)
+  const aircraftFlightCounts = useMemo(() => {
+    const counts: Record<number, number> = {};
+    for (const s of schedules) {
+      const st = s.status?.toLowerCase();
+      if (st !== "cancelled" && st !== "deleted") {
+        counts[s.aircraft_id] = (counts[s.aircraft_id] || 0) + 1;
+      }
     }
-    d.setUTCHours(8, 0, 0, 0);
-    const year = d.getUTCFullYear();
-    const month = String(d.getUTCMonth() + 1).padStart(2, '0');
-    const day = String(d.getUTCDate()).padStart(2, '0');
-    const hours = String(d.getUTCHours()).padStart(2, '0');
-    const minutes = String(d.getUTCMinutes()).padStart(2, '0');
-    return `${year}-${month}-${day}T${hours}:${minutes}`;
-  });
-  const [autoGenerating, setAutoGenerating] = useState(false);
-  const [autoErrorMsg, setAutoErrorMsg] = useState<string | null>(null);
+    return counts;
+  }, [schedules]);
 
-  const handleAutoGenerateSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!activeGroup || !autoAircraftId || !autoStartTime) return;
-
-    setAutoGenerating(true);
-    setAutoErrorMsg(null);
-
-    try {
-      const res = await api.post<{ proposed_count: number }>("/schedules/auto-generate", {
-        group_id: activeGroup,
-        aircraft_id: autoAircraftId,
-        num_roundtrips: autoNumRoundtrips,
-        haul_preference: autoHaulPreference,
-        start_time: autoStartTime,
-        min_hours: autoMinHours > 0 ? autoMinHours : null,
-        max_hours: autoMaxHours > 0 ? autoMaxHours : null,
+  const sortedFleetAirframes = useMemo(() => {
+    const list = [...fleetAirframes];
+    if (fleetSortOrder === "least_flights") {
+      return list.sort((a, b) => {
+        const countA = aircraftFlightCounts[a.id] || 0;
+        const countB = aircraftFlightCounts[b.id] || 0;
+        if (countA !== countB) return countA - countB;
+        return (a.registration || "").localeCompare(b.registration || "");
       });
-
-      alert(`Successfully generated ${res.proposed_count} draft flight legs!`);
-      setAutoScheduleModalOpen(false);
-      refreshSchedules();
-    } catch (err: any) {
-      setAutoErrorMsg(err.message || err?.response?.data?.detail || "Failed to generate schedule.");
-    } finally {
-      setAutoGenerating(false);
     }
-  };
-
-  const handleNotifyStaff = async () => {
-    setNotifyingStaff(true);
-    try {
-      const res = await api.post<{ detail: string; count: number }>("/schedules/notify-staff");
-      alert(res.detail || "Notification sent to Staff on Discord!");
-      window.dispatchEvent(new Event("refresh_notifications"));
-    } catch (err: any) {
-      alert("Failed to notify staff: " + (err?.response?.data?.detail || err.message));
-    } finally {
-      setNotifyingStaff(false);
+    if (fleetSortOrder === "most_flights") {
+      return list.sort((a, b) => {
+        const countA = aircraftFlightCounts[a.id] || 0;
+        const countB = aircraftFlightCounts[b.id] || 0;
+        if (countA !== countB) return countB - countA;
+        return (a.registration || "").localeCompare(b.registration || "");
+      });
     }
-  };
+    return list.sort((a, b) => (a.registration || "").localeCompare(b.registration || ""));
+  }, [fleetAirframes, aircraftFlightCounts, fleetSortOrder]);
 
-  const handleNotifyPilots = async () => {
-    setNotifyingPilots(true);
-    try {
-      const res = await api.post<{ detail: string; count: number }>("/schedules/notify-pilots");
-      alert(res.detail || "Notifications sent to Pilots on Discord!");
-      window.dispatchEvent(new Event("refresh_notifications"));
-    } catch (err: any) {
-      alert("Failed to notify pilots: " + (err?.response?.data?.detail || err.message));
-    } finally {
-      setNotifyingPilots(false);
-    }
-  };
+
 
   const fetchQuota = async () => {
     try {
@@ -158,30 +118,20 @@ export default function Calendar() {
     }
   };
 
-  const isExecutiveOrAdmin = Boolean(user?.is_executive || user?.is_admin);
   const days = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
   const HOUR_HEIGHT = 40;
   const HEADER_HEIGHT = 36;
 
   useEffect(() => {
-    dispatch(fetchGroups());
     dispatch(fetchAircraftTypes());
-    dispatch(fetchMyProfile());
+    dispatch(fetchAirframes());
+    if (!currentPilot) {
+      dispatch(fetchMyProfile());
+    }
     const onKeyDown = (e: KeyboardEvent) => { if (e.key === "Escape") { setPopup(null); setEditingSchedule(null); } };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, []);
-
-  useEffect(() => {
-    const activeGroupIds = groups.filter(g => g.is_active).map(g => g.id);
-    if (activeGroupIds.length > 0) {
-      if (currentPilot && currentPilot.group_id && activeGroupIds.includes(currentPilot.group_id)) {
-        setActiveGroup(currentPilot.group_id);
-      } else if (activeGroup === null || !activeGroupIds.includes(activeGroup)) {
-        setActiveGroup(activeGroupIds[0]);
-      }
-    }
-  }, [groups, currentPilot]);
+  }, [dispatch, currentPilot]);
 
   useEffect(() => {
     const timer = setInterval(() => setCurrentTime(new Date()), 60000);
@@ -189,13 +139,11 @@ export default function Calendar() {
   }, []);
 
   useEffect(() => {
-    if (activeGroup) {
-      dispatch(fetchSchedules({ group_id: activeGroup, week_start: weekStart, status: "all" }));
-      dispatch(fetchWaves({}));
-      dispatch(fetchAirframes({ group_id: activeGroup }));
-      fetchQuota();
-    }
-  }, [activeGroup, weekStart]);
+    dispatch(fetchSchedules({ week_start: weekStart, status: "all" }));
+    dispatch(fetchWaves({}));
+    dispatch(fetchAirframes());
+    fetchQuota();
+  }, [weekStart, dispatch]);
 
   // Fetch bookings for displayed schedules
   useEffect(() => {
@@ -243,6 +191,54 @@ export default function Calendar() {
     }
     return bs;
   }, [baseSchedules, filterAircraftId]);
+
+  // Calendar View single-aircraft focus: defaults to the active airframe
+  const activeCalendarAircraftId = useMemo(() => {
+    if (filterAircraftId > 0) return filterAircraftId;
+    return sortedFleetAirframes[0]?.id || fleetAirframes[0]?.id || 0;
+  }, [filterAircraftId, sortedFleetAirframes, fleetAirframes]);
+
+  const activeCalendarAircraft = useMemo(() => {
+    return sortedFleetAirframes.find(a => a.id === activeCalendarAircraftId) ||
+           fleetAirframes.find(a => a.id === activeCalendarAircraftId) ||
+           airframes.find(a => a.id === activeCalendarAircraftId);
+  }, [activeCalendarAircraftId, sortedFleetAirframes, fleetAirframes, airframes]);
+
+  const activeCalendarAircraftType = useMemo(() => {
+    if (!activeCalendarAircraft) return null;
+    return types.find(t => t.id === activeCalendarAircraft.aircraft_type_id);
+  }, [activeCalendarAircraft, types]);
+
+  const handlePrevAircraft = () => {
+    if (sortedFleetAirframes.length === 0) return;
+    const currentId = activeCalendarAircraftId;
+    const idx = sortedFleetAirframes.findIndex(a => a.id === currentId);
+    if (idx <= 0) {
+      setFilterAircraftId(sortedFleetAirframes[sortedFleetAirframes.length - 1].id);
+    } else {
+      setFilterAircraftId(sortedFleetAirframes[idx - 1].id);
+    }
+  };
+
+  const handleNextAircraft = () => {
+    if (sortedFleetAirframes.length === 0) return;
+    const currentId = activeCalendarAircraftId;
+    const idx = sortedFleetAirframes.findIndex(a => a.id === currentId);
+    if (idx === -1 || idx >= sortedFleetAirframes.length - 1) {
+      setFilterAircraftId(sortedFleetAirframes[0].id);
+    } else {
+      setFilterAircraftId(sortedFleetAirframes[idx + 1].id);
+    }
+  };
+
+  // Calendar View schedules: strictly scoped to the active single aircraft
+  const calendarSchedules = useMemo(() => {
+    let bs = baseSchedules;
+    if (activeCalendarAircraftId > 0) {
+      bs = bs.filter(s => Number(s.aircraft_id) === Number(activeCalendarAircraftId));
+    }
+    return bs;
+  }, [baseSchedules, activeCalendarAircraftId]);
 
   const sortedListSchedules = useMemo(() => {
     return [...filteredSchedules].sort((a, b) => {
@@ -318,56 +314,8 @@ export default function Calendar() {
     setWeekStart(d.toISOString().split("T")[0]);
   };
 
-  const handleClonePreviousWeek = async () => {
-    if (!activeGroup) return;
-    const prevD = new Date(weekStart + "T00:00:00Z");
-    prevD.setUTCDate(prevD.getUTCDate() - 7);
-    const prevWeekStart = prevD.toISOString().split("T")[0];
-
-    try {
-      setCloning(true);
-      const prevSchedules = await api.get<any[]>(`/schedules?group_id=${activeGroup}&week_start=${prevWeekStart}`);
-      if (!prevSchedules || prevSchedules.length === 0) {
-        alert("No schedules found in the previous week to clone.");
-        setCloning(false);
-        return;
-      }
-
-      if (confirm(`Found ${prevSchedules.length} schedules in Week ${getISOWeek(prevWeekStart)} (${prevWeekStart}). Clone them to Week ${getISOWeek(weekStart)} (${weekStart}) as drafts?`)) {
-        let clonedCount = 0;
-        for (const s of prevSchedules) {
-          if (s.status === "cancelled") continue;
-          const dep = new Date(s.scheduled_departure + "Z");
-          const arr = new Date(s.scheduled_arrival + "Z");
-          dep.setUTCDate(dep.getUTCDate() + 7);
-          arr.setUTCDate(arr.getUTCDate() + 7);
-
-          await dispatch(createSchedule({
-            group_id: activeGroup,
-            aircraft_id: s.aircraft_id,
-            route_id: s.route_id,
-            departure: s.departure,
-            arrival: s.arrival,
-            flight_number: s.flight_number,
-            scheduled_departure: dep.toISOString().slice(0, 19),
-            scheduled_arrival: arr.toISOString().slice(0, 19),
-            week_start: weekStart,
-            ground_time_minutes: s.ground_time_minutes || 60
-          }));
-          clonedCount++;
-        }
-        alert(`Successfully cloned ${clonedCount} schedules!`);
-        refreshSchedules();
-      }
-    } catch (err: any) {
-      alert("Failed to clone schedules: " + (err.message || err));
-    } finally {
-      setCloning(false);
-    }
-  };
-
   function getAircraftPosition(aircraftId: number, day: number, hour: number): string {
-    const ac = airframes.find(a => a.id === aircraftId);
+    const ac = fleetAirframes.find(a => a.id === aircraftId) || airframes.find(a => a.id === aircraftId);
     let pos = ac?.current_airport || "OTHH";
     const flights = schedules.filter(s => {
       const st = s.status?.toLowerCase();
@@ -388,7 +336,7 @@ export default function Calendar() {
     for (const s of validationSchedules) { if (!byAircraft[s.aircraft_id]) byAircraft[s.aircraft_id] = []; byAircraft[s.aircraft_id].push(s); }
     for (const [acId, flights] of Object.entries(byAircraft)) {
       const sorted = flights.sort((a, b) => new Date(a.scheduled_departure + "Z").getTime() - new Date(b.scheduled_departure + "Z").getTime());
-      const ac = airframes.find(a => a.id === Number(acId));
+      const ac = fleetAirframes.find(a => a.id === Number(acId)) || airframes.find(a => a.id === Number(acId));
       for (let i = 0; i < sorted.length; i++) {
         const f = sorted[i]; const expected = i === 0 ? (ac?.current_airport || null) : sorted[i - 1].arrival;
         if (expected && expected !== f.departure) errors.push({ aircraftId: Number(acId), registration: f.aircraft_registration || ac?.registration || `#${acId}`, scheduleId: f.id, expectedDep: expected, actualDep: f.departure, status: "mismatch" });
@@ -396,7 +344,7 @@ export default function Calendar() {
       }
     }
     return errors;
-  }, [schedules, airframes]);
+  }, [schedules, fleetAirframes, airframes]);
 
   const getWarningKey = (e: PositionError) => `${e.scheduleId}-${e.status}-${e.expectedDep}-${e.actualDep}`;
 
@@ -407,10 +355,10 @@ export default function Calendar() {
   const errorSet = useMemo(() => new Set(activeErrors.filter(e => e.status === "mismatch").map(e => e.scheduleId)), [activeErrors]);
   const groundSet = useMemo(() => new Set(activeErrors.filter(e => e.status === "ground_short").map(e => e.scheduleId)), [activeErrors]);
 
-  // Flight blocks with overlap detection
+  // Flight blocks with overlap detection (scoped to active single aircraft in calendar mode)
   const flightBlocks = useMemo((): FlightBlock[] => {
     const blocks: FlightBlock[] = [];
-    for (const s of filteredSchedules) {
+    for (const s of calendarSchedules) {
       const dep = new Date(s.scheduled_departure + "Z"); const arr = new Date(s.scheduled_arrival + "Z");
       const dCol = dep.getUTCDay() === 0 ? 6 : dep.getUTCDay() - 1; const aCol = arr.getUTCDay() === 0 ? 6 : arr.getUTCDay() - 1;
       const sh = dep.getUTCHours() + dep.getUTCMinutes() / 60; const eh = arr.getUTCHours() + arr.getUTCMinutes() / 60;
@@ -425,7 +373,7 @@ export default function Calendar() {
       for (const g of groups) { const slots: (FlightBlock | null)[] = []; for (const bl of g.sort((a, b) => a.rowStart - b.rowStart)) { let i = 0; while (slots[i] && slots[i]!.rowEnd > bl.rowStart) i++; slots[i] = bl; bl.subCol = i; } const max = slots.length; for (const bl of g) bl.maxSubCols = max; }
     }
     return blocks;
-  }, [filteredSchedules, errorSet, groundSet]);
+  }, [calendarSchedules, errorSet, groundSet]);
 
   const isPastDay = (colIdx: number) => {
     const dt = new Date(weekStart + "T00:00:00Z");
@@ -435,19 +383,6 @@ export default function Calendar() {
     const cellStr = dt.toISOString().split("T")[0];
     return cellStr < todayStr;
   };
-
-  const qualifiedTypeIds = useMemo(() => {
-    const set = new Set<number>();
-    (currentPilot?.careers ?? []).forEach((c: any) => {
-      if (c.selected_aircraft_ids) {
-        c.selected_aircraft_ids.split(",").forEach((id: string) => {
-          const n = parseInt(id.trim(), 10);
-          if (!isNaN(n)) set.add(n);
-        });
-      }
-    });
-    return set;
-  }, [currentPilot]);
 
   const scrollContainerRef = useRef<HTMLDivElement>(null);
 
@@ -466,10 +401,8 @@ export default function Calendar() {
   }, [weekStart, isCurrentWeek, loading, viewMode]);
 
   function refreshSchedules() {
-    if (activeGroup) {
-      dispatch(fetchSchedules({ group_id: activeGroup, week_start: weekStart, status: "all" }));
-      window.dispatchEvent(new Event("refresh_notifications"));
-    }
+    dispatch(fetchSchedules({ week_start: weekStart, status: "all" }));
+    window.dispatchEvent(new Event("refresh_notifications"));
   }
 
   async function openPopup(day: number, hour: number, preselectedAcId?: number) {
@@ -477,19 +410,7 @@ export default function Calendar() {
       alert("Cannot schedule flights for past dates.");
       return;
     }
-    const pid = preselectedAcId ?? (filterAircraftId > 0 ? filterAircraftId : 0);
-
-    if (pid > 0 && qualifiedTypeIds.size > 0 && !isExecutiveOrAdmin) {
-      const targetAc = airframes.find(a => a.id === pid);
-      if (targetAc && !qualifiedTypeIds.has(targetAc.aircraft_type_id)) {
-        const assignedNames = Array.from(qualifiedTypeIds)
-          .map(id => types.find(t => t.id === id)?.name)
-          .filter(Boolean)
-          .join(", ");
-        alert(`Aircraft Qualification Locked:\n\nYou are qualified to schedule [${assignedNames || "assigned aircraft"}]. You cannot draft flights for ${targetAc.registration}.`);
-        return;
-      }
-    }
+    const pid = preselectedAcId ?? (viewMode === "calendar" ? activeCalendarAircraftId : (filterAircraftId > 0 ? filterAircraftId : 0));
 
     setSelAircraftId(pid); setSelRouteId(0); setSelTime(`${String(hour).padStart(2, "0")}:00`); setSelGroundTime(60); setSelOverrideDep(""); setAvailableRoutes([]); setEditingSchedule(null);
     if (pid > 0) {
@@ -508,7 +429,7 @@ export default function Calendar() {
     const validOverride = depVal && depVal.trim().length === 4 ? depVal.trim().toUpperCase() : "";
     const pos = validOverride || getAircraftPosition(acId, d, h);
     setPopup(p => p ? { ...p, position: pos } : p);
-    const ac = airframes.find(a => a.id === acId); if (!ac) return;
+    const ac = fleetAirframes.find(a => a.id === acId) || airframes.find(a => a.id === acId); if (!ac) return;
     setLoadingRoutes(true);
     try { const all = await api.get<AvailableRoute[]>(`/routes/available?aircraft_type_id=${ac.aircraft_type_id}&departure=${pos}`); setAvailableRoutes(all); } catch { setAvailableRoutes([]); }
     setLoadingRoutes(false);
@@ -517,7 +438,7 @@ export default function Calendar() {
   const selectedRoute = availableRoutes.find(r => r.id === selRouteId);
 
   async function doCreate() {
-    if (!activeGroup || !selAircraftId || !selRouteId || !popup) return;
+    if (!selAircraftId || !selRouteId || !popup) return;
     if (isPastDay(popup.day)) {
       alert("Cannot schedule flights for past dates.");
       return;
@@ -533,7 +454,6 @@ export default function Calendar() {
     const ad = new Date(dd.getTime() + r.duration * 1000);
 
     const res = await dispatch(createSchedule({
-      group_id: activeGroup,
       aircraft_id: selAircraftId,
       route_id: r.id,
       departure: depIcao,
@@ -573,586 +493,632 @@ export default function Calendar() {
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-6">
         <div>
           <h1 className="text-3xl md:text-5xl font-bold text-brand">Schedule Calendar</h1>
-          <p className="text-xs text-gray-500 font-medium mt-1">View, draft, and manage flight schedules for active flying groups</p>
+          <p className="text-xs text-gray-500 font-medium mt-1">View, draft, and manage flight schedules for Qatar Virtual fleet</p>
         </div>
-        {activeGroup && (
-          <button
-            onClick={() => {
-              setAutoAircraftId(0);
-              setAutoErrorMsg(null);
-              setAutoScheduleModalOpen(true);
-            }}
-            className="rounded-2xl bg-gradient-to-r from-brand-dark to-brand text-white font-bold text-xs md:text-sm px-5 py-3 shadow-md hover:shadow-lg hover:-translate-y-0.5 transition-all flex items-center justify-center gap-2 cursor-pointer shrink-0"
-          >
-            <svg className="w-4 h-4 text-amber-300" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
-              <path strokeLinecap="round" strokeLinejoin="round" d="M12 6V4m0 2a2 2 0 100 4m0-4a2 2 0 110 4m-6 8a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4m6 6v10m6-2a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4" />
-            </svg>
-            <span>Auto-Schedule (Draft)</span>
-          </button>
-        )}
       </div>
 
       {/* BOX 1: Navigation & Control Box */}
-      {activeGroup && (
-        <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-4 mb-4 bg-white border border-brand-border rounded-2xl p-4 shadow-sm">
-          {/* Left: Group Selector & Week Controls */}
-          <div className="flex flex-wrap items-center gap-3">
-            <select
-              value={activeGroup ?? ""}
-              onChange={e => setActiveGroup(e.target.value ? Number(e.target.value) : null)}
-              className="border border-brand-border rounded-xl px-3 py-2 bg-white text-xs font-bold text-brand focus:outline-none focus:ring-1 focus:ring-brand cursor-pointer"
-            >
-              <option value="">Choose Group...</option>
-              {groups.filter(g => g.is_active).map(g => <option key={g.id} value={g.id}>{g.name}</option>)}
-            </select>
-
-            {/* Week Navigation */}
-            <div className="flex items-center border border-brand-border rounded-xl bg-gray-50 overflow-hidden">
-              <button
-                onClick={handlePrevWeek}
-                className="px-3 py-2 hover:bg-gray-100 border-r border-brand-border text-gray-600 transition-colors text-xs font-bold cursor-pointer"
-                title="Previous Week"
-              >
-                ←
-              </button>
-              <div className="px-3 py-2 flex items-center gap-2 select-none">
-                <span className="text-xs font-black text-brand uppercase">
-                  Week {weekNumber}
-                </span>
-                <span className="text-[10px] text-gray-500 font-semibold hidden sm:inline">
-                  ({weekDateRange})
-                </span>
-                <span
-                  className="text-[9px] font-black uppercase px-2 py-0.5 rounded-full border"
-                  style={{
-                    background: `var(--status-${weekStatus.statusKey}-bg)`,
-                    color: `var(--status-${weekStatus.statusKey}-text)`,
-                    borderColor: `var(--status-${weekStatus.statusKey}-border)`,
-                  }}
-                >
-                  {weekStatus.label}
-                </span>
-              </div>
-              <button
-                onClick={handleNextWeek}
-                className="px-3 py-2 hover:bg-gray-100 border-l border-brand-border text-gray-600 transition-colors text-xs font-bold cursor-pointer"
-                title="Next Week"
-              >
-                →
-              </button>
-            </div>
-
+      <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-4 mb-4 bg-white border border-brand-border rounded-2xl p-4 shadow-sm">
+        {/* Left: Week Controls */}
+        <div className="flex flex-wrap items-center gap-3">
+          {/* Week Navigation */}
+          <div className="flex items-center border border-brand-border rounded-xl bg-gray-50 overflow-hidden">
             <button
-              onClick={handleCurrentWeek}
-              className={`border border-brand-border hover:bg-brand-hover-bg rounded-xl px-3 py-2 text-xs font-bold transition-colors cursor-pointer ${
-                isCurrentWeek ? "bg-brand text-white border-brand hover:bg-brand" : "bg-white text-gray-600"
+              onClick={handlePrevWeek}
+              className="px-3 py-2 hover:bg-gray-100 border-r border-brand-border text-gray-600 transition-colors text-xs font-bold cursor-pointer"
+              title="Previous Week"
+            >
+              ←
+            </button>
+            <div className="px-3 py-2 flex items-center gap-2 select-none">
+              <span className="text-xs font-black text-brand uppercase">
+                Week {weekNumber}
+              </span>
+              <span className="text-[10px] text-gray-500 font-semibold hidden sm:inline">
+                ({weekDateRange})
+              </span>
+              <span
+                className="text-[9px] font-black uppercase px-2 py-0.5 rounded-full border"
+                style={{
+                  background: `var(--status-${weekStatus.statusKey}-bg)`,
+                  color: `var(--status-${weekStatus.statusKey}-text)`,
+                  borderColor: `var(--status-${weekStatus.statusKey}-border)`,
+                }}
+              >
+                {weekStatus.label}
+              </span>
+            </div>
+            <button
+              onClick={handleNextWeek}
+              className="px-3 py-2 hover:bg-gray-100 border-l border-brand-border text-gray-600 transition-colors text-xs font-bold cursor-pointer"
+              title="Next Week"
+            >
+              →
+            </button>
+          </div>
+
+          <button
+            onClick={handleCurrentWeek}
+            className={`border border-brand-border hover:bg-brand-hover-bg rounded-xl px-3 py-2 text-xs font-bold transition-colors cursor-pointer ${
+              isCurrentWeek ? "bg-brand text-white border-brand hover:bg-brand" : "bg-white text-gray-600"
+            }`}
+          >
+            Today
+          </button>
+        </div>
+
+        {/* Right: Fleet Registration Filter, Status Filter Dropdown, My Bookings, View Switcher */}
+        <div className="flex flex-wrap items-center gap-3">
+          {/* Fleet Registration Filter */}
+          <select
+            value={filterAircraftId}
+            onChange={e => setFilterAircraftId(Number(e.target.value))}
+            className="border border-brand-border rounded-xl px-3 py-2 bg-white text-xs font-semibold text-gray-600 focus:outline-none cursor-pointer"
+          >
+            <option value={0}>Fleet: All Registrations</option>
+            {sortedFleetAirframes.map(a => {
+              const t = types.find(ty => ty.id === a.aircraft_type_id);
+              const count = aircraftFlightCounts[a.id] || 0;
+              return <option key={a.id} value={a.id}>{a.registration} ({t?.name || "?"}{t?.liveryname ? ` ${t.liveryname}` : ""}) — {count} {count === 1 ? "flt" : "flts"}</option>;
+            })}
+          </select>
+
+          {/* Status Filter Dropdown */}
+          <select
+            value={statusFilter ?? "all"}
+            onChange={e => {
+              const val = e.target.value;
+              setStatusFilter(val === "all" ? null : val);
+            }}
+            className="border border-brand-border rounded-xl px-3 py-2 bg-white text-xs font-semibold text-gray-600 focus:outline-none cursor-pointer"
+          >
+            <option value="active">Status: Active Flights</option>
+            <option value="all">Status: All Statuses</option>
+            <option value="draft">Status: Drafts</option>
+            <option value="proposed">Status: Proposed</option>
+            <option value="approved">Status: Approved</option>
+            <option value="cancelled">Status: Cancelled</option>
+          </select>
+
+          {user && (
+            <button
+              onClick={() => setMyBookingsFilter(!myBookingsFilter)}
+              className={`rounded-xl text-xs font-bold border px-3 py-2 transition-colors cursor-pointer ${
+                myBookingsFilter ? "bg-blue-500 text-white border-blue-500" : "border-brand-border text-gray-600 bg-white hover:bg-brand-hover-bg"
               }`}
             >
-              Today
+              My Bookings
             </button>
-          </div>
+          )}
 
-          {/* Right: Fleet Registration Filter, Status Filter Dropdown, My Bookings, View Switcher */}
-          <div className="flex flex-wrap items-center gap-3">
-            {/* Fleet Registration Filter */}
-            <select
-              value={filterAircraftId}
-              onChange={e => setFilterAircraftId(Number(e.target.value))}
-              className="border border-brand-border rounded-xl px-3 py-2 bg-white text-xs font-semibold text-gray-600 focus:outline-none cursor-pointer"
-            >
-              <option value={0}>Fleet: All Registrations</option>
-              {airframes.map(a => {
-                const t = types.find(ty => ty.id === a.aircraft_type_id);
-                return <option key={a.id} value={a.id}>{a.registration} ({t?.name || "?"}{t?.liveryname ? ` ${t.liveryname}` : ""})</option>;
-              })}
-            </select>
-
-            {/* Status Filter Dropdown */}
-            <select
-              value={statusFilter ?? "all"}
-              onChange={e => {
-                const val = e.target.value;
-                setStatusFilter(val === "all" ? null : val);
-              }}
-              className="border border-brand-border rounded-xl px-3 py-2 bg-white text-xs font-semibold text-gray-600 focus:outline-none cursor-pointer"
-            >
-              <option value="active">Status: Active Flights</option>
-              <option value="all">Status: All Statuses</option>
-              <option value="draft">Status: Drafts</option>
-              <option value="proposed">Status: Proposed</option>
-              <option value="approved">Status: Approved</option>
-              <option value="cancelled">Status: Cancelled</option>
-            </select>
-
-            {user && (
-              <button
-                onClick={() => setMyBookingsFilter(!myBookingsFilter)}
-                className={`rounded-xl text-xs font-bold border px-3 py-2 transition-colors cursor-pointer ${
-                  myBookingsFilter ? "bg-blue-500 text-white border-blue-500" : "border-brand-border text-gray-600 bg-white hover:bg-brand-hover-bg"
-                }`}
-              >
-                My Bookings
-              </button>
-            )}
-
-            {/* View Switcher Toggle */}
-            <div
-              className="flex items-center border border-brand-border rounded-xl p-0.5"
-              style={{ background: "var(--bg-muted)" }}
-            >
-              <button
-                onClick={() => setViewMode("calendar")}
-                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
-                  viewMode === "calendar" ? "bg-brand text-white shadow-sm" : "text-gray-600 hover:text-brand"
-                }`}
-              >
-                Calendar
-              </button>
-              <button
-                onClick={() => setViewMode("list")}
-                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
-                  viewMode === "list" ? "bg-brand text-white shadow-sm" : "text-gray-600 hover:text-brand"
-                }`}
-              >
-                List View
-              </button>
-            </div>
-
-            {/* Notify Staff Button */}
+          {/* View Switcher Toggle */}
+          <div
+            className="flex items-center border border-brand-border rounded-xl p-0.5"
+            style={{ background: "var(--bg-muted)" }}
+          >
             <button
-              onClick={handleNotifyStaff}
-              disabled={notifyingStaff}
-              className="bg-brand text-white font-bold text-xs px-3.5 py-2 rounded-xl shadow-sm hover:bg-brand-light transition-all flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
-              title="Send notification to Staff on Discord about your submitted proposals"
+              onClick={() => setViewMode("calendar")}
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                viewMode === "calendar" ? "bg-brand text-white shadow-sm" : "text-gray-600 hover:text-brand"
+              }`}
             >
-              <span>🚀</span>
-              <span>{notifyingStaff ? "Sending..." : "Notify Staff"}</span>
+              Calendar
+            </button>
+            <button
+              onClick={() => setViewMode("list")}
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                viewMode === "list" ? "bg-brand text-white shadow-sm" : "text-gray-600 hover:text-brand"
+              }`}
+            >
+              List View
             </button>
           </div>
         </div>
-      )}
+      </div>
 
-      {/* BOX 2: Executive & Admin Action Box (Shown ONLY to Executive & Admin users) */}
-      {activeGroup && isExecutiveOrAdmin && (
-        <div
-          className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4 rounded-2xl p-4 shadow-sm"
-          style={{
-            background: "var(--status-warn-bg)",
-            border: "1px solid var(--status-warn-border)",
-          }}
-        >
-          <div className="flex items-center gap-2">
-            <span
-              className="text-[10px] font-black uppercase px-2.5 py-1 rounded-full tracking-wider"
-              style={{
-                background: "var(--status-proposed-bg)",
-                color: "var(--status-proposed-text)",
-                border: "1px solid var(--status-proposed-border)",
-              }}
-            >
-              Executive Controls
-            </span>
-            <span className="text-xs font-semibold hidden md:inline" style={{ color: "var(--status-warn-text)" }}>
-              Management actions for schedule automation and approval
-            </span>
-          </div>
-          <div className="flex items-center gap-3 flex-wrap">
-            <button
-              onClick={handleClonePreviousWeek}
-              disabled={cloning}
-              className="border border-brand text-brand bg-white hover:bg-brand-pale rounded-xl px-4 py-2 text-xs font-bold transition-all shadow-sm disabled:opacity-40 cursor-pointer flex items-center gap-1.5"
-              title="Clone all schedules from last week into this week"
-            >
-              <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.5">
-                <path strokeLinecap="round" strokeLinejoin="round" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z" />
-              </svg>
-              {cloning ? "Cloning..." : "Clone Last Week"}
-            </button>
-
-            <button
-              onClick={() => {
-                if (confirm("Approve all proposed flights for this week?")) {
-                  dispatch(bulkApproveSchedules({ group_id: activeGroup, week_start: weekStart })).then(refreshSchedules);
-                }
-              }}
-              className="rounded-xl bg-green-600 text-white font-bold text-xs px-4 py-2 hover:bg-green-700 transition-colors shadow-sm flex items-center justify-center gap-1.5 cursor-pointer"
-            >
-              <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.5">
-                <path strokeLinecap="round" strokeLinejoin="round" d="M9 12l2 2 4-4M7.835 4.697a3.42 3.42 0 001.946-.806 3.42 3.42 0 014.438 0 3.42 3.42 0 001.946.806 3.42 3.42 0 001.946.806 3.42 3.42 0 013.138 3.138 3.42 3.42 0 00.806 1.946 3.42 3.42 0 010 4.438 3.42 3.42 0 00-.806 1.946 3.42 3.42 0 01-3.138 3.138 3.42 3.42 0 00-1.946.806 3.42 3.42 0 01-4.438 0 3.42 3.42 0 00-1.946-.806 3.42 3.42 0 01-3.138-3.138 3.42 3.42 0 00-.806-1.946 3.42 3.42 0 010-4.438 3.42 3.42 0 00.806-1.946 3.42 3.42 0 013.138-3.138z" />
-              </svg>
-              Approve Proposed Flights
-            </button>
-
-            <button
-              onClick={handleNotifyPilots}
-              disabled={notifyingPilots}
-              className="rounded-xl bg-emerald-600 text-white font-bold text-xs px-4 py-2 hover:bg-emerald-700 transition-colors shadow-sm flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
-              title="Click to send Discord notification to pilots with their approved flights"
-            >
-              <span>🚀</span>
-              <span>{notifyingPilots ? "Notifying..." : "Notify Pilots"}</span>
-            </button>
-          </div>
+      {/* Airframe Fast-Filter Bar (Sticky Horizontal Badges) & Sort Controls */}
+      <div className="mb-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+        <div className="overflow-x-auto pb-1 flex items-center gap-1.5 flex-1 min-w-0">
+          <button
+            onClick={() => {
+              if (viewMode === "calendar") {
+                setViewMode("list");
+              }
+              setFilterAircraftId(0);
+            }}
+            className={`px-3 py-1.5 rounded-full text-xs font-bold transition-all shrink-0 cursor-pointer shadow-2xs ${
+              (viewMode === "list" && filterAircraftId === 0)
+                ? "bg-brand text-white shadow-sm"
+                : "bg-white border border-brand-border text-gray-600 hover:border-brand hover:text-brand"
+            }`}
+          >
+            All Fleet ({fleetAirframes.length})
+          </button>
+          {sortedFleetAirframes.map(ac => {
+            const isSelected = (viewMode === "calendar" ? activeCalendarAircraftId : filterAircraftId) === ac.id;
+            const acType = types.find(t => t.id === ac.aircraft_type_id);
+            const acTypeName = ac.aircraft_type_name || acType?.name || "";
+            const count = aircraftFlightCounts[ac.id] || 0;
+            return (
+              <button
+                key={`pill-${ac.id}`}
+                onClick={() => setFilterAircraftId(viewMode === "calendar" ? ac.id : (isSelected ? 0 : ac.id))}
+                className={`px-3 py-1.5 rounded-full text-xs font-bold transition-all shrink-0 cursor-pointer flex items-center gap-1.5 shadow-2xs ${
+                  isSelected
+                    ? "bg-brand text-white shadow-sm ring-2 ring-brand/30"
+                    : "bg-white border border-brand-border text-gray-700 hover:border-brand hover:text-brand"
+                }`}
+              >
+                <span>{ac.registration}</span>
+                {acTypeName && (
+                  <span className={`text-[9px] font-medium ${isSelected ? "text-white/80" : "text-gray-400"}`}>
+                    {acTypeName}
+                  </span>
+                )}
+                <span
+                  className={`text-[9px] font-extrabold px-1.5 py-0.2 rounded-full ${
+                    isSelected
+                      ? "bg-white/20 text-white"
+                      : count === 0
+                      ? "bg-amber-100 text-amber-800 border border-amber-200"
+                      : "bg-brand-pale text-brand"
+                  }`}
+                  title={`${count} flight${count === 1 ? "" : "s"} scheduled this week`}
+                >
+                  {count} {count === 1 ? "flt" : "flts"}
+                </span>
+              </button>
+            );
+          })}
         </div>
-      )}
+
+        {/* Fleet Sort Controls */}
+        <div className="flex items-center gap-1.5 shrink-0 self-end sm:self-center">
+          <span className="text-[11px] font-bold text-gray-400 uppercase tracking-wider hidden sm:inline flex items-center gap-1">
+            <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+              <path strokeLinecap="round" strokeLinejoin="round" d="M3 4h13M3 8h9m-9 4h6m4 0l4-4m0 0l4 4m-4-4v12" />
+            </svg>
+            Sort:
+          </span>
+          <select
+            value={fleetSortOrder}
+            onChange={(e) => setFleetSortOrder(e.target.value as "least_flights" | "most_flights" | "registration")}
+            className="border border-brand-border rounded-xl px-2.5 py-1.5 bg-white text-xs font-bold text-gray-700 focus:outline-none cursor-pointer shadow-2xs hover:border-brand transition-colors"
+            title="Sort fleet airframes"
+          >
+            <option value="least_flights">Fewest Flights First</option>
+            <option value="most_flights">Most Flights First</option>
+            <option value="registration">Registration (A-Z)</option>
+          </select>
+        </div>
+      </div>
 
       {/* Warnings & Errors */}
-      {activeGroup && (
-        <div className="mb-4">
-          {activeErrors.filter(e => e.status === "mismatch").map(e => {
-            const key = getWarningKey(e);
-            return (
-              <div
-                key={`e-${e.scheduleId}`}
-                className="rounded-xl px-3 py-2 text-xs font-semibold mb-1.5 shadow-sm flex items-center justify-between gap-3 hover:shadow-md transition-all duration-200"
-                style={{
-                  background: "var(--status-error-bg)",
-                  color: "var(--status-error-text)",
-                  border: "1px solid var(--status-error-border)",
-                }}
-              >
-                <div className="flex items-center gap-2">
-                  <svg className="w-4 h-4 shrink-0 opacity-80" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.5">
-                    <path strokeLinecap="round" strokeLinejoin="round" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
-                  </svg>
-                  <span>Mismatch: <strong className="font-black">{e.registration}</strong>: Expected {e.expectedDep} but flight departs {e.actualDep}</span>
-                </div>
-                <button
-                  onClick={() => {
-                    const next = new Set(dismissedWarnings);
-                    next.add(key);
-                    setDismissedWarnings(next);
-                    localStorage.setItem("dismissed_warnings", JSON.stringify(Array.from(next)));
-                  }}
-                  className="hover:bg-red-500/10 active:bg-red-500/20 p-1 rounded-lg transition-colors cursor-pointer flex items-center justify-center"
-                  title="Dismiss warning"
-                >
-                  <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.5">
-                    <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
-                  </svg>
-                </button>
+      <div className="mb-4">
+        {activeErrors.filter(e => e.status === "mismatch").map(e => {
+          const key = getWarningKey(e);
+          return (
+            <div
+              key={`e-${e.scheduleId}`}
+              className="rounded-xl px-3 py-2 text-xs font-semibold mb-1.5 shadow-sm flex items-center justify-between gap-3 hover:shadow-md transition-all duration-200"
+              style={{
+                background: "var(--status-error-bg)",
+                color: "var(--status-error-text)",
+                border: "1px solid var(--status-error-border)",
+              }}
+            >
+              <div className="flex items-center gap-2">
+                <svg className="w-4 h-4 shrink-0 opacity-80" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
+                </svg>
+                <span>Mismatch: <strong className="font-black">{e.registration}</strong>: Expected {e.expectedDep} but flight departs {e.actualDep}</span>
               </div>
-            );
-          })}
-          {activeErrors.filter(e => e.status === "ground_short").map(e => {
-            const key = getWarningKey(e);
-            return (
-              <div
-                key={`g-${e.scheduleId}`}
-                className="rounded-xl px-3 py-2 text-xs font-semibold mb-1.5 shadow-sm flex items-center justify-between gap-3 hover:shadow-md transition-all duration-200"
-                style={{
-                  background: "var(--status-warn-bg)",
-                  color: "var(--status-warn-text)",
-                  border: "1px solid var(--status-warn-border)",
-                }}
-              >
-                <div className="flex items-center gap-2">
-                  <svg className="w-4 h-4 shrink-0 opacity-80" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.5">
-                    <path strokeLinecap="round" strokeLinejoin="round" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
-                  </svg>
-                  <span>Ground warning: <strong className="font-black">{e.registration}</strong>: Ground {e.expectedDep.replace("gap:", "")} vs req {e.actualDep.replace("need:", "")}</span>
-                </div>
-                <button
-                  onClick={() => {
-                    const next = new Set(dismissedWarnings);
-                    next.add(key);
-                    setDismissedWarnings(next);
-                    localStorage.setItem("dismissed_warnings", JSON.stringify(Array.from(next)));
-                  }}
-                  className="hover:bg-amber-500/10 active:bg-amber-500/20 p-1 rounded-lg transition-colors cursor-pointer flex items-center justify-center"
-                  title="Dismiss warning"
-                >
-                  <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.5">
-                    <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
-                  </svg>
-                </button>
-              </div>
-            );
-          })}
-          {positionErrors.length > activeErrors.length && (
-            <div className="flex justify-end mt-1.5 px-1">
               <button
                 onClick={() => {
-                  setDismissedWarnings(new Set());
-                  localStorage.removeItem("dismissed_warnings");
+                  const next = new Set(dismissedWarnings);
+                  next.add(key);
+                  setDismissedWarnings(next);
+                  localStorage.setItem("dismissed_warnings", JSON.stringify(Array.from(next)));
                 }}
-                className="text-[11px] font-bold text-gray-500 hover:text-brand hover:underline cursor-pointer flex items-center gap-1 transition-colors"
+                className="hover:bg-red-500/10 active:bg-red-500/20 p-1 rounded-lg transition-colors cursor-pointer flex items-center justify-center"
+                title="Dismiss warning"
               >
-                <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.5">
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M16.023 9.348h4.992v-.001M2.985 19.644v-4.992m0 0h4.992m-4.993 0 3.181 3.183a8.25 8.25 0 0 0 13.803-3.7M4.031 9.865a8.25 8.25 0 0 1 13.803-3.7l3.181 3.182m0-4.991v4.99" />
+                <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
                 </svg>
-                Restore {positionErrors.length - activeErrors.length} dismissed warning{positionErrors.length - activeErrors.length !== 1 ? "s" : ""}
               </button>
             </div>
-          )}
-        </div>
-      )}
+          );
+        })}
+        {activeErrors.filter(e => e.status === "ground_short").map(e => {
+          const key = getWarningKey(e);
+          return (
+            <div
+              key={`g-${e.scheduleId}`}
+              className="rounded-xl px-3 py-2 text-xs font-semibold mb-1.5 shadow-sm flex items-center justify-between gap-3 hover:shadow-md transition-all duration-200"
+              style={{
+                background: "var(--status-warn-bg)",
+                color: "var(--status-warn-text)",
+                border: "1px solid var(--status-warn-border)",
+              }}
+            >
+              <div className="flex items-center gap-2">
+                <svg className="w-4 h-4 shrink-0 opacity-80" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
+                </svg>
+                <span>Ground warning: <strong className="font-black">{e.registration}</strong>: Ground {e.expectedDep.replace("gap:", "")} vs req {e.actualDep.replace("need:", "")}</span>
+              </div>
+              <button
+                onClick={() => {
+                  const next = new Set(dismissedWarnings);
+                  next.add(key);
+                  setDismissedWarnings(next);
+                  localStorage.setItem("dismissed_warnings", JSON.stringify(Array.from(next)));
+                }}
+                className="hover:bg-amber-500/10 active:bg-amber-500/20 p-1 rounded-lg transition-colors cursor-pointer flex items-center justify-center"
+                title="Dismiss warning"
+              >
+                <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
+                </svg>
+              </button>
+            </div>
+          );
+        })}
+        {positionErrors.length > activeErrors.length && (
+          <div className="flex justify-end mt-1.5 px-1">
+            <button
+              onClick={() => {
+                setDismissedWarnings(new Set());
+                localStorage.removeItem("dismissed_warnings");
+              }}
+              className="text-[11px] font-bold text-gray-500 hover:text-brand hover:underline cursor-pointer flex items-center gap-1 transition-colors"
+            >
+              <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
+                <path strokeLinecap="round" strokeLinejoin="round" d="M16.023 9.348h4.992v-.001M2.985 19.644v-4.992m0 0h4.992m-4.993 0 3.181 3.183a8.25 8.25 0 0 0 13.803-3.7M4.031 9.865a8.25 8.25 0 0 1 13.803-3.7l3.181 3.182m0-4.991v4.99" />
+              </svg>
+              Restore {positionErrors.length - activeErrors.length} dismissed warning{positionErrors.length - activeErrors.length !== 1 ? "s" : ""}
+            </button>
+          </div>
+        )}
+      </div>
 
       {/* Main Page Content */}
-      {activeGroup ? (
-        <div className="relative">
-          {loading && (
-            <div className="absolute inset-0 z-50 bg-white/70 backdrop-blur-xs flex flex-col items-center justify-center gap-3 transition-all duration-300 min-h-[400px] rounded-xl md:rounded-2xl">
-              <div className="w-10 h-10 border-4 border-brand-border border-t-brand rounded-full animate-spin"></div>
-              <p className="text-xs font-black text-brand animate-pulse uppercase tracking-wider">Loading schedules...</p>
-            </div>
-          )}
-          {viewMode === "calendar" ? (
-          /* CALENDAR GRID VIEW */
-          <div className="bg-white rounded-xl md:rounded-2xl border border-brand-border shadow-sm overflow-auto max-h-[75vh] -mx-2 md:mx-0" ref={scrollContainerRef}>
-            <div className="grid grid-cols-[45px_repeat(7,minmax(85px,1fr))] md:grid-cols-[70px_repeat(7,minmax(120px,1fr))] relative z-0 min-w-[700px] md:min-w-[900px]" style={{ minHeight: HEADER_HEIGHT + 24 * HOUR_HEIGHT }}>
-              {/* UTC Top-Left Corner Cell */}
-              <div className="border-b border-r border-brand-border bg-brand-pale p-2 text-[10px] font-bold text-gray-500 text-center sticky left-0 top-0 z-40 flex items-center justify-center" style={{ height: HEADER_HEIGHT }}>UTC</div>
-              
-              {/* Day Headers */}
-              {days.map((d, i) => {
-                const dt = new Date(weekStart + "T00:00:00Z");
-                dt.setUTCDate(dt.getUTCDate() + i);
-                return (
-                  <div key={`h-${d}`} data-day-col={i} className="border-b border-r border-brand-border bg-brand-pale p-2 text-[10px] font-bold text-gray-500 text-center sticky top-0 z-30 flex items-center justify-center" style={{ height: HEADER_HEIGHT }}>
-                    {d} {dt.getUTCDate()}/{dt.getUTCMonth() + 1}
+      <div className="relative">
+        {loading && (
+          <div className="absolute inset-0 z-50 bg-white/70 backdrop-blur-xs flex flex-col items-center justify-center gap-3 transition-all duration-300 min-h-[400px] rounded-xl md:rounded-2xl">
+            <div className="w-10 h-10 border-4 border-brand-border border-t-brand rounded-full animate-spin"></div>
+            <p className="text-xs font-black text-brand animate-pulse uppercase tracking-wider">Loading schedules...</p>
+          </div>
+        )}
+        {viewMode === "calendar" ? (
+          /* CALENDAR GRID VIEW — Focused on Single Active Aircraft */
+          <div className="flex flex-col gap-3">
+            {/* Active Aircraft Header for Calendar View */}
+            {activeCalendarAircraft && (
+              <div className="bg-gradient-to-r from-brand/10 via-brand-pale to-brand/5 border border-brand-border rounded-2xl p-3 flex flex-wrap items-center justify-between gap-3 shadow-2xs">
+                <div className="flex items-center gap-3">
+                  <div className="w-10 h-10 rounded-xl bg-brand text-white flex items-center justify-center font-black text-sm shadow-xs">
+                    ✈
                   </div>
-                );
-              })}
-              
-              {/* Grid Body Cells */}
-              {Array.from({ length: 24 }, (_, h) => (
-                <Fragment key={`row-${h}`}>
-                  <div className="border-b border-r border-brand-border p-1 text-[9px] text-gray-500 text-center font-mono bg-brand-pale flex items-center justify-center sticky left-0 z-20" style={{ height: HOUR_HEIGHT }}>
-                    {String(h).padStart(2, "0")}:00
-                  </div>
-                  {days.map((_, di) => {
-                    const isPast = isPastDay(di);
-                    return (
-                      <div
-                        key={`cell-${di}-${h}`}
-                        onClick={() => {
-                          if (isPast) {
-                            alert("Cannot schedule flights for past dates.");
-                            return;
-                          }
-                          openPopup(di, h);
-                        }}
-                        onDragOver={isPast ? undefined : handleDragOver}
-                        onDrop={isPast ? undefined : (e => handleDrop(e, di, h))}
-                        className={`border-b border-r border-brand-border transition-colors ${
-                          isPast ? "bg-gray-100/30 cursor-not-allowed" : "cursor-pointer hover:bg-brand-hover-bg/40"
-                        }`}
-                        style={{ height: HOUR_HEIGHT }}
-                      />
-                    );
-                  })}
-                </Fragment>
-              ))}
-
-              {/* Waves background blocks */}
-              {waves.map(w => {
-                const sh = Number(w.departure_window_start.split(":")[0]) + Number(w.departure_window_start.split(":")[1]) / 60;
-                const eh = Number(w.departure_window_end.split(":")[0]) + Number(w.departure_window_end.split(":")[1]) / 60;
-                const ia = w.wave_type === "arrival";
-                return (
-                  <Fragment key={`wv-container-${w.id}`}>
-                    <div 
-                      className={`absolute left-0 right-0 pointer-events-none z-[-1] border-y-2 border-dashed ${ia ? "bg-blue-100/40 border-blue-300" : "bg-green-100/40 border-green-300"}`} 
-                      style={{ 
-                        top: HEADER_HEIGHT + sh * HOUR_HEIGHT, 
-                        height: Math.max((eh - sh) * HOUR_HEIGHT, 8),
-                        gridColumnStart: 1,
-                        gridColumnEnd: 9,
-                      }}
-                    />
-                    <div 
-                      className="absolute left-0 right-0 pointer-events-none z-22" 
-                      style={{ 
-                        top: HEADER_HEIGHT + sh * HOUR_HEIGHT, 
-                        height: Math.max((eh - sh) * HOUR_HEIGHT, 8),
-                        gridColumnStart: 1,
-                        gridColumnEnd: 2,
-                      }}
-                    >
-                      <span className={`text-[7px] md:text-[8px] font-black px-1 py-0.5 rounded shadow-sm border ${ia ? "bg-blue-500 text-white border-blue-600" : "bg-green-500 text-white border-green-600"} w-[38px] md:w-[62px] text-center inline-block ml-1 mt-1 select-none`}>
-                        {ia ? "ARR" : "DEP"}
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <span className="text-xs font-black text-brand uppercase tracking-wider">Single Aircraft Timeline</span>
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-brand/10 text-brand">
+                        {aircraftFlightCounts[activeCalendarAircraft.id] || 0} flight{(aircraftFlightCounts[activeCalendarAircraft.id] || 0) === 1 ? "" : "s"} this week
                       </span>
                     </div>
-                  </Fragment>
-                );
-              })}
-
-              {/* Live UTC Hour Tracker Line */}
-              {isCurrentWeek && (
-                <div
-                  className="absolute pointer-events-none z-25 border-t-2 border-red-500 flex items-center h-0"
-                  style={{
-                    top: `${HEADER_HEIGHT + liveUTCInfo.hr * HOUR_HEIGHT}px`,
-                    gridColumnStart: liveUTCInfo.col + 2,
-                    gridColumnEnd: liveUTCInfo.col + 3,
-                    left: 0,
-                    width: '100%'
-                  }}
-                >
-                  <div className="w-2.5 h-2.5 rounded-full bg-red-500 -ml-[5px] shadow-md ring-2 ring-white" />
-                  <span className="bg-red-500 text-white text-[8px] px-1 py-0.5 rounded ml-1 font-mono font-bold shadow-sm select-none">
-                    {currentTime.getUTCHours().toString().padStart(2, "0")}:{currentTime.getUTCMinutes().toString().padStart(2, "0")}
-                  </span>
-                </div>
-              )}
-
-              {/* Flight Blocks */}
-              {flightBlocks.map(fb => {
-                const top = HEADER_HEIGHT + fb.rowStart * HOUR_HEIGHT, ht = (fb.rowEnd - fb.rowStart) * HOUR_HEIGHT;
-                const gt = fb.schedule.ground_time_minutes || 60, gtH = Math.max((gt / 60) * HOUR_HEIGHT, 8);
-                const s = fb.schedule, dur = Math.round((new Date(s.scheduled_arrival + "Z").getTime() - new Date(s.scheduled_departure + "Z").getTime()) / 360000) / 10;
-                const bkd = bookings[s.id] || [];
-                const activeBooking = bkd.find((b: any) => b.status === "booked" || b.status === "completed" || b.status === "dispatched" || b.status === "no_show");
-                const isCompleted = activeBooking?.status === "completed";
-                const isDispatched = activeBooking?.status === "dispatched";
-                const isNoShow = activeBooking?.status === "no_show";
-                const bookedBy = activeBooking
-                  ? activeBooking.departure_pilot_callsign === activeBooking.arrival_pilot_callsign
-                    ? activeBooking.departure_pilot_callsign
-                    : [activeBooking.departure_pilot_callsign, activeBooking.arrival_pilot_callsign].filter(Boolean).join(" / ")
-                  : "";
-                const hasBooking = !!activeBooking;
-                
-                const leftPct = fb.subCol * (100 / fb.maxSubCols);
-                const widthPct = (100 / fb.maxSubCols) - 0.5;
-
-                return (
-                  <div 
-                    key={`${s.id}-${fb.col}`}
-                    className="absolute z-10 pointer-events-none"
-                    style={{
-                      gridColumnStart: fb.col + 2,
-                      gridColumnEnd: fb.col + 3,
-                      top: `${top}px`,
-                      height: `${Math.max(ht + (fb.showGroundTime ? gtH : 0), 10)}px`,
-                      left: `${leftPct}%`,
-                      width: `${widthPct}%`,
-                    }}
-                  >
-                    <div
-                      className={`w-full rounded-t-lg px-1.5 py-1 text-[8px] leading-tight cursor-pointer overflow-hidden border border-b-0 pointer-events-auto font-extrabold ${
-                        s.status === "cancelled" ? "line-through opacity-70 font-semibold" : ""
-                      } hover:z-20 hover:ring-2 hover:ring-brand/30 transition-all shadow-sm`}
-                        style={{
-                          height: `${Math.max(ht, 10)}px`,
-                          background: fb.isError ? "var(--status-error-bg)" :
-                            s.status === "cancelled" ? "var(--status-cancelled-bg)" :
-                            isDispatched ? "#065f46" :
-                            isNoShow ? "#fef2f2" :
-                            isCompleted ? "var(--status-completed-bg)" :
-                            s.status === "approved" ? "var(--status-approved-bg)" :
-                            s.status === "proposed" ? "var(--status-proposed-bg)" :
-                            "var(--status-draft-bg)",
-                          color: fb.isError ? "var(--status-error-text)" :
-                            s.status === "cancelled" ? "var(--status-cancelled-text)" :
-                            isDispatched ? "#ffffff" :
-                            isNoShow ? "#991b1b" :
-                            isCompleted ? "var(--status-completed-text)" :
-                            s.status === "approved" ? "var(--status-approved-text)" :
-                            s.status === "proposed" ? "var(--status-proposed-text)" :
-                            "var(--status-draft-text)",
-                          borderColor: fb.isError ? "var(--status-error-border)" :
-                            s.status === "cancelled" ? "var(--status-cancelled-border)" :
-                            isDispatched ? "#047857" :
-                            isNoShow ? "#fecaca" :
-                            isCompleted ? "var(--status-completed-border)" :
-                            s.status === "approved" ? "var(--status-approved-border)" :
-                            s.status === "proposed" ? "var(--status-proposed-border)" :
-                            "var(--status-draft-border)",
-                        }}
-                      onClick={e => { e.stopPropagation(); setEditingSchedule(s); }}
-                      draggable
-                      onDragStart={e => handleDragStart(e, s.id)}
-                      onDragEnd={handleDragEnd}
-                      title={`${s.departure}→${s.arrival} | ${s.aircraft_registration} | ${isDispatched ? "In flight" : isNoShow ? "No show" : s.status} | ${dur}h\nBy: ${s.created_by_name || "?"}${s.approved_by ? ` | Appr: #${s.approved_by}` : ""}${hasBooking ? `\n${isDispatched ? 'In flight' : isNoShow ? 'No show' : isCompleted ? 'Completed' : 'Booked'}: ${bookedBy}` : ""}${fb.isError ? '\n⚠ Mismatch' : ''}${fb.isGroundIssue ? '\n⚠ GT short' : ''}\nDrag to move`}
-                    >
-                      <div className="font-bold truncate flex items-center gap-0.5">
-                        {s.aircraft_registration}
-                        {s.approved_by && <span title="Approved" className="text-[8px] font-black text-emerald-800 bg-emerald-200/60 px-1 rounded">✓</span>}
-                        {(() => {
-                          const activeBooking = bkd.find((b: any) => b.status === "booked" || b.status === "completed" || b.status === "dispatched" || b.status === "no_show");
-                          if (!activeBooking) return null;
-                          const pilotsToShow = [];
-                          if (activeBooking.departure_pilot_id) {
-                            pilotsToShow.push({
-                              id: activeBooking.id,
-                              pilot_id: activeBooking.departure_pilot_id,
-                              pilot_callsign: activeBooking.departure_pilot_callsign,
-                              pilot_avatar: activeBooking.departure_pilot_avatar,
-                              type: "dep",
-                              label: "DEP"
-                            });
-                          }
-                          if (activeBooking.arrival_pilot_id && activeBooking.arrival_pilot_id !== activeBooking.departure_pilot_id) {
-                            pilotsToShow.push({
-                              id: activeBooking.id,
-                              pilot_id: activeBooking.arrival_pilot_id,
-                              pilot_callsign: activeBooking.arrival_pilot_callsign,
-                              pilot_avatar: activeBooking.arrival_pilot_avatar,
-                              type: "arr",
-                              label: "ARR"
-                            });
-                          }
-                          if (activeBooking.departure_pilot_id === activeBooking.arrival_pilot_id) {
-                            if (pilotsToShow[0]) pilotsToShow[0].label = "Full";
-                          }
-                          return (
-                            <div className="flex -space-x-1.5 items-center">
-                              {pilotsToShow.map((p) => {
-                                const callsign = p.pilot_callsign || "?";
-                                const letter = callsign[0]?.toUpperCase() || "?";
-                                const typeLabel = p.label === "DEP" ? "DEP Only" : p.label === "ARR" ? "ARR Only" : "Full Flight";
-                                return (
-                                  <span 
-                                    key={`${p.id}-${p.type}`}
-                                    className="relative flex-shrink-0 ml-0.5 w-4.5 h-4.5 inline-flex select-none" 
-                                    title={`Booked by ${callsign} (${typeLabel})`}
-                                  >
-                                    {p.pilot_avatar ? (
-                                      <img 
-                                        src={p.pilot_avatar} 
-                                        alt={callsign} 
-                                        className="w-full h-full rounded-full object-cover border border-blue-400 bg-blue-100"
-                                        onError={(e) => {
-                                          e.currentTarget.style.display = "none";
-                                          const fallbackEl = e.currentTarget.parentElement?.querySelector(".avatar-fallback") as HTMLElement;
-                                          if (fallbackEl) fallbackEl.style.display = "inline-flex";
-                                        }}
-                                      />
-                                    ) : null}
-                                    <span 
-                                      className="avatar-fallback w-full h-full rounded-full bg-blue-150 border border-blue-400 text-blue-900 text-[8px] font-black inline-flex items-center justify-center"
-                                      style={{ display: p.pilot_avatar ? "none" : "inline-flex" }}
-                                    >
-                                      {letter}
-                                    </span>
-                                  </span>
-                                );
-                              })}
-                            </div>
-                          );
-                        })()}
-                      </div>
-                      <div className="truncate font-semibold">{s.departure}→{s.arrival} <span className="opacity-60">{dur}h</span></div>
-                      <div className="truncate opacity-75">{s.flight_number || `#${s.id}`} · {isDispatched ? "In flight" : isNoShow ? "No show" : isCompleted ? "completed" : activeBooking ? "Booked" : s.status}</div>
+                    <div className="flex items-center gap-2 mt-0.5">
+                      <h3 className="text-base font-black text-gray-900">{activeCalendarAircraft.registration}</h3>
+                      <span className="text-xs font-bold text-gray-500">
+                        {activeCalendarAircraft.aircraft_type_name || activeCalendarAircraftType?.name || "Aircraft"}
+                        {activeCalendarAircraftType?.liveryname ? ` (${activeCalendarAircraftType.liveryname})` : ""}
+                      </span>
+                      <span className="text-[10px] font-bold text-gray-400 bg-white border border-brand-border px-1.5 py-0.5 rounded">
+                        Parked: {activeCalendarAircraft.current_airport || "OTHH"}
+                      </span>
                     </div>
-                    {fb.showGroundTime && (
-                      <div
-                        className="w-full rounded-b-lg border border-dashed flex items-center justify-center text-[7px] overflow-hidden font-semibold"
-                        style={{
-                          height: `${gtH}px`,
-                          background: fb.isGroundIssue ? "var(--status-ground-err-bg)" : "var(--status-ground-ok-bg)",
-                          color: fb.isGroundIssue ? "var(--status-ground-err-text)" : "var(--status-ground-ok-text)",
-                          borderColor: fb.isGroundIssue ? "var(--status-ground-err-border)" : "var(--status-ground-ok-border)",
+                  </div>
+                </div>
+
+                {/* Prev / Next Navigation Controls */}
+                <div className="flex items-center gap-2">
+                  <button
+                    onClick={handlePrevAircraft}
+                    className="px-3 py-1.5 rounded-xl border border-brand-border bg-white text-xs font-bold text-gray-700 hover:bg-brand hover:text-white transition-all shadow-2xs flex items-center gap-1 cursor-pointer"
+                    title="Switch to previous aircraft"
+                  >
+                    <span>←</span>
+                    <span className="hidden sm:inline">Prev Aircraft</span>
+                  </button>
+                  <button
+                    onClick={handleNextAircraft}
+                    className="px-3 py-1.5 rounded-xl border border-brand-border bg-white text-xs font-bold text-gray-700 hover:bg-brand hover:text-white transition-all shadow-2xs flex items-center gap-1 cursor-pointer"
+                    title="Switch to next aircraft"
+                  >
+                    <span className="hidden sm:inline">Next Aircraft</span>
+                    <span>→</span>
+                  </button>
+                </div>
+              </div>
+            )}
+
+            <div className="bg-white rounded-xl md:rounded-2xl border border-brand-border shadow-sm overflow-auto max-h-[75vh] -mx-2 md:mx-0" ref={scrollContainerRef}>
+              <div className="grid grid-cols-[45px_repeat(7,minmax(85px,1fr))] md:grid-cols-[70px_repeat(7,minmax(120px,1fr))] relative z-0 min-w-[700px] md:min-w-[900px]" style={{ minHeight: HEADER_HEIGHT + 24 * HOUR_HEIGHT }}>
+                {/* UTC Top-Left Corner Cell */}
+                <div className="border-b border-r border-brand-border bg-brand-pale p-2 text-[10px] font-bold text-gray-500 text-center sticky left-0 top-0 z-40 flex items-center justify-center" style={{ height: HEADER_HEIGHT }}>UTC</div>
+                
+                {/* Day Headers */}
+                {days.map((d, i) => {
+                  const dt = new Date(weekStart + "T00:00:00Z");
+                  dt.setUTCDate(dt.getUTCDate() + i);
+                  return (
+                    <div key={`h-${d}`} data-day-col={i} className="border-b border-r border-brand-border bg-brand-pale p-2 text-[10px] font-bold text-gray-500 text-center sticky top-0 z-30 flex items-center justify-center" style={{ height: HEADER_HEIGHT }}>
+                      {d} {dt.getUTCDate()}/{dt.getUTCMonth() + 1}
+                    </div>
+                  );
+                })}
+                
+                {/* Grid Body Cells */}
+                {Array.from({ length: 24 }, (_, h) => (
+                  <Fragment key={`row-${h}`}>
+                    <div className="border-b border-r border-brand-border p-1 text-[9px] text-gray-500 text-center font-mono bg-brand-pale flex items-center justify-center sticky left-0 z-20" style={{ height: HOUR_HEIGHT }}>
+                      {String(h).padStart(2, "0")}:00
+                    </div>
+                    {days.map((_, di) => {
+                      const isPast = isPastDay(di);
+                      return (
+                        <div
+                          key={`cell-${di}-${h}`}
+                          onClick={() => {
+                            if (isPast) {
+                              alert("Cannot schedule flights for past dates.");
+                              return;
+                            }
+                            openPopup(di, h);
+                          }}
+                          onDragOver={isPast ? undefined : handleDragOver}
+                          onDrop={isPast ? undefined : (e => handleDrop(e, di, h))}
+                          className={`border-b border-r border-brand-border transition-colors ${
+                            isPast ? "bg-gray-100/30 cursor-not-allowed" : "cursor-pointer hover:bg-brand-hover-bg/40"
+                          }`}
+                          style={{ height: HOUR_HEIGHT }}
+                        />
+                      );
+                    })}
+                  </Fragment>
+                ))}
+
+                {/* Waves background blocks */}
+                {waves.map(w => {
+                  const sh = Number(w.departure_window_start.split(":")[0]) + Number(w.departure_window_start.split(":")[1]) / 60;
+                  const eh = Number(w.departure_window_end.split(":")[0]) + Number(w.departure_window_end.split(":")[1]) / 60;
+                  const ia = w.wave_type === "arrival";
+                  return (
+                    <Fragment key={`wv-container-${w.id}`}>
+                      <div 
+                        className={`absolute left-0 right-0 pointer-events-none z-[-1] border-y-2 border-dashed ${ia ? "bg-blue-100/40 border-blue-300" : "bg-green-100/40 border-green-300"}`} 
+                        style={{ 
+                          top: HEADER_HEIGHT + sh * HOUR_HEIGHT, 
+                          height: Math.max((eh - sh) * HOUR_HEIGHT, 8),
+                          gridColumnStart: 1,
+                          gridColumnEnd: 9,
+                        }}
+                      />
+                      <div 
+                        className="absolute left-0 right-0 pointer-events-none z-22" 
+                        style={{ 
+                          top: HEADER_HEIGHT + sh * HOUR_HEIGHT, 
+                          height: Math.max((eh - sh) * HOUR_HEIGHT, 8),
+                          gridColumnStart: 1,
+                          gridColumnEnd: 2,
                         }}
                       >
-                        {gtH >= 10 ? `GT ${gt}m` : ""}
+                        <span className={`text-[7px] md:text-[8px] font-black px-1 py-0.5 rounded shadow-sm border ${ia ? "bg-blue-500 text-white border-blue-600" : "bg-green-500 text-white border-green-600"} w-[38px] md:w-[62px] text-center inline-block ml-1 mt-1 select-none`}>
+                          {ia ? "ARR" : "DEP"}
+                        </span>
                       </div>
-                    )}
+                    </Fragment>
+                  );
+                })}
+
+                {/* Live UTC Hour Tracker Line */}
+                {isCurrentWeek && (
+                  <div
+                    className="absolute pointer-events-none z-25 border-t-2 border-red-500 flex items-center h-0"
+                    style={{
+                      top: `${HEADER_HEIGHT + liveUTCInfo.hr * HOUR_HEIGHT}px`,
+                      gridColumnStart: liveUTCInfo.col + 2,
+                      gridColumnEnd: liveUTCInfo.col + 3,
+                      left: 0,
+                      width: '100%'
+                    }}
+                  >
+                    <div className="w-2.5 h-2.5 rounded-full bg-red-500 -ml-[5px] shadow-md ring-2 ring-white" />
+                    <span className="bg-red-500 text-white text-[8px] px-1 py-0.5 rounded ml-1 font-mono font-bold shadow-sm select-none">
+                      {currentTime.getUTCHours().toString().padStart(2, "0")}:{currentTime.getUTCMinutes().toString().padStart(2, "0")}
+                    </span>
                   </div>
-                );
-              })}
+                )}
+
+                {/* Flight Blocks */}
+                {flightBlocks.map((fb, idx) => {
+                  const s = fb.schedule;
+                  const top = HEADER_HEIGHT + fb.rowStart * HOUR_HEIGHT;
+                  const height = Math.max((fb.rowEnd - fb.rowStart) * HOUR_HEIGHT, 22);
+                  const isPast = isPastDay(fb.col);
+                  const dur = Math.round((new Date(s.scheduled_arrival + "Z").getTime() - new Date(s.scheduled_departure + "Z").getTime()) / 360000) / 10;
+                  const gt = s.ground_time_minutes || 60;
+                  const gtH = (gt / 60) * HOUR_HEIGHT;
+
+                  const bkd = bookings[s.id] || [];
+                  const activeBooking = bkd.find((b: any) => b.status === "booked" || b.status === "completed" || b.status === "dispatched" || b.status === "no_show");
+                  const hasBooking = Boolean(activeBooking);
+                  const bookedBy = activeBooking ? activeBooking.departure_pilot_callsign || activeBooking.arrival_pilot_callsign || "Booked" : "";
+                  const isCompleted = activeBooking?.status === "completed";
+                  const isDispatched = activeBooking?.status === "dispatched";
+                  const isNoShow = activeBooking?.status === "no_show";
+
+                  const statusKey =
+                    fb.isError ? "error" :
+                    s.status === "cancelled" ? "cancelled" :
+                    isCompleted ? "completed" :
+                    isNoShow ? "error" :
+                    hasBooking ? "booked" :
+                    s.status === "approved" ? "approved" :
+                    s.status === "proposed" ? "proposed" :
+                    "draft";
+
+                  const colWidthPercent = 100 / fb.maxSubCols;
+                  const leftPercent = fb.subCol * colWidthPercent;
+
+                  return (
+                    <div
+                      key={`fb-${s.id}-${idx}`}
+                      draggable={!isPast}
+                      onDragStart={isPast ? undefined : (e => handleDragStart(e, s.id))}
+                      onDragEnd={isPast ? undefined : handleDragEnd}
+                      onClick={(e) => { e.stopPropagation(); setEditingSchedule(s); }}
+                      className={`absolute z-10 transition-all select-none p-1 flex flex-col justify-between ${
+                        isPast ? "cursor-pointer opacity-80" : "cursor-pointer hover:z-30 hover:scale-[1.01]"
+                      }`}
+                      style={{
+                        top: `${top}px`,
+                        height: `${height + (fb.showGroundTime ? gtH : 0)}px`,
+                        gridColumnStart: fb.col + 2,
+                        gridColumnEnd: fb.col + 3,
+                        left: `${leftPercent}%`,
+                        width: `${colWidthPercent}%`,
+                      }}
+                    >
+                      {/* Borderless modern flight card */}
+                      <div
+                        className="w-full rounded-xl shadow-xs hover:shadow-md transition-shadow p-1.5 md:p-2 flex flex-col justify-between overflow-hidden text-[10px] md:text-[11px]"
+                        style={{
+                          height: `${height}px`,
+                          background: `var(--status-${statusKey}-bg)`,
+                          color: `var(--status-${statusKey}-text)`,
+                        }}
+                        title={`${s.departure}→${s.arrival} | ${s.flight_number || `#${s.id}`} | ${s.aircraft_registration} | ${dur}h | ${isDispatched ? "In flight" : isNoShow ? "No show" : s.status}\nBy: ${s.created_by_name || "?"}${s.approved_by ? ` | Appr: #${s.approved_by}` : ""}${hasBooking ? `\n${isDispatched ? 'In flight' : isNoShow ? 'No show' : isCompleted ? 'Completed' : 'Booked'}: ${bookedBy}` : ""}${fb.isError ? '\n⚠ Mismatch' : ''}${fb.isGroundIssue ? '\n⚠ GT short' : ''}\nClick to edit · Drag to move`}
+                      >
+                        {/* Top row: Departure -> Arrival & Duration */}
+                        <div className="flex items-center justify-between gap-1">
+                          <div className="flex items-center gap-1 font-black tracking-tight truncate text-xs md:text-[12.5px]">
+                            <span>{s.departure}</span>
+                            <span className="opacity-60 text-[10px]">➔</span>
+                            <span>{s.arrival}</span>
+                            {s.approved_by && (
+                              <span title="Approved" className="text-[9px] font-black text-emerald-800 bg-emerald-200/70 px-1 py-0.2 rounded ml-0.5">✓</span>
+                            )}
+                          </div>
+                          <span className="text-[10px] font-extrabold opacity-80 shrink-0 font-mono">
+                            {dur}h
+                          </span>
+                        </div>
+
+                        {/* Middle row: Flight Number & Status / Pilot Badges */}
+                        <div className="flex items-center justify-between gap-1 my-0.5">
+                          <span className="font-bold text-[10px] md:text-[11px] truncate opacity-90">
+                            {s.flight_number || `#${s.id}`}
+                          </span>
+                          
+                          {/* Pilots or Status Tag */}
+                          <div className="flex items-center gap-1 shrink-0">
+                            {(() => {
+                              const activeBooking = bkd.find((b: any) => b.status === "booked" || b.status === "completed" || b.status === "dispatched" || b.status === "no_show");
+                              if (!activeBooking) {
+                                return (
+                                  <span className="text-[8.5px] font-black uppercase tracking-wider px-1.5 py-0.5 rounded bg-black/10">
+                                    {s.status}
+                                  </span>
+                                );
+                              }
+                              const pilotsToShow = [];
+                              if (activeBooking.departure_pilot_id) {
+                                pilotsToShow.push({
+                                  id: activeBooking.id,
+                                  pilot_id: activeBooking.departure_pilot_id,
+                                  pilot_callsign: activeBooking.departure_pilot_callsign,
+                                  pilot_avatar: activeBooking.departure_pilot_avatar,
+                                  type: "dep",
+                                  label: "DEP"
+                                });
+                              }
+                              if (activeBooking.arrival_pilot_id && activeBooking.arrival_pilot_id !== activeBooking.departure_pilot_id) {
+                                pilotsToShow.push({
+                                  id: activeBooking.id,
+                                  pilot_id: activeBooking.arrival_pilot_id,
+                                  pilot_callsign: activeBooking.arrival_pilot_callsign,
+                                  pilot_avatar: activeBooking.arrival_pilot_avatar,
+                                  type: "arr",
+                                  label: "ARR"
+                                });
+                              }
+                              return (
+                                <div className="flex -space-x-1.5 items-center">
+                                  {pilotsToShow.map((p) => {
+                                    const callsign = p.pilot_callsign || "?";
+                                    const letter = callsign[0]?.toUpperCase() || "?";
+                                    const typeLabel = p.label === "DEP" ? "DEP Only" : p.label === "ARR" ? "ARR Only" : "Full Flight";
+                                    return (
+                                      <span 
+                                        key={`${p.id}-${p.type}`}
+                                        className="relative flex-shrink-0 ml-0.5 w-5 h-5 inline-flex select-none" 
+                                        title={`Booked by ${callsign} (${typeLabel})`}
+                                      >
+                                        {p.pilot_avatar ? (
+                                          <img 
+                                            src={p.pilot_avatar} 
+                                            alt={callsign} 
+                                            className="w-full h-full rounded-full object-cover border border-blue-400 bg-blue-100 shadow-2xs"
+                                            onError={(e) => {
+                                              e.currentTarget.style.display = "none";
+                                              const fallbackEl = e.currentTarget.parentElement?.querySelector(".avatar-fallback") as HTMLElement;
+                                              if (fallbackEl) fallbackEl.style.display = "inline-flex";
+                                            }}
+                                          />
+                                        ) : null}
+                                        <span 
+                                          className="avatar-fallback w-full h-full rounded-full bg-blue-150 border border-blue-400 text-blue-900 text-[8px] font-black inline-flex items-center justify-center"
+                                          style={{ display: p.pilot_avatar ? "none" : "inline-flex" }}
+                                        >
+                                          {letter}
+                                        </span>
+                                      </span>
+                                    );
+                                  })}
+                                </div>
+                              );
+                            })()}
+                          </div>
+                        </div>
+
+                        {/* Bottom row: Time & Booking status */}
+                        {height >= 50 && (
+                          <div className="flex items-center justify-between text-[9px] font-medium opacity-75 truncate pt-0.5 border-t border-black/5">
+                            <span>{s.scheduled_departure ? new Date(s.scheduled_departure + "Z").toISOString().substring(11, 16) : ""}Z</span>
+                            <span>{isDispatched ? "In flight" : isNoShow ? "No show" : isCompleted ? "Completed" : activeBooking ? (bookedBy || "Booked") : s.status}</span>
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Clean borderless ground time connector */}
+                      {fb.showGroundTime && (
+                        <div
+                          className="w-full rounded-lg flex items-center justify-center text-[8px] font-bold overflow-hidden mt-0.5 shadow-2xs"
+                          style={{
+                            height: `${gtH}px`,
+                            background: fb.isGroundIssue ? "var(--status-ground-err-bg)" : "var(--status-ground-ok-bg)",
+                            color: fb.isGroundIssue ? "var(--status-ground-err-text)" : "var(--status-ground-ok-text)",
+                          }}
+                        >
+                          {gtH >= 12 ? `GT ${gt}m` : ""}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
             </div>
           </div>
         ) : (
@@ -1160,13 +1126,13 @@ export default function Calendar() {
           <div className="bg-white rounded-xl md:rounded-2xl border border-brand-border shadow-sm overflow-auto max-h-[75vh] -mx-2 md:mx-0" ref={scrollContainerRef}>
             {(() => {
               const listAirframes = filterAircraftId > 0
-                ? airframes.filter(a => Number(a.id) === Number(filterAircraftId))
-                : airframes;
+                ? sortedFleetAirframes.filter(a => Number(a.id) === Number(filterAircraftId))
+                : sortedFleetAirframes;
 
               if (listAirframes.length === 0) {
                 return (
                   <div className="text-center py-12 text-gray-400 font-semibold bg-white rounded-2xl border border-dashed border-gray-200 m-4">
-                    No aircraft found for this flying group.
+                    No fleet aircraft found.
                   </div>
                 );
               }
@@ -1240,7 +1206,7 @@ export default function Calendar() {
                         {/* Single + ADD FLIGHT Button or Locked Badge for Past Dates */}
                         {isPastDay(colIdx) ? (
                           <div
-                            className="w-full flex items-center justify-center gap-1 py-1 px-2 rounded-lg border border-brand-border/40 text-gray-400/60 text-[9px] font-extrabold uppercase tracking-wider cursor-not-allowed select-none bg-brand-pale/40"
+                            className="flex items-center justify-center gap-1 py-0.5 px-2 rounded-md text-gray-400 text-[9px] font-extrabold uppercase tracking-wider cursor-not-allowed select-none bg-black/5"
                             title="Cannot schedule flights for past dates"
                           >
                             <span>🔒</span>
@@ -1249,10 +1215,9 @@ export default function Calendar() {
                         ) : (
                           <button
                             onClick={() => openPopup(colIdx, 12)}
-                            className="w-full flex items-center justify-center gap-1 py-1 px-2 rounded-lg border border-dashed border-brand-border text-brand/60 hover:text-brand hover:border-brand hover:bg-brand/5 text-[9px] font-black uppercase tracking-wider transition-all cursor-pointer"
+                            className="flex items-center justify-center gap-1 text-[9px] font-black uppercase tracking-wider text-brand/70 hover:text-brand hover:underline transition-all cursor-pointer py-0.5 px-1"
                           >
-                            <span className="text-xs font-black">+</span>
-                            <span>ADD FLIGHT</span>
+                            <span>+ ADD FLIGHT</span>
                           </button>
                         )}
                       </div>
@@ -1297,10 +1262,22 @@ export default function Calendar() {
                               )}
                             </div>
 
-                            {/* Bottom: Registration & Model */}
+                            {/* Bottom: Registration & Model & Week Flight Count */}
                             <div className="p-1 md:p-2 bg-brand-pale/50 border-t border-brand-border/60 flex flex-col md:flex-row md:items-center md:justify-between gap-0.5 md:gap-1 text-[10px] md:text-[11px] min-w-0 flex-1 justify-center items-center">
-                              <span className="font-black text-brand tracking-wide truncate w-full md:w-auto text-center md:text-left">{ac.registration}</span>
-                              <span className="font-bold text-gray-500 text-[9px] md:text-[10px] truncate w-full md:w-auto text-center md:text-left">{acTypeName}</span>
+                              <div className="flex flex-col min-w-0 text-center md:text-left">
+                                <span className="font-black text-brand tracking-wide truncate">{ac.registration}</span>
+                                <span className="font-bold text-gray-500 text-[9px] md:text-[10px] truncate">{acTypeName}</span>
+                              </div>
+                              <span
+                                className={`text-[9px] font-black px-1.5 py-0.5 rounded-full shrink-0 ${
+                                  (aircraftFlightCounts[ac.id] || 0) === 0
+                                    ? "bg-amber-100 text-amber-800 border border-amber-200"
+                                    : "bg-brand/10 text-brand"
+                                }`}
+                                title={`${aircraftFlightCounts[ac.id] || 0} flights scheduled this week`}
+                              >
+                                {aircraftFlightCounts[ac.id] || 0} {(aircraftFlightCounts[ac.id] || 0) === 1 ? "flt" : "flts"}
+                              </span>
                             </div>
                           </div>
                         </div>
@@ -1343,18 +1320,9 @@ export default function Calendar() {
                                   const isCompleted = activeBooking?.status === "completed";
                                   const isDispatched = activeBooking?.status === "dispatched";
                                   const isNoShow = activeBooking?.status === "no_show";
+                                  const isBooked = activeBooking && !isCompleted && !isDispatched && !isNoShow;
                                   const hasError = errorSet.has(s.id);
                                   const hasGroundIssue = groundSet.has(s.id);
-
-                                  const statusKey =
-                                    hasError ? "error" :
-                                    s.status === "cancelled" ? "cancelled" :
-                                    isCompleted ? "completed" :
-                                    s.status === "approved" ? "approved" :
-                                    s.status === "proposed" ? "proposed" :
-                                    "draft";
-
-                                  const textColor = s.status === "cancelled" ? "opacity-60" : "";
 
                                   const pilotsToShow: { pilot_id: number; callsign: string; avatar: string | null; label: string }[] = [];
                                   if (activeBooking) {
@@ -1365,7 +1333,6 @@ export default function Calendar() {
                                       pilotsToShow.push({ pilot_id: activeBooking.arrival_pilot_id, callsign: activeBooking.arrival_pilot_callsign || "?", avatar: activeBooking.arrival_pilot_avatar || null, label: "ARR" });
                                     }
                                   }
-
                                   const depStr = `${String(depDate.getUTCHours()).padStart(2, "0")}:${String(depDate.getUTCMinutes()).padStart(2, "0")} UTC`;
                                   const arrStr = `${String(arrDate.getUTCHours()).padStart(2, "0")}:${String(arrDate.getUTCMinutes()).padStart(2, "0")} UTC`;
 
@@ -1373,95 +1340,86 @@ export default function Calendar() {
                                     <button
                                       key={s.id}
                                       onClick={() => setEditingSchedule(s)}
-                                      className={`w-[220px] shrink-0 text-left rounded-xl border-2 border-l-4 shadow-xs hover:shadow-md transition-all cursor-pointer overflow-hidden p-2.5 flex flex-col justify-between h-full min-h-0 space-y-1 ${
-                                        hasError ? "border-l-rose-500" :
-                                        s.status === "cancelled" ? "border-l-slate-400" :
-                                        isCompleted ? "border-l-indigo-500" :
-                                        s.status === "approved" ? "border-l-emerald-500" :
-                                        s.status === "proposed" ? "border-l-amber-500" :
-                                        "border-l-sky-500"
+                                      className={`w-[220px] shrink-0 text-left rounded-2xl border-2 shadow-xs hover:shadow-md transition-all cursor-pointer overflow-hidden p-3.5 flex flex-col justify-between h-full min-h-0 space-y-2 ${
+                                        hasError ? "bg-rose-50/70 border-rose-300" :
+                                        s.status === "cancelled" ? "bg-slate-50 border-slate-300 opacity-60" :
+                                        isCompleted ? "bg-[#eef2ff] border-[#c7d2fe]" :
+                                        isDispatched ? "bg-[#f5f3ff] border-[#ddd6fe]" :
+                                        isNoShow ? "bg-rose-50/70 border-rose-300" :
+                                        isBooked || s.status === "approved" ? "bg-[#f0fdf4] border-[#86efac]" :
+                                        s.status === "proposed" ? "bg-[#fefce8] border-[#fde047]" :
+                                        "bg-[#f0f9ff] border-[#bae6fd]"
                                       }`}
-                                      style={{
-                                        background: `var(--status-${statusKey}-bg)`,
-                                        borderColor: `var(--status-${statusKey}-border)`,
-                                      }}
+                                      title={`${s.departure}→${s.arrival} | ${s.aircraft_registration} | ${isDispatched ? "In flight" : isNoShow ? "No show" : s.status} | ${dur}h\nBy: ${s.created_by_name || "?"}${s.approved_by ? ` | Appr: #${s.approved_by}` : ""}\nClick to view/manage`}
                                     >
-                                      {/* Flight Number & Unified Status */}
-                                      <div className="flex items-center justify-between gap-2 min-w-0">
-                                        <span className={`text-xs font-black tracking-tight truncate ${textColor}`} style={{ color: `var(--status-${statusKey}-text)` }}>
+                                      {/* Top Row: Flight Number (Left) & Status Badge (Right) */}
+                                      <div className="flex items-center justify-between gap-1">
+                                        <span className="font-extrabold text-base text-[#0f2942] tracking-tight truncate">
                                           {s.flight_number || `#${s.id}`}
                                         </span>
-                                        {(() => {
-                                          if (isDispatched) return (
-                                            <span className="badge badge-success badge-xs font-bold">In flight</span>
-                                          );
-                                          if (isNoShow) return (
-                                            <span className="badge badge-error badge-xs font-bold">No show</span>
-                                          );
-                                          if (activeBooking && !isCompleted) return (
-                                            <span className="badge badge-warning badge-xs font-bold">Booked</span>
-                                          );
-                                          return (
-                                            <span
-                                              className="text-[9px] font-black uppercase px-2 py-0.5 rounded-full shrink-0 border shadow-2xs"
-                                              style={{
-                                                background: `var(--status-${statusKey}-bg)`,
-                                                color: `var(--status-${statusKey}-text)`,
-                                                borderColor: `var(--status-${statusKey}-border)`,
-                                              }}
-                                            >
-                                              {isCompleted ? "completed" : s.status}
-                                            </span>
-                                          );
-                                        })()}
+                                        <span
+                                          className={`text-[9.5px] font-black uppercase px-2.5 py-0.5 rounded-full border shadow-2xs tracking-wider shrink-0 ${
+                                            hasError ? "border-rose-400 text-rose-600 bg-white" :
+                                            s.status === "cancelled" ? "border-slate-400 text-slate-500 bg-white" :
+                                            isCompleted ? "border-[#bfdbfe] text-[#2563eb] bg-[#dbeafe]" :
+                                            isDispatched ? "border-purple-400 text-purple-700 bg-purple-50" :
+                                            isNoShow ? "border-rose-400 text-rose-700 bg-rose-50" :
+                                            isBooked ? "border-[#fcd34d] text-[#d97706] bg-[#fef3c7]" :
+                                            s.status === "approved" ? "border-[#86efac] text-[#15803d] bg-[#dcfce7]" :
+                                            s.status === "proposed" ? "border-[#fde047] text-[#ca8a04] bg-[#fef9c3]" :
+                                            "border-[#7dd3fc] text-[#0284c7] bg-[#e0f2fe]"
+                                          }`}
+                                        >
+                                          {isDispatched ? "IN FLIGHT" : isNoShow ? "NO SHOW" : isCompleted ? "COMPLETED" : isBooked ? "Booked" : s.status.toUpperCase()}
+                                        </span>
                                       </div>
 
-                                      {/* Route */}
-                                      <div className={`flex items-center gap-2 ${textColor}`}>
-                                        <span className="text-sm md:text-base font-black tracking-wide text-gray-900">{s.departure}</span>
-                                        <span className="text-xs text-brand font-bold">✈</span>
-                                        <span className="text-sm md:text-base font-black tracking-wide text-gray-900">{s.arrival}</span>
+                                      {/* Route & Duration */}
+                                      <div className="space-y-1">
+                                        <div className="text-xl font-black text-[#1b2b3a] tracking-tight flex items-center gap-2">
+                                          <span>{s.departure}</span>
+                                          <span className="text-[#800020] text-lg select-none">✈</span>
+                                          <span>{s.arrival}</span>
+                                        </div>
+                                        <div className="text-xs font-bold text-gray-700 flex items-center gap-1.5">
+                                          <span className="w-3.5 h-3.5 text-gray-500 shrink-0">🕒</span>
+                                          <span>{dur}h</span>
+                                        </div>
                                       </div>
 
-                                      {/* Flight Duration */}
-                                      <div className="flex items-center gap-1.5 text-[10px] font-bold text-gray-600">
-                                        <svg className="w-3 h-3 text-gray-500 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.5">
-                                          <circle cx="12" cy="12" r="9"/>
-                                          <path strokeLinecap="round" d="M12 7v5l3 2"/>
-                                        </svg>
-                                        <span>{dur}h</span>
-                                      </div>
-
-                                      {/* Warnings */}
+                                      {/* Warnings badge */}
                                       {(hasError || hasGroundIssue) && (
-                                        <div className="flex items-center gap-1 text-[9.5px] font-bold">
-                                          {hasError ? (
-                                            <span className="text-rose-600 font-extrabold bg-rose-50 px-1.5 py-0.5 rounded border border-rose-200">⚠ Mismatch</span>
-                                          ) : (
-                                            <span className="text-amber-600 font-extrabold bg-amber-50 px-1.5 py-0.5 rounded border border-amber-200">⚠ Short</span>
-                                          )}
+                                        <div className="text-[8.5px] font-black text-rose-600 bg-rose-50 border border-rose-200 rounded px-1.5 py-0.5 flex items-center gap-1">
+                                          <span>⚠️</span>
+                                          <span className="truncate">{hasError ? "Airport Mismatch" : "Short Turnaround"}</span>
                                         </div>
                                       )}
 
-                                      {/* DEP & ARR Timings */}
-                                      <div className="text-[10px] font-bold font-mono text-gray-600 space-y-0.5 border-t border-brand-border/40 pt-1">
-                                        <div className="flex justify-between items-center">
-                                          <span className="text-[8.5px] font-black text-gray-400 uppercase">DEP</span>
-                                          <span className="font-extrabold">{depStr}</span>
+                                      {/* Divider */}
+                                      <div className="border-t border-brand-border/40" />
+
+                                      {/* Times: DEP & ARR (UTC) */}
+                                      <div className="space-y-1 text-xs">
+                                        <div className="flex items-center justify-between">
+                                          <span className="font-bold text-gray-400 uppercase text-[11px] tracking-wider">DEP</span>
+                                          <span className="font-mono font-bold text-[#1b2b3a] text-xs">{depStr}</span>
                                         </div>
-                                        <div className="flex justify-between items-center">
-                                          <span className="text-[8.5px] font-black text-gray-400 uppercase">ARR</span>
-                                          <span className="font-extrabold">{arrStr}</span>
+                                        <div className="flex items-center justify-between">
+                                          <span className="font-bold text-gray-400 uppercase text-[11px] tracking-wider">ARR</span>
+                                          <span className="font-mono font-bold text-[#1b2b3a] text-xs">{arrStr}</span>
                                         </div>
                                       </div>
 
+                                      {/* Divider */}
+                                      <div className="border-t border-brand-border/40" />
+
                                       {/* Pilot Booking Info */}
-                                      <div className="pt-1 border-t border-brand-border/40 shrink-0">
-                                        {activeBooking ? (
+                                      <div className="shrink-0">
+                                        {activeBooking && !isNoShow ? (
                                           <div className="flex items-center justify-between gap-1 min-w-0">
-                                            <div className="flex items-center gap-1 min-w-0">
+                                            <div className="flex items-center gap-1.5 min-w-0">
                                               {pilotsToShow.map((p, idx) => (
-                                                <div key={idx} className="flex items-center gap-1 min-w-0" title={`Booked by ${p.callsign} (${p.label})`}>
+                                                <div key={idx} className="flex items-center gap-1.5 min-w-0" title={`Booked by ${p.callsign} (${p.label})`}>
                                                   <span className="relative flex-shrink-0 w-4 h-4 inline-flex select-none">
                                                     {p.avatar ? (
                                                       <img src={p.avatar} alt={p.callsign} className="w-full h-full rounded-full object-cover border border-blue-400" />
@@ -1471,7 +1429,7 @@ export default function Calendar() {
                                                       </span>
                                                     )}
                                                   </span>
-                                                  <span className="text-[10px] font-black text-blue-700 truncate">{p.callsign}</span>
+                                                  <span className="text-[10px] font-black text-[#0284c7] truncate">{p.callsign}</span>
                                                   {pilotsToShow.length > 1 && (
                                                     <span className="text-[7.5px] font-extrabold text-blue-600 bg-blue-50 px-1 py-0.2 rounded border border-blue-200 uppercase">
                                                       {p.label}
@@ -1480,14 +1438,39 @@ export default function Calendar() {
                                                 </div>
                                               ))}
                                             </div>
-                                            <span className="text-[8.5px] font-black text-blue-800 bg-blue-100 px-1.5 py-0.5 rounded uppercase shrink-0 border border-blue-200">
-                                              {pilotsToShow.length > 1 ? "DUAL" : (pilotsToShow[0]?.label || "Booked")}
+                                            <span className="text-[8.5px] font-black text-[#0284c7] bg-[#e0f2fe] px-1.5 py-0.5 rounded uppercase shrink-0 border border-[#bae6fd]">
+                                              {pilotsToShow.length > 1 ? "DUAL" : (pilotsToShow[0]?.label || "FULL").toUpperCase()}
+                                            </span>
+                                          </div>
+                                        ) : isNoShow ? (
+                                          <div className="flex items-center justify-between gap-1 min-w-0">
+                                            <div className="flex items-center gap-1.5 min-w-0">
+                                              {pilotsToShow.map((p, idx) => (
+                                                <div key={idx} className="flex items-center gap-1.5 min-w-0" title={`No Show: ${p.callsign} (${p.label})`}>
+                                                  <span className="relative flex-shrink-0 w-4 h-4 inline-flex select-none">
+                                                    {p.avatar ? (
+                                                      <img src={p.avatar} alt={p.callsign} className="w-full h-full rounded-full object-cover border border-rose-400" />
+                                                    ) : (
+                                                      <span className="w-full h-full rounded-full bg-rose-100 border border-rose-400 text-rose-900 text-[7px] font-black inline-flex items-center justify-center">
+                                                        {p.callsign[0]?.toUpperCase() || "?"}
+                                                      </span>
+                                                    )}
+                                                  </span>
+                                                  <span className="text-[10px] font-black text-rose-700 truncate">{p.callsign}</span>
+                                                </div>
+                                              ))}
+                                              {pilotsToShow.length === 0 && (
+                                                <span className="text-xs font-bold text-rose-600">No Show</span>
+                                              )}
+                                            </div>
+                                            <span className="text-[8.5px] font-black text-rose-700 bg-rose-100 px-1.5 py-0.5 rounded uppercase shrink-0 border border-rose-300">
+                                              RELEASED
                                             </span>
                                           </div>
                                         ) : (
                                           <div className="flex items-center justify-between text-gray-400 text-xs">
-                                            <span className="text-[10px] font-medium italic">Unbooked</span>
-                                            <span className="text-[8.5px] font-bold uppercase bg-gray-100 px-1.5 py-0.5 rounded text-gray-400">Open</span>
+                                            <span className="text-xs italic font-medium text-gray-400">Unbooked</span>
+                                            <span className="text-[9px] font-bold uppercase bg-gray-100 px-2 py-0.5 rounded text-gray-400 border border-gray-200 tracking-wider">OPEN</span>
                                           </div>
                                         )}
                                       </div>
@@ -1505,84 +1488,8 @@ export default function Calendar() {
               );
             })()}
           </div>
-          )}
-        </div>
-        ) : (
-          /* Landing Page UI when no activeGroup is selected */
-          <div className="max-w-4xl mx-auto mt-6 md:mt-10 animate-fade-in px-2">
-            <div className="bg-gradient-to-br from-brand-dark to-brand rounded-3xl p-6 md:p-8 text-white shadow-xl mb-8 relative overflow-hidden">
-              <div className="absolute right-0 bottom-0 opacity-10 pointer-events-none translate-y-12 translate-x-12 hidden md:block">
-                <svg className="w-80 h-80" fill="currentColor" viewBox="0 0 24 24">
-                  <path d="M12 19l9 2-9-18-9 18 9-2zm0 0v-8" />
-                </svg>
-              </div>
-              <h2 className="text-2xl md:text-3xl font-black mb-3">UTC Operations Center</h2>
-              <p className="text-white/80 max-w-xl text-xs md:text-sm leading-relaxed">
-                Plan route schedules, coordinate aircraft turnarounds, and bid/book flights with your flying group. Select a group below to open its real-time interactive calendar.
-              </p>
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mb-8">
-              {currentPilot?.group_name ? (
-                (() => {
-                  const userGroupId = currentPilot.group_id;
-                  const userGroupObj = groups.find(g => g.id === userGroupId);
-                  return (
-                    <div className="bg-white border-2 border-brand rounded-2xl p-6 shadow-md flex flex-col justify-between hover:shadow-lg transition-all">
-                      <div>
-                        <span className="text-[9px] font-black tracking-widest text-brand uppercase bg-brand-pale px-3 py-1 rounded-full">Your Group</span>
-                        <h3 className="text-2xl font-black text-brand mt-4">{currentPilot.group_name}</h3>
-                        <p className="text-gray-500 text-xs mt-2 leading-relaxed">
-                          This is your primary assigned group. Load the schedules, request slots, and coordinate flights with your team.
-                        </p>
-                        {userGroupObj && (
-                          <div className="flex gap-4 mt-4 text-xs font-semibold text-gray-500 bg-gray-50 p-2.5 rounded-xl border border-brand-border">
-                            <span>{userGroupObj.member_count} members</span>
-                            <span>{userGroupObj.aircraft_count} aircraft</span>
-                          </div>
-                        )}
-                      </div>
-                      <button
-                        onClick={() => userGroupId && setActiveGroup(userGroupId)}
-                        className="mt-6 w-full rounded-full bg-brand text-white font-bold py-3 hover:bg-brand-dark hover:shadow-md transition-all text-xs flex items-center justify-center gap-1.5 cursor-pointer"
-                      >
-                        <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.5">
-                          <path strokeLinecap="round" strokeLinejoin="round" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
-                        </svg>
-                        Open Calendar
-                      </button>
-                    </div>
-                  );
-                })()
-              ) : null}
-
-              <div className="bg-white border border-brand-border rounded-2xl p-6 shadow-sm flex flex-col justify-between hover:shadow-md transition-all">
-                <div>
-                  <span className="text-[9px] font-black tracking-widest text-gray-400 uppercase bg-gray-100 px-3 py-1 rounded-full">All Flying Groups</span>
-                  <h3 className="text-xl font-bold text-gray-800 mt-4">Select Group Directory</h3>
-                  <p className="text-gray-500 text-xs mt-2 leading-relaxed">
-                    Browse schedules for any active fleet group across the airline.
-                  </p>
-                  <select
-                    value={activeGroup ?? ""}
-                    onChange={e => setActiveGroup(e.target.value ? Number(e.target.value) : null)}
-                    className="mt-4 w-full border border-brand-border rounded-xl px-4 py-3 bg-white text-xs font-bold text-brand focus:outline-none focus:ring-1 focus:ring-brand cursor-pointer shadow-xs"
-                  >
-                    <option value="" disabled>Choose a flying group...</option>
-                    {groups.filter(g => g.is_active).map(g => (
-                      <option key={g.id} value={g.id}>
-                        {g.name} ({g.member_count} pilots, {g.aircraft_count} fleet)
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div className="mt-6 text-[9px] text-gray-400 font-semibold text-center italic">
-                  Viewing other group calendars is restricted to read-only unless you are staff.
-                </div>
-              </div>
-            </div>
-          </div>
         )}
+      </div>
 
       {/* EDIT POPUP */}
       {editingSchedule && (
@@ -1666,7 +1573,7 @@ export default function Calendar() {
                       refreshSchedules();
                       setEditingSchedule(null);
                     } else {
-                      alert("Failed to shift schedule times: " + (res.error?.message || "Unknown error"));
+                      alert("Failed to shift schedule times: " + ((res.payload as string) || res.error?.message || "Unknown error"));
                     }
                   } catch (err: any) {
                     alert("Error: " + err.message);
@@ -1694,16 +1601,16 @@ export default function Calendar() {
                         onClick={async () => { 
                           const res = await dispatch(createBooking({ scheduleId: editingSchedule.id, bookingType: "departure" })); 
                           if (createBooking.fulfilled.match(res)) {
-                            alert("Departure part booked successfully!");
+                            alert("Departure leg booked successfully!");
                             refreshSchedules(); 
                             setEditingSchedule(null); 
                           } else {
-                            alert("Failed to book flight: " + (res.error?.message || "Unknown error"));
+                            alert("Booking failed: " + ((res.payload as string) || res.error?.message || "Unknown error"));
                           }
                         }} 
-                        className="w-full rounded-full bg-blue-500 text-white py-2 hover:bg-blue-600 cursor-pointer text-center"
+                        className="w-full rounded-full bg-blue-600 text-white py-2 hover:bg-blue-700 cursor-pointer text-center font-bold"
                       >
-                        Book Departure Part
+                        Book Departure
                       </button>
                     )}
                     {!arrBooked && (
@@ -1711,16 +1618,16 @@ export default function Calendar() {
                         onClick={async () => { 
                           const res = await dispatch(createBooking({ scheduleId: editingSchedule.id, bookingType: "arrival" })); 
                           if (createBooking.fulfilled.match(res)) {
-                            alert("Arrival part booked successfully!");
+                            alert("Arrival leg booked successfully!");
                             refreshSchedules(); 
                             setEditingSchedule(null); 
                           } else {
-                            alert("Failed to book flight: " + (res.error?.message || "Unknown error"));
+                            alert("Booking failed: " + ((res.payload as string) || res.error?.message || "Unknown error"));
                           }
                         }} 
-                        className="w-full rounded-full bg-blue-500 text-white py-2 hover:bg-blue-600 cursor-pointer text-center"
+                        className="w-full rounded-full bg-indigo-600 text-white py-2 hover:bg-indigo-700 cursor-pointer text-center font-bold"
                       >
-                        Book Arrival Part
+                        Book Arrival
                       </button>
                     )}
                     {!depBooked && !arrBooked && (
@@ -1732,12 +1639,12 @@ export default function Calendar() {
                             refreshSchedules(); 
                             setEditingSchedule(null); 
                           } else {
-                            alert("Failed to book flight: " + (res.error?.message || "Unknown error"));
+                            alert("Booking failed: " + ((res.payload as string) || res.error?.message || "Unknown error"));
                           }
                         }} 
-                        className="w-full rounded-full bg-gradient-to-br from-brand-dark to-brand text-white py-2 hover:shadow-md cursor-pointer text-center"
+                        className="w-full rounded-full bg-brand text-white py-2 hover:bg-brand-dark cursor-pointer text-center font-bold"
                       >
-                        Book Full Flight (Both Parts)
+                        Book Full Flight
                       </button>
                     )}
                   </div>
@@ -1817,7 +1724,7 @@ export default function Calendar() {
                             refreshSchedules(); 
                             setEditingSchedule(null); 
                           } else {
-                            alert("Failed to propose schedule: " + (res.error?.message || "Unknown error"));
+                            alert("Failed to propose schedule: " + ((res.payload as string) || res.error?.message || "Unknown error"));
                           }
                         }} 
                         disabled={Boolean(isBlocked)}
@@ -1838,7 +1745,7 @@ export default function Calendar() {
                           refreshSchedules(); 
                           setEditingSchedule(null); 
                         } else {
-                          alert("Failed to approve schedule: " + (res.error?.message || "Unknown error"));
+                          alert("Failed to approve schedule: " + ((res.payload as string) || res.error?.message || "Unknown error"));
                         }
                       }} 
                       className="flex-1 rounded-full bg-green-600 text-white py-2 hover:bg-green-700 cursor-pointer"
@@ -1853,7 +1760,7 @@ export default function Calendar() {
                           refreshSchedules(); 
                           setEditingSchedule(null); 
                         } else {
-                          alert("Failed to reject schedule: " + (res.error?.message || "Unknown error"));
+                          alert("Failed to reject schedule: " + ((res.payload as string) || res.error?.message || "Unknown error"));
                         }
                       }} 
                       className="flex-1 rounded-full bg-yellow-500 text-white py-2 hover:bg-yellow-600 cursor-pointer"
@@ -1884,7 +1791,7 @@ export default function Calendar() {
                                 refreshSchedules(); 
                                 setEditingSchedule(null); 
                               } else {
-                                alert("Failed to cancel booking: " + (res.error?.message || "Unknown error"));
+                                alert("Failed to cancel booking: " + ((res.payload as string) || res.error?.message || "Unknown error"));
                               }
                             }
                           }} 
@@ -1903,7 +1810,7 @@ export default function Calendar() {
                                 refreshSchedules(); 
                                 setEditingSchedule(null); 
                               } else {
-                                alert("Failed to cancel booking: " + (res.error?.message || "Unknown error"));
+                                alert("Failed to cancel booking: " + ((res.payload as string) || res.error?.message || "Unknown error"));
                               }
                             }
                           }} 
@@ -1922,7 +1829,7 @@ export default function Calendar() {
                                 refreshSchedules(); 
                                 setEditingSchedule(null); 
                               } else {
-                                alert("Failed to cancel booking: " + (res.error?.message || "Unknown error"));
+                                alert("Failed to cancel booking: " + ((res.payload as string) || res.error?.message || "Unknown error"));
                               }
                             }
                           }} 
@@ -1944,7 +1851,7 @@ export default function Calendar() {
                         refreshSchedules(); 
                         setEditingSchedule(null); 
                       } else {
-                        alert("Failed to delete schedule: " + (res.error?.message || "Unknown error"));
+                        alert("Failed to delete schedule: " + ((res.payload as string) || res.error?.message || "Unknown error"));
                       }
                     } 
                   }} 
@@ -1961,19 +1868,7 @@ export default function Calendar() {
 
       {/* CREATE POPUP — 2-Step: Step 1: Aircraft Picker Slider | Step 2: Route & Time */}
       {popup && (() => {
-        // Compute qualified frames
-        const qualifiedTypeIds = new Set<number>();
-        (currentPilot?.careers ?? []).forEach((c: any) => {
-          if (c.selected_aircraft_ids) {
-            c.selected_aircraft_ids.split(",").forEach((id: string) => {
-              const n = parseInt(id.trim(), 10);
-              if (!isNaN(n)) qualifiedTypeIds.add(n);
-            });
-          }
-        });
-        const filteredFrames = qualifiedTypeIds.size > 0 && !isExecutiveOrAdmin
-          ? airframes.filter(a => qualifiedTypeIds.has(a.aircraft_type_id))
-          : airframes;
+        const filteredFrames = sortedFleetAirframes;
         const selectedAc = filteredFrames.find(a => a.id === selAircraftId);
         const selectedAcType = selectedAc ? types.find(t => t.id === selectedAc.aircraft_type_id) : null;
         const selectedAcImg = selectedAc ? (aircraftImages as any)[String(selectedAc.aircraft_type_id)] : null;
@@ -2074,7 +1969,19 @@ export default function Calendar() {
                             </div>
                             {/* Aircraft Info */}
                             <div className="p-3 bg-white">
-                              <p className="text-xs font-black text-gray-900 truncate">{ac.registration}</p>
+                              <div className="flex items-center justify-between gap-1">
+                                <p className="text-xs font-black text-gray-900 truncate">{ac.registration}</p>
+                                <span
+                                  className={`text-[9px] font-black px-1.5 py-0.2 rounded-full shrink-0 ${
+                                    (aircraftFlightCounts[ac.id] || 0) === 0
+                                      ? "bg-amber-100 text-amber-800 border border-amber-200"
+                                      : "bg-brand-pale text-brand"
+                                  }`}
+                                  title={`${aircraftFlightCounts[ac.id] || 0} flights scheduled this week`}
+                                >
+                                  {aircraftFlightCounts[ac.id] || 0} {(aircraftFlightCounts[ac.id] || 0) === 1 ? "flt" : "flts"}
+                                </span>
+                              </div>
                               <p className="text-[10px] font-bold text-brand truncate mt-0.5">{t?.name || "Unknown"}{t?.liveryname ? ` · ${t.liveryname}` : ""}</p>
                               <div className="flex items-center gap-1.5 mt-2">
                                 <span className="text-[9px] font-black text-gray-400 uppercase bg-gray-100 px-1.5 py-0.5 rounded">{ac.current_airport}</span>
@@ -2156,134 +2063,123 @@ export default function Calendar() {
                           setPopup(p => p ? { ...p, day: newDay } : p);
                           if (selAircraftId > 0) loadRoutesForAircraft(selAircraftId, newDay);
                         }}
-                        className="w-full border border-brand-border rounded-xl px-4 py-2.5 text-sm cursor-pointer focus:outline-none focus:border-brand"
+                        className="w-full border border-brand-border rounded-xl px-3 py-2 text-xs font-semibold bg-white text-gray-700 focus:outline-none focus:border-brand cursor-pointer"
                       >
-                        {days.map((d, i) => {
-                          const dt = new Date(weekStart + "T00:00:00Z");
-                          dt.setUTCDate(dt.getUTCDate() + i);
+                        {days.map((d, di) => {
+                          const dd = new Date(weekStart + "T00:00:00Z");
+                          dd.setUTCDate(dd.getUTCDate() + di);
                           return (
-                            <option key={d} value={i}>
-                              {d} ({dt.getUTCDate()}/{dt.getUTCMonth() + 1})
+                            <option key={di} value={di}>
+                              {d} ({dd.getUTCDate()}/{dd.getUTCMonth() + 1})
                             </option>
                           );
                         })}
                       </select>
                     </div>
 
-                    {/* Time & Ground Time side by side */}
+                    {/* Time & Ground Time row */}
                     <div className="grid grid-cols-2 gap-3">
                       <div>
                         <label className="block text-xs font-black text-gray-500 uppercase tracking-wider mb-1.5">Dep Time (UTC)</label>
                         <input
                           type="time"
                           value={selTime}
-                          onChange={e => setSelTime(e.target.value)}
-                          className="w-full border border-brand-border rounded-xl px-3 py-2.5 text-sm focus:border-brand focus:ring-1 focus:ring-brand/30 focus:outline-none"
+                          onChange={e => {
+                            setSelTime(e.target.value);
+                            const h = parseInt(e.target.value.split(":")[0] || "0", 10);
+                            if (selAircraftId > 0) loadRoutesForAircraft(selAircraftId, popup.day, h);
+                          }}
+                          className="w-full border border-brand-border rounded-xl px-3 py-2 text-xs font-semibold bg-white text-gray-700 focus:outline-none focus:border-brand cursor-pointer"
                         />
                       </div>
                       <div>
                         <label className="block text-xs font-black text-gray-500 uppercase tracking-wider mb-1.5">Ground Time (min)</label>
                         <input
                           type="number"
+                          min={30}
+                          max={360}
+                          step={15}
                           value={selGroundTime}
                           onChange={e => setSelGroundTime(Number(e.target.value))}
-                          min={30}
-                          max={480}
-                          className="w-full border border-brand-border rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:border-brand"
+                          className="w-full border border-brand-border rounded-xl px-3 py-2 text-xs font-semibold bg-white text-gray-700 focus:outline-none focus:border-brand"
                         />
                       </div>
                     </div>
-                    <p className="text-[10px] text-gray-400 -mt-2">A320=45m · A330=90m · B777=120m · A380=180m</p>
 
-                    {/* Override Dep ICAO */}
+                    {/* Override Departure Airport */}
                     <div>
-                      <label className="block text-xs font-black text-gray-500 uppercase tracking-wider mb-1.5">Override Dep ICAO <span className="font-medium normal-case text-gray-300">(optional)</span></label>
+                      <label className="block text-xs font-black text-gray-500 uppercase tracking-wider mb-1.5">
+                        Override Dep ICAO <span className="text-gray-400 font-normal lowercase">(optional)</span>
+                      </label>
                       <div className="flex gap-2">
                         <input
                           type="text"
                           maxLength={4}
-                          placeholder={popup.position || "e.g. EGLL"}
                           value={selOverrideDep}
                           onChange={e => setSelOverrideDep(e.target.value.toUpperCase())}
-                          onKeyDown={e => {
-                            if (e.key === "Enter") {
-                              e.preventDefault();
-                              if (selAircraftId > 0 && (selOverrideDep === "" || selOverrideDep.trim().length === 4))
-                                loadRoutesForAircraft(selAircraftId, undefined, undefined, selOverrideDep);
-                            }
-                          }}
-                          className="flex-1 border border-brand-border rounded-xl px-4 py-2.5 text-sm uppercase font-mono tracking-wider focus:outline-none focus:border-brand"
+                          placeholder={popup.position || "e.g. OTHH"}
+                          className="flex-1 border border-brand-border rounded-xl px-3 py-2 text-xs font-mono font-bold uppercase focus:outline-none focus:border-brand bg-white"
                         />
                         <button
                           type="button"
                           onClick={() => {
-                            if (selAircraftId > 0 && (selOverrideDep === "" || selOverrideDep.trim().length === 4))
-                              loadRoutesForAircraft(selAircraftId, undefined, undefined, selOverrideDep);
+                            if (selAircraftId > 0) loadRoutesForAircraft(selAircraftId, popup.day, popup.hour, selOverrideDep);
                           }}
-                          disabled={Boolean(selOverrideDep && selOverrideDep.trim().length !== 4)}
-                          className="px-4 py-2.5 bg-brand text-white rounded-xl text-xs font-bold hover:bg-brand-dark transition-all disabled:opacity-40 cursor-pointer shrink-0"
+                          disabled={!selOverrideDep || selOverrideDep.trim().length !== 4}
+                          className="px-4 py-2 bg-brand text-white rounded-xl text-xs font-bold hover:bg-brand-dark transition-all disabled:opacity-40 cursor-pointer"
                         >
                           Query DB
                         </button>
                       </div>
-                      {selOverrideDep && selOverrideDep.trim().length !== 4 && (
-                        <p className="text-[11px] text-rose-500 font-semibold mt-1">Write full 4-letter ICAO (e.g. EGLL, SBGR) then press Enter or Query DB.</p>
-                      )}
                     </div>
 
                     {/* Route Selection */}
                     <div>
                       <label className="block text-xs font-black text-gray-500 uppercase tracking-wider mb-1.5">
-                        Route {popup.position ? `from ${popup.position}` : ""}
-                        {loadingRoutes && <span className="ml-2 normal-case font-normal text-gray-400">Loading...</span>}
+                        Route from {popup.position || "OTHH"}
                       </label>
-                      <select
-                        value={selRouteId}
-                        onChange={e => setSelRouteId(Number(e.target.value))}
-                        className="w-full border border-brand-border rounded-xl px-4 py-2.5 text-sm cursor-pointer focus:outline-none focus:border-brand"
-                      >
-                        <option value={0}>Select route…</option>
-                        {availableRoutes.map(r => (
-                          <option key={r.id} value={r.id}>
-                            {r.dep}→{r.arr} [{r.fltnum?.split(",")[0]?.trim() || `#${r.id}`}] ({Math.floor(r.duration / 3600)}h{Math.floor(r.duration % 3600 / 60)}m)
-                          </option>
-                        ))}
-                      </select>
-                      {!loadingRoutes && selAircraftId > 0 && availableRoutes.length === 0 && (
-                        <p className="text-xs text-orange-500 mt-1">No routes from this position for this aircraft type.</p>
+                      {loadingRoutes ? (
+                        <div className="py-6 text-center text-xs text-gray-400 font-semibold animate-pulse">Loading certified routes…</div>
+                      ) : availableRoutes.length === 0 ? (
+                        <div className="py-4 px-3 bg-rose-50 border border-rose-200 rounded-xl text-xs text-rose-700 font-semibold">
+                          No certified routes found from {popup.position || "OTHH"} for this aircraft type.
+                        </div>
+                      ) : (
+                        <select
+                          value={selRouteId}
+                          onChange={e => setSelRouteId(Number(e.target.value))}
+                          className="w-full border border-brand-border rounded-xl px-3 py-2.5 text-xs font-semibold bg-white text-gray-700 focus:outline-none focus:border-brand cursor-pointer"
+                        >
+                          <option value={0}>Choose a route…</option>
+                          {availableRoutes.map(r => (
+                            <option key={r.id} value={r.id}>
+                              {r.dep} → {r.arr} {r.fltnum ? `[${r.fltnum}]` : ""} ({Math.round(r.duration / 360) / 10}h)
+                            </option>
+                          ))}
+                        </select>
                       )}
                     </div>
 
-                    {/* Route Preview */}
+                    {/* Route Preview Card */}
                     {selectedRoute && (
-                      <div className="bg-brand-pale rounded-2xl p-4 border border-brand/10">
-                        <div className="flex items-center gap-3">
-                          <div className="text-center">
-                            <p className="text-lg font-black text-gray-900">{selectedRoute.dep}</p>
-                            <p className="text-[9px] font-bold text-gray-400 uppercase">DEP</p>
-                          </div>
-                          <div className="flex-1 flex flex-col items-center">
-                            <div className="w-full flex items-center gap-1">
-                              <div className="flex-1 h-px bg-brand/30" />
-                              <span className="text-brand text-xs">✈</span>
-                              <div className="flex-1 h-px bg-brand/30" />
-                            </div>
-                            <p className="text-[10px] font-bold text-brand mt-1">{Math.floor(selectedRoute.duration / 3600)}h {Math.floor(selectedRoute.duration % 3600 / 60)}m</p>
-                          </div>
-                          <div className="text-center">
-                            <p className="text-lg font-black text-gray-900">{selectedRoute.arr}</p>
-                            <p className="text-[9px] font-bold text-gray-400 uppercase">ARR</p>
-                          </div>
+                      <div className="p-3 bg-brand-pale/60 rounded-xl border border-brand-border/40 text-xs">
+                        <div className="flex items-center justify-between font-bold text-brand">
+                          <span>{selectedRoute.dep}</span>
+                          <span className="text-gray-400 font-normal">──────✈──────</span>
+                          <span>{selectedRoute.arr}</span>
                         </div>
-                        <p className="text-[10px] font-bold text-gray-400 text-center mt-2">{selectedRoute.fltnum?.split(",")[0]?.trim() || `Route #${selectedRoute.id}`}</p>
+                        <div className="flex items-center justify-between text-[10px] text-gray-500 mt-1">
+                          <span>{selectedRoute.fltnum || "Standard"}</span>
+                          <span>{Math.round(selectedRoute.duration / 360) / 10} hours flight</span>
+                        </div>
                       </div>
                     )}
 
-                    {/* Save Button */}
-                    <div className="flex gap-3 pt-1">
+                    {/* Modal Footer CTA */}
+                    <div className="pt-2 flex gap-3">
                       <button
                         onClick={() => setCreateStep(1)}
-                        className="py-3 px-5 rounded-2xl border border-brand-border text-gray-500 font-bold text-sm hover:bg-gray-50 transition-all cursor-pointer"
+                        className="flex-1 py-3 rounded-2xl border border-brand-border text-gray-500 font-bold text-sm hover:bg-gray-50 transition-all cursor-pointer"
                       >
                         ← Back
                       </button>
@@ -2303,230 +2199,6 @@ export default function Calendar() {
         );
       })()}
 
-      {/* AUTO-SCHEDULER MODAL */}
-      {autoScheduleModalOpen && (() => {
-        const activeGroupObj = groups.find(g => g.id === activeGroup);
-        const groupAirframes = airframes.filter(a => {
-          if (qualifiedTypeIds.size > 0 && !isExecutiveOrAdmin) {
-            return qualifiedTypeIds.has(a.aircraft_type_id);
-          }
-          return true;
-        });
-
-        const selectedAc = groupAirframes.find(a => a.id === autoAircraftId);
-        const selectedAcType = selectedAc ? types.find(t => t.id === selectedAc.aircraft_type_id) : null;
-        const selectedAcImg = selectedAc ? (aircraftImages as any)[String(selectedAc.aircraft_type_id)] : null;
-
-        return (
-          <div
-            className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4 overflow-y-auto"
-            onClick={() => setAutoScheduleModalOpen(false)}
-          >
-            <div
-              className="bg-white rounded-3xl shadow-2xl w-full max-w-xl my-8 overflow-hidden border border-brand-border"
-              onClick={e => e.stopPropagation()}
-            >
-              {/* Modal Header */}
-              <div className="bg-gradient-to-r from-brand-dark to-brand px-6 py-5 flex items-center justify-between text-white">
-                <div className="flex items-center gap-3">
-                  <div className="w-9 h-9 rounded-xl bg-white/10 flex items-center justify-center border border-white/20">
-                    <svg className="w-5 h-5 text-amber-300" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                      <path strokeLinecap="round" strokeLinejoin="round" d="M12 6V4m0 2a2 2 0 100 4m0-4a2 2 0 110 4m-6 8a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4m6 6v10m6-2a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4" />
-                    </svg>
-                  </div>
-                  <div>
-                    <h3 className="text-lg font-black leading-tight">Auto Route Scheduler</h3>
-                    <p className="text-white/70 text-xs font-semibold">Group: {activeGroupObj?.name || "Active Group"}</p>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setAutoScheduleModalOpen(false)}
-                  className="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-white text-lg transition-all cursor-pointer"
-                >
-                  ×
-                </button>
-              </div>
-
-              {/* Form Body */}
-              <form onSubmit={handleAutoGenerateSubmit} className="p-6 space-y-5">
-                {autoErrorMsg && (
-                  <div className="p-3.5 bg-rose-50 border border-rose-200 text-rose-800 rounded-xl text-xs font-semibold flex items-center gap-2">
-                    <span>⚠️</span>
-                    <span>{autoErrorMsg}</span>
-                  </div>
-                )}
-
-                <div className="bg-brand-pale/50 border border-brand/10 rounded-2xl p-4 text-xs text-gray-600 font-medium leading-relaxed">
-                  Generate draft round-trips for your group aircraft. Generated flights will be saved as <strong className="text-brand font-bold">Drafts</strong>, allowing you to review and propose them whenever you're ready using your proposal tokens.
-                </div>
-
-                {/* Aircraft Select */}
-                <div>
-                  <label className="block text-xs font-black text-gray-500 uppercase tracking-wider mb-2">
-                    Select Airframe (Aircraft)
-                  </label>
-                  <select
-                    value={autoAircraftId}
-                    onChange={e => setAutoAircraftId(Number(e.target.value))}
-                    required
-                    className="w-full border border-brand-border rounded-xl px-4 py-2.5 text-sm bg-white font-semibold text-gray-800 focus:outline-none focus:border-brand cursor-pointer"
-                  >
-                    <option value={0}>Choose an airframe…</option>
-                    {groupAirframes.map(a => {
-                      const t = types.find(ty => ty.id === a.aircraft_type_id);
-                      return (
-                        <option key={a.id} value={a.id}>
-                          {a.registration} — {t?.name || "Unknown Model"} (Parked: {a.current_airport})
-                        </option>
-                      );
-                    })}
-                  </select>
-                </div>
-
-                {/* Selected Aircraft Preview */}
-                {selectedAc && (
-                  <div className="p-3 rounded-2xl bg-gray-50 border border-brand-border flex items-center gap-3">
-                    <div className="w-16 h-10 rounded-xl overflow-hidden shrink-0 bg-gray-100">
-                      {selectedAcImg ? (
-                        <img
-                          src={selectedAcImg.url}
-                          alt={selectedAcType?.name || selectedAc.registration}
-                          className="w-full h-full object-cover"
-                          style={{ objectPosition: selectedAcImg.objectPosition || "center 40%" }}
-                        />
-                      ) : (
-                        <div className="w-full h-full flex items-center justify-center text-gray-300">✈</div>
-                      )}
-                    </div>
-                    <div className="min-w-0">
-                      <p className="text-xs font-black text-brand">{selectedAc.registration}</p>
-                      <p className="text-[11px] text-gray-500 font-semibold">{selectedAcType?.name || "Unknown"} · Location: {selectedAc.current_airport}</p>
-                    </div>
-                  </div>
-                )}
-
-                {/* Roundtrips */}
-                <div>
-                  <label className="block text-xs font-black text-gray-500 uppercase tracking-wider mb-2">
-                    Number of Round-Trips
-                  </label>
-                  <select
-                    value={autoNumRoundtrips}
-                    onChange={e => setAutoNumRoundtrips(Number(e.target.value))}
-                    required
-                    className="w-full border border-brand-border rounded-xl px-4 py-2.5 text-sm bg-white font-semibold text-gray-800 focus:outline-none focus:border-brand cursor-pointer"
-                  >
-                    {[1, 2, 3, 4, 5].map(n => (
-                      <option key={n} value={n}>
-                        {n} Round-trip{n > 1 ? "s" : ""} ({n * 2} flight legs)
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                {/* Haul Preference */}
-                <div>
-                  <label className="block text-xs font-black text-gray-500 uppercase tracking-wider mb-2">
-                    Flight Length Preference
-                  </label>
-                  <div className="grid grid-cols-3 gap-2 bg-brand-pale border border-brand-border/40 rounded-xl p-1">
-                    {(["mixed", "short", "long"] as const).map(pref => (
-                      <button
-                        key={pref}
-                        type="button"
-                        onClick={() => setAutoHaulPreference(pref)}
-                        className={`py-2 rounded-lg text-xs font-bold transition-all capitalize cursor-pointer ${
-                          autoHaulPreference === pref
-                            ? "bg-brand text-white shadow-sm"
-                            : "text-gray-500 hover:text-brand"
-                        }`}
-                      >
-                        {pref === "mixed" ? "Balanced Mix" : `${pref} Haul`}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                {/* Duration Filters */}
-                <div className="bg-gray-50 border border-brand-border rounded-2xl p-4 space-y-2">
-                  <h4 className="text-xs font-bold text-gray-700 uppercase tracking-wider">
-                    Custom Route Duration Filters (Optional)
-                  </h4>
-                  <div className="grid grid-cols-2 gap-3">
-                    <div>
-                      <label className="block text-[10px] font-bold text-gray-500 mb-1">Min Duration (Hours)</label>
-                      <input
-                        type="number"
-                        min={0}
-                        max={24}
-                        value={autoMinHours || ""}
-                        onChange={e => setAutoMinHours(Number(e.target.value))}
-                        placeholder="e.g. 6"
-                        className="w-full border border-brand-border rounded-xl px-3 py-1.5 text-xs font-semibold focus:outline-none focus:border-brand bg-white"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-[10px] font-bold text-gray-500 mb-1">Max Duration (Hours)</label>
-                      <input
-                        type="number"
-                        min={0}
-                        max={24}
-                        value={autoMaxHours || ""}
-                        onChange={e => setAutoMaxHours(Number(e.target.value))}
-                        placeholder="e.g. 12"
-                        className="w-full border border-brand-border rounded-xl px-3 py-1.5 text-xs font-semibold focus:outline-none focus:border-brand bg-white"
-                      />
-                    </div>
-                  </div>
-                </div>
-
-                {/* Start Date & Time */}
-                <div>
-                  <label className="block text-xs font-black text-gray-500 uppercase tracking-wider mb-2">
-                    First Flight Start Date & Time (UTC)
-                  </label>
-                  <input
-                    type="datetime-local"
-                    value={autoStartTime}
-                    onChange={e => setAutoStartTime(e.target.value)}
-                    required
-                    className="w-full border border-brand-border rounded-xl px-4 py-2.5 text-sm bg-white font-semibold text-gray-800 focus:outline-none focus:border-brand cursor-pointer"
-                  />
-                  <p className="text-[10px] text-gray-400 mt-1.5">
-                    Subsequent round-trips will be spaced out automatically 2 days apart starting from this date.
-                  </p>
-                </div>
-
-                {/* Modal Footer */}
-                <div className="pt-3 border-t border-brand-border flex gap-3">
-                  <button
-                    type="button"
-                    onClick={() => setAutoScheduleModalOpen(false)}
-                    className="flex-1 py-3 rounded-2xl border border-brand-border text-gray-500 font-bold text-sm hover:bg-gray-50 transition-all cursor-pointer"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={autoGenerating || !autoAircraftId}
-                    className="flex-[2] py-3 rounded-2xl bg-gradient-to-r from-brand-dark to-brand text-white font-bold text-sm hover:shadow-lg hover:-translate-y-0.5 transition-all disabled:opacity-40 cursor-pointer flex items-center justify-center gap-2"
-                  >
-                    {autoGenerating ? (
-                      <>
-                        <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
-                        Generating Drafts...
-                      </>
-                    ) : (
-                      "Generate Draft Flights"
-                    )}
-                  </button>
-                </div>
-              </form>
-            </div>
-          </div>
-        );
-      })()}
     </div>
   );
 }

@@ -7,7 +7,6 @@ import { fetchAircraftSpecs } from "./store/slices/aircraftSlice";
 
 import Layout from "./components/layout/Layout";
 import Dashboard from "./pages/Dashboard";
-import CareerCenter from "./pages/CareerCenter";
 import Groups from "./pages/Groups";
 import GroupDetail from "./pages/GroupDetail";
 import Calendar from "./pages/Calendar";
@@ -19,30 +18,32 @@ import LiveTracker from "./pages/LiveTracker";
 import Transfers from "./pages/Transfers";
 import Admin from "./pages/Admin";
 import Login from "./pages/Login";
+import Showcase from "./pages/Showcase";
 import EFB from "./pages/EFB";
 import Shop from "./pages/Shop";
 import Handbook from "./pages/Handbook";
 
 import AdminPilots from "./pages/admin/PilotsPage";
-import AdminGroups from "./pages/admin/GroupsPage";
-import AdminCrewRoster from "./pages/admin/CrewRosterPage";
 import AdminBidding from "./pages/admin/AdminBiddingPage";
 import AdminAircraft from "./pages/admin/AircraftPage";
-import AdminCareers from "./pages/admin/CareersPage";
 import AdminTransfers from "./pages/admin/TransfersPage";
 import AdminWaves from "./pages/admin/WavesPage";
 import AdminSettings from "./pages/admin/SettingsPage";
-import AdminAutoScheduler from "./pages/admin/AutoSchedulerPage";
 import IFCallback from "./pages/IFCallback";
 
 function AuthInitializer({ children }: { children: React.ReactNode }) {
   const dispatch = useAppDispatch();
+  const location = useLocation();
   const token = useAppSelector((state) => state.auth.token);
   const user = useAppSelector((state) => state.auth.user);
   const [initializing, setInitializing] = useState(true);
 
   useEffect(() => {
     const checkAuth = async () => {
+      if (location.pathname === "/showcase" || location.pathname === "/design-system") {
+  setInitializing(false);
+  return;
+}
       if (!token) {
         setInitializing(false);
         return;
@@ -62,7 +63,7 @@ function AuthInitializer({ children }: { children: React.ReactNode }) {
       }
     };
     checkAuth();
-  }, [token, dispatch]);
+}, [token, dispatch, location.pathname]);
 
   if (initializing) {
     return (
@@ -124,6 +125,8 @@ export default function App() {
   return (
     <AuthInitializer>
       <Routes>
+        <Route path="/showcase" element={<Showcase />} />
+        <Route path="/design-system" element={<Showcase />} />
         <Route path="/login" element={<Login />} />
         <Route path="/oauth/if-callback" element={<IFCallback />} />
         <Route
@@ -143,12 +146,9 @@ export default function App() {
 
           {/* Full Pilot Routes - Requires Award ID 9 or Admin */}
           <Route path="/" element={<PilotAccessRoute><Dashboard /></PilotAccessRoute>} />
-          <Route path="/careers" element={<PilotAccessRoute><CareerCenter /></PilotAccessRoute>} />
-          <Route path="/groups" element={<PilotAccessRoute><Groups /></PilotAccessRoute>} />
-          <Route path="/groups/:id" element={<PilotAccessRoute><GroupDetail /></PilotAccessRoute>} />
+          <Route path="/groups" element={<Navigate to="/calendar" replace />} />
+          <Route path="/groups/:id" element={<Navigate to="/calendar" replace />} />
           <Route path="/calendar" element={<PilotAccessRoute><Calendar /></PilotAccessRoute>} />
-          <Route path="/fleet" element={<Navigate to="/groups" replace />} />
-          <Route path="/fleet/:id" element={<PilotAccessRoute><AircraftDetail /></PilotAccessRoute>} />
           <Route path="/bookings" element={<PilotAccessRoute><Bookings /></PilotAccessRoute>} />
           <Route path="/operations" element={<PilotAccessRoute><Operations /></PilotAccessRoute>} />
           <Route path="/transfers" element={<PilotAccessRoute><Transfers /></PilotAccessRoute>} />
@@ -160,15 +160,14 @@ export default function App() {
           <Route path="/admin" element={<AdminRoute><Admin /></AdminRoute>} />
           <Route path="/admin/track" element={<AdminRoute><LiveTracker /></AdminRoute>} />
           <Route path="/admin/pilots" element={<AdminRoute><AdminPilots /></AdminRoute>} />
-          <Route path="/admin/groups" element={<AdminRoute><AdminGroups /></AdminRoute>} />
-          <Route path="/admin/crew-roster" element={<AdminRoute><AdminCrewRoster /></AdminRoute>} />
-          <Route path="/admin/bidding" element={<AdminRoute><AdminBidding /></AdminRoute>} />
+          <Route path="/admin/crew-roster" element={<Navigate to="/admin/pilots" replace />} />
           <Route path="/admin/aircraft" element={<AdminRoute><AdminAircraft /></AdminRoute>} />
-          <Route path="/admin/careers" element={<AdminRoute><AdminCareers /></AdminRoute>} />
           <Route path="/admin/transfers" element={<AdminRoute><AdminTransfers /></AdminRoute>} />
           <Route path="/admin/waves" element={<AdminRoute><AdminWaves /></AdminRoute>} />
           <Route path="/admin/settings" element={<AdminRoute><AdminSettings /></AdminRoute>} />
-          <Route path="/admin/auto-scheduler" element={<AdminRoute><AdminAutoScheduler /></AdminRoute>} />
+          <Route path="/admin/fleet" element={<AdminRoute><Fleet /></AdminRoute>} />
+          <Route path="/fleet" element={<AdminRoute><Fleet /></AdminRoute>} />
+          <Route path="/fleet/:id" element={<AdminRoute><AircraftDetail /></AdminRoute>} />
         </Route>
       </Routes>
     </AuthInitializer>

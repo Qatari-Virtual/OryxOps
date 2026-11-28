@@ -369,20 +369,6 @@ dark airline metrics strip
 - Bottom split: transaction list in a rounded-3xl card and four colored quick-action tiles.
 - Numeric content uses count-up animation and tabular figures.
 
-### Flying Groups (`/groups`)
-
-- `max-w-6xl`, large page title, optional vacancy bidding banner.
-- Bidding banner: blue/purple/brand translucent gradient, dark premium surface, rounded-3xl, open slot action pills.
-- Group gallery: `grid-cols-1 sm:grid-cols-2 lg:grid-cols-3`, compact `gap-4` on mobile and `gap-6` from `sm` upward.
-- The page shows active groups only. The assigned group is sorted first and visually elevated with a brand border, ring, subtle brand/amber gradient, and an absolutely positioned blue `YOUR ASSIGNED GROUP` corner ribbon that does not affect card height.
-- Cards show group name, a two-stat inset panel, capacity progress bar, and an optional vacancy bidding action.
-- Capacity bar semantics: emerald under 75%, amber above 75%, rose when full.
-
-### Group Detail (`/groups/:id`)
-
-- Detail-oriented version of the group view: identity header, schedule context, pilot roster, and group-specific operational content.
-- Reuse the same selected-group border/ring, badge, capacity, and compact table/card patterns from Groups.
-
 ### Fleet Registry (`/fleet`)
 
 - `max-w-6xl`, page header with Sync All Locations action.
@@ -402,8 +388,7 @@ dark airline metrics strip
 ### Schedule Calendar (`/calendar`)
 
 - Full-width operational view; no narrow max-width wrapper.
-- Header has title/description and an Auto-Schedule action.
-- Control box: active group selector, previous/next week, week label/status, Today, fleet filter, status filter, My Bookings toggle, Calendar/List switcher, Notify Staff.
+- Control box: active group selector, previous/next week, week label/status, Today, fleet filter, status filter, My Bookings toggle, Calendar/List switcher.
 - Executive control box appears only to executives/admins and uses warning tint, proposed badge, clone, approve, and notify actions.
 - Warnings appear above the main content and use error/warning status tokens.
 - Calendar view: white rounded card, horizontally scrollable, 7 day columns x 24 UTC rows.
@@ -445,13 +430,6 @@ dark airline metrics strip
 - Product cards have generous `p-8`, large icon tile, explanatory copy, and a tinted footer with cost/action.
 - Purchase confirmation is a dark-scrim modal with success icon, transaction badge, receipt breakdown, updated balance, inventory stock, and two footer actions.
 
-### Career Center (`/careers`)
-
-- Career pathway selector/gallery followed by a selected path detail panel.
-- Use cards for pathways and a dense rank progression visualization/table for requirements, progress, and aircraft qualifications.
-- Current rank should use brand highlight; completed ranks use green; future ranks use gray.
-- Promotion readiness should be a green alert banner.
-
 ### Transfers (`/transfers`)
 
 - `max-w-6xl`.
@@ -472,9 +450,7 @@ dark airline metrics strip
 The consolidated Admin Panel uses a `max-w-6xl` wrapper, a large burgundy title, and a horizontal wrapping pill tab bar. Active tabs are solid burgundy; inactive tabs are white/transparent with a semantic border. The content below is a sequence of management cards rather than a separate visual language.
 
 - Pilots: management card with search, quick-enroll inset, and a responsive enrolled-pilot card grid. Each pilot card contains a compact header, save action, two-column edit controls, and an assigned-aircraft chip selector.
-- Groups: split-pane workspace. A scrollable group list occupies one third at `lg`; the selected group management workspace occupies two thirds. Empty selection preserves a full-height centered card. Create-group is a centered modal.
 - Fleet/Aircraft: page wrapper plus fleet management heading, create-airframe card, and horizontally scrollable table.
-- Careers: career-path card gallery, selected path detail card, create-rank inset form, and ranks table with inline editing and aircraft chips.
 - Transfers: form/management card followed by a transfer review table.
 - Waves: compact wave-management forms and list/table views for arrival/departure time windows.
 - Settings: grouped setting cards with compact fields and save actions.
@@ -482,7 +458,7 @@ The consolidated Admin Panel uses a `max-w-6xl` wrapper, a large burgundy title,
 - Crew Roster: wide `max-w-7xl` view with purple gradient header action, horizontal filter tabs, large rounded roster cards, aircraft/crew assignment controls, and amber/blue inset panels.
 - Auto Scheduler: narrow `max-w-4xl` two-column form inside a white rounded-2xl card. Inputs are grouped into aircraft/route controls, timing/haul controls, constraints, and a full-width action footer.
 
-Dedicated routes such as `/admin/pilots`, `/admin/groups`, `/admin/aircraft`, `/admin/careers`, `/admin/transfers`, `/admin/waves`, and `/admin/settings` are thin wrappers around these same tab layouts, with a `max-w-6xl` page title above the shared content.
+Dedicated routes such as `/admin/pilots`, `/admin/aircraft`, `/admin/transfers`, `/admin/waves`, and `/admin/settings` are thin wrappers around these same tab layouts, with a `max-w-6xl` page title above the shared content.
 
 ### Handbook (`/handbook`)
 
@@ -525,7 +501,6 @@ Main navigation:
 
 - Dashboard `/`
 - Flight Operations `/operations`
-- Flying Groups `/groups`
 - Schedule `/calendar`
 - My Bookings `/bookings`
 - Proposals Shop `/shop`
@@ -541,10 +516,8 @@ EFB navigation:
 
 Other application routes:
 
-- Careers `/careers`
 - Fleet `/fleet`
 - Aircraft detail `/fleet/:id`
-- Group detail `/groups/:id`
 - Transfers `/transfers`
 - Handbook `/handbook` and `/handbook/:sectionId`
 
@@ -553,15 +526,10 @@ Admin navigation:
 - `/admin`
 - `/admin/track`
 - `/admin/pilots`
-- `/admin/groups`
-- `/admin/crew-roster`
-- `/admin/bidding`
 - `/admin/aircraft`
-- `/admin/careers`
 - `/admin/transfers`
 - `/admin/waves`
 - `/admin/settings`
-- `/admin/auto-scheduler`
 
 Access behavior is part of the design:
 

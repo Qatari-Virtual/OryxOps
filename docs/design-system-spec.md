@@ -1,0 +1,443 @@
+# Design System Specification
+
+> The Official Visual and Component Architecture for OryxOps, harmonized with the Qatar Airways Virtual (`qatarivirtual.com`) brand identity.
+
+---
+
+## 1. Design Direction & Brand Personality
+
+OryxOps is an executive-tier aviation operations console. Its visual language merges the luxury and heritage of **Qatar Airways Virtual (Al-Annabi / Annabi Burgundy)** with the dense, real-time utility demanded by virtual airline dispatchers, flight operations officers, and airline captains.
+
+### Core Visual Attributes
+- **Heritage & Luxury:** Centered around the iconic Qatar Al-Annabi deep burgundy (`#6A0C2C` / `#A8244E`) complemented by subtle champagne gold highlights (`#C5A059`).
+- **Operational Clarity:** High information density without visual clutter. Operational numbers (UTC, altitude, ground speed, coordinates, registrations) use tabular monospace typography.
+- **Surface Elevation:** Crisp cards with hairline borders (`1px`) and soft glassmorphism (`backdrop-blur-md`), avoiding heavy, muddy shadows.
+- **Sleek Micro-Interactions:** Powered by **Kokonut UI** for fluid state transitions, action pickers, pulsing telemetry indicators, and shimmer borders on active flight phases.
+- **Visual Blueprints:** For live screenshot references of headers, metric counters, flight phase rails, accordions, and pilot cards, see [**Design Inspiration Reference**](file:///c:/Users/bum90/Bumy/Coding/OryxOps/docs/design-inspiration.md).
+
+---
+
+## 2. Color Palette & Semantic Tokens
+
+The design system is powered by semantic CSS variables defined in `frontend/src/style.css` (or `globals.css`). Components use semantic CSS tokens rather than hardcoded hex colors, enabling automatic light and dark mode adaptation.
+
+### 2.1 Brand Tokens (Al-Annabi & Champagne Gold)
+
+```mermaid
+flowchart LR
+    subgraph BrandBurgundy ["Qatar Al-Annabi Palette"]
+        B1["Deep Dark (#4A0820)"]
+        B2["Primary Maroon (#6A0C2C)"]
+        B3["Vibrant Rose (#A8244E)"]
+        B4["Soft Highlight (#8A1840)"]
+    end
+    subgraph BrandAccents ["Aviation Accents"]
+        G1["Champagne Gold (#C5A059)"]
+        G2["Imperial Gold (#D4AF37)"]
+        S1["Dark Canvas (#0D0E12)"]
+        S2["Card Surface (#161920)"]
+    end
+```
+
+| Token | Light Theme | Dark Theme | Role / Usage |
+| :--- | :--- | :--- | :--- |
+| `--brand` | `#6A0C2C` | `#A8244E` | Primary brand burgundy, selected states, CTA buttons |
+| `--brand-dark` | `#4A0820` | `#6A0C2C` | Deep burgundy gradient stops, bold typography |
+| `--brand-light` | `#8A1840` | `#C23867` | Hover backgrounds, secondary accents |
+| `--brand-pale` | `#FDF8F9` | `#1A0E12` | Subtle brand-tinted surfaces & badge backgrounds |
+| `--brand-border` | `#EAD9DF` | `#3F1E29` | Brand-tinted borders and dividers |
+| `--brand-gold` | `#C5A059` | `#E5C378` | Champagne gold accent: VIP flights, TOD alerts, badges |
+| `--brand-gold-glow` | `rgba(197, 160, 89, 0.15)` | `rgba(229, 195, 120, 0.25)` | Kokonut UI glow borders and focus rings |
+
+---
+
+### 2.2 Standard shadcn/ui Variable Mapping
+
+To ensure seamless integration with the standard **shadcn/ui** component suite, the root tokens are mapped as follows:
+
+```css
+@layer base {
+  :root {
+    /* ── Light Mode (Clean Executive Portal) ──────────────── */
+    --background: oklch(99.5% 0.002 240);
+    --foreground: oklch(25% 0.02 250);
+    --card: #ffffff;
+    --card-foreground: oklch(25% 0.02 250);
+    --popover: #ffffff;
+    --popover-foreground: oklch(25% 0.02 250);
+    --primary: #5C0632;               /* Al-Annabi Burgundy */
+    --primary-foreground: #ffffff;
+    --secondary: oklch(96% 0.005 240);
+    --secondary-foreground: oklch(25% 0.02 250);
+    --muted: oklch(96% 0.005 240);
+    --muted-foreground: oklch(50% 0.01 250);
+    --accent: oklch(75% 0.09 90);
+    --accent-foreground: oklch(25% 0.05 80);
+    --destructive: oklch(65% 0.22 25);
+    --destructive-foreground: #ffffff;
+    --border: oklch(92% 0.01 240);     /* Clean hairline border */
+    --input: oklch(92% 0.01 240);
+    --ring: #5C0632;
+    --radius: 0.75rem;
+
+    /* Operational Table Header (qatarivirtual.com style) */
+    --table-header-bg: #6A0C2C;
+    --table-header-fg: #ffffff;
+    --table-header-burgundy: #6A0C2C;
+    --table-header-burgundy-fg: #ffffff;
+
+    /* Semantic Flight Status */
+    --status-airborne: #10b981;
+    --status-radar: #0284c7;
+    --status-tod: #f59e0b;
+    --status-stopped: #e11d48;
+    --status-parked: #6366f1;
+  }
+
+  .dark {
+    /* ── Dark Mode (Night Cockpit / Glass Aesthetic) ──────── */
+    --background: #0d0e12;
+    --foreground: #f3f4f6;
+    --card: #161920;
+    --card-foreground: #f3f4f6;
+    --popover: #161920;
+    --popover-foreground: #f3f4f6;
+    --primary: #a8244e;               /* Regal Burgundy Highlight */
+    --primary-foreground: #ffffff;
+    --secondary: #1e2028;
+    --secondary-foreground: #cbd5e1;
+    --muted: #1e2028;
+    --muted-foreground: #94a3b8;
+    --accent: #2b141c;
+    --accent-foreground: #f3f4f6;
+    --destructive: #e11d48;
+    --destructive-foreground: #ffffff;
+    --border: #272a35;
+    --input: #272a35;
+    --ring: #a8244e;
+    --radius: 0.75rem;
+
+    /* Operational Table Header (Night Cockpit) */
+    --table-header-bg: #4A0820;
+    --table-header-fg: #ffffff;
+
+    /* Semantic Flight Status (Night) */
+    --status-airborne: #34d399;
+    --status-radar: #38bdf8;
+    --status-tod: #fbbf24;
+    --status-stopped: #fb7185;
+    --status-parked: #818cf8;
+  }
+}
+```
+
+---
+
+### 2.3 Tailwind CSS v4 `@theme` Configuration
+
+The semantic tokens are bound to Tailwind utility classes via `@theme static` in `frontend/src/style.css`:
+
+```css
+@theme static {
+  /* Qatar Al-Annabi Brand Tokens */
+  --color-brand: var(--brand);
+  --color-brand-dark: var(--brand-dark);
+  --color-brand-light: var(--brand-light);
+  --color-brand-pale: var(--brand-pale);
+  --color-brand-border: var(--brand-border);
+  --color-brand-hover-bg: var(--brand-hover-bg);
+  --color-brand-gold: var(--brand-gold);
+  --color-brand-gold-glow: var(--brand-gold-glow);
+
+  /* shadcn/ui Semantic Color Tokens */
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+
+  /* Flight Status Colors */
+  --color-status-airborne: var(--status-airborne);
+  --color-status-radar: var(--status-radar);
+  --color-status-tod: var(--status-tod);
+  --color-status-stopped: var(--status-stopped);
+  --color-status-parked: var(--status-parked);
+
+  /* Table Header */
+  --color-table-header-bg: var(--table-header-bg);
+  --color-table-header-fg: var(--table-header-fg);
+  --color-table-header-burgundy: var(--table-header-burgundy);
+  --color-table-header-burgundy-fg: var(--table-header-burgundy-fg);
+
+  /* Radius Tokens */
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+}
+```
+
+---
+
+## 3. Typography & Monospace Rules
+
+Aviation operations demand instant legibility and zero number jitter when values update in real time.
+
+1. **Primary Sans:** System UI, `-apple-system`, BlinkMacSystemFont, `Inter`, `Segoe UI`, Roboto, sans-serif.
+   - Clean, neutral, high x-height for readability.
+2. **Tabular Monospace (`font-mono`):**
+   - Mandatory for:
+     - UTC timestamps (`14:25:00Z`).
+     - Flight numbers & callsigns (`QTR843`, `QR001`).
+     - ICAO/IATA codes (`OTHH/DOH`, `EGLL/LHR`).
+     - Aircraft registrations (`A7-APC`).
+     - Altitude, Ground Speed, Heading (`FL380`, `482 kts`, `312°`).
+     - Coordinates (`25.2731° N, 51.6081° E`).
+3. **Display Headings:** Tight tracking (`tracking-tight`), heavy weight (`font-extrabold` or `font-black`), branded with `--brand-dark` or gradient Al-Annabi clips.
+
+---
+
+## 3.1 Strict Iconography Standard: Zero Emojis, Remix Icons Only
+
+> [!IMPORTANT]
+> **Strict Repository Rule:** Never use raw Unicode emojis (`📌`, `⚡`, `✈️`, `⚠️`, `✅`, `❌`, `🔥`, `🗺️`, etc.) anywhere in UI components, buttons, badges, table headers, alerts, modals, status labels, or tooltips.
+
+To maintain visual harmony, high-contrast readability, and alignment with Qatar Airways Virtual brand identity, OryxOps standardizes **exclusively on Remix Icon (`@remixicon/react`)**. Both Lucide icons (`lucide-react`) and raw emojis are strictly prohibited across the entire repository.
+
+### Why Emojis Are Strictly Prohibited:
+1. **Operating System Inconsistency:** Unicode emojis render with wildly different glyph geometries, colors, and line-heights across Windows (Segoe UI Emoji), macOS / iOS (Apple Color Emoji), Android (Noto Color Emoji), and Linux.
+2. **Stroke Weight Disruption:** Colorful rasterized/bitmap emoji glyphs clash with the precise 2px / 1.5px optical stroke weight of OryxOps typography and vector icons.
+3. **Inability to Inherit Theme Colors:** Emojis cannot inherit CSS variables (`currentColor`, `--brand`, `--primary`, `--muted-foreground`), resulting in harsh color mismatches in dark mode.
+4. **Brand Tone Violation:** OryxOps is an executive-tier aviation operations system. Emojis degrade the premium, distinguished character of Qatar Airways Virtual (`qatarivirtual.com`).
+
+### Standard Concept-to-Icon Mapping:
+| Intended Meaning | Forbidden Emoji | Mandatory Remix Icon (`@remixicon/react`) |
+| :--- | :--- | :--- |
+| Pinned / Sticky Header | `📌` | `<RiPushpinLine className="h-4 w-4" />` |
+| Speed / Virtualization / Performance | `⚡` | `<RiFlashlightLine className="h-4 w-4" />` / `<RiSpeedUpLine />` |
+| Flight / Aircraft | `✈️` | `<RiPlaneLine className="h-4 w-4" />` |
+| Departure / Takeoff | `🛫` | `<RiFlightTakeoffLine className="h-4 w-4" />` |
+| Arrival / Landing | `🛬` | `<RiFlightLandLine className="h-4 w-4" />` |
+| Route Map / Navigation | `🗺️` | `<RiRouteLine className="h-4 w-4" />` / `<RiMap2Line />` |
+| Alert / Warning | `⚠️` | `<RiAlertLine className="h-4 w-4" />` |
+| Confirmed / Success | `✅` | `<RiCheckLine className="h-4 w-4" />` |
+| Error / Reject | `❌` | `<RiCloseLine className="h-4 w-4" />` |
+| Search / Inspection | `🔍` | `<RiSearchLine className="h-4 w-4" />` |
+| Configuration / Settings | `⚙️` | `<RiSettings3Line className="h-4 w-4" />` |
+| Telemetry / Dashboard | `📊` | `<RiDashboardLine className="h-4 w-4" />` |
+
+### Sizing Standard:
+- **`size={14}` / `h-3.5 w-3.5`:** Compact table badges, inline status chips, dense monospace metrics.
+- **`size={16}` / `h-4 w-4`:** Standard buttons, form triggers, table headers, tabs.
+- **`size={20}` / `h-5 w-5`:** Primary navigation rails, drawer handles, action pickers.
+- **`size={24}` / `h-6 w-6`:** Modal dialog headers, bento card title indicators.
+
+---
+
+## 4. Component Architecture: shadcn/ui + Kokonut UI
+
+The component architecture is divided into two synergistic layers:
+
+```mermaid
+flowchart TD
+    subgraph Layer1 ["Layer 1: shadcn/ui Primitives (/components/ui)"]
+        Btn["Button (Variants: default, burgundy, gold, ghost, outline)"]
+        Bdg["Badge (Flight status, ranking, assignment state)"]
+        Crd["Card (Elevated, bordered, header/content/footer)"]
+        Dlg["Dialog & Sheet (Modals, side drawers, slide-overs)"]
+        Tbl["Table (Dense flight lists, schedule catalogs)"]
+        Tbs["Tabs (Flight phases, briefing sections)"]
+        Inp["Input & Select (Search, booking forms, filters)"]
+        Sklt["Skeleton (Smooth loading states for telemetry)"]
+    end
+
+    subgraph Layer2 ["Layer 2: Kokonut UI Micro-Interactions (/components/kokonut)"]
+        ActLst["Action List (Interactive flight/aircraft picker)"]
+        GlwCrd["Glow Card (TOD alerts, executive callouts)"]
+        ShmInp["Shimmer Input (Global ICAO / callsign search)"]
+        PhsStp["Phase Rail (Flight phase progress tracker)"]
+        BntGrd["Bento Grid (Operational metric cockpit)"]
+        HldBtn["Hold to Confirm Button (High-stakes unassign / release)"]
+        StsPl["Status Dot & Pill (Quiet static state indicator)"]
+    end
+
+    subgraph Layer3 ["Layer 3: Operational Mock Widgets (/components/ops)"]
+        AssignCard["Self-Assignment Card"]
+        TODWidget["Live TOD & Step-Climb Tracker"]
+        AircraftList["Categorized Unassigned Aircraft Card"]
+        ACARSConsole["ACARS Live Feed Log"]
+    end
+
+    Layer1 --> Layer3
+    Layer2 --> Layer3
+```
+
+### 4.0 Core Utilities & Test Foundation
+
+#### Class Name Merger (`frontend/src/lib/utils.ts`)
+- **API:** `cn(...inputs: ClassValue[]): string`
+- **Purpose:** Combines `clsx` and `tailwind-merge` (`twMerge`) to allow conditional styling without duplicate or conflicting Tailwind CSS classes (e.g. `cn("px-2", condition && "px-4", "text-white")` resolves cleanly to `"px-4 text-white"`).
+- **Types:** `ClassValue` from `clsx`.
+
+#### Test Environment Setup (`frontend/src/test/setup.ts` & `frontend/vite.config.ts`)
+- **Framework:** Vitest with `jsdom` testing environment.
+- **DOM Matchers:** `@testing-library/jest-dom/vitest` registered globally in `setup.ts`.
+- **Path Aliasing:** `@/*` mapped to `frontend/src/*` in Vite and TypeScript configs.
+
+### 4.1 shadcn/ui Core Primitives (`frontend/src/components/ui/`)
+
+> **Iron Rule: Never Author shadcn Components from 0.**
+> Always pull the official primitive from the shadcn registry via `npx shadcn@latest add <component>` (inside `frontend/`, configured via `frontend/components.json`) or copy from the official shadcn/ui repository, then apply the **3 Mandatory OryxOps Adaptations**:
+> 1. **Remix Icon Only:** Swap any `lucide-react` icons to `@remixicon/react` (`RiCloseLine`, `RiCheckLine`, `RiArrowRightLine`).
+> 2. **Tailwind CSS v4 & 60fps Animations:** Replace `tailwindcss-animate` classes with GPU-accelerated keyframe animations in `style.css` (`translate3d`, `opacity`, `cubic-bezier(0.16, 1, 0.3, 1)`).
+> 3. **Al-Annabi Brand Tokens:** Map colors to Qatar Al-Annabi CSS variables (`--brand`, `--primary: #6A0C2C`, `--ring`, `--border: #ead9df`, `--card`) and use `rounded-xl` / `rounded-2xl` radii.
+
+1. **Button (`button.tsx`):**
+   - Variants: `default` (Burgundy), `secondary`, `outline`, `ghost`, `gold` (Champagne Accent), `destructive`.
+   - Sizes: `sm` (compact ops table), `default`, `lg`, `icon`.
+   - States: `loading` with spinning spinner, `disabled`.
+2. **Badge (`badge.tsx`):**
+   - Variants: `default`, `burgundy`, `gold`, `airborne` (emerald), `radar` (sky), `tod` (amber), `stopped` (rose), `parked` (indigo).
+3. **Card (`card.tsx`):**
+   - Standard container for telemetry panels, schedule cards, and operational advisories. Hairline border, `rounded-xl`, subtle backdrop blur, and dark-mode elevation.
+   - **Subcomponents:** `CardHeader`, `CardTitle`, `CardDescription`, `CardContent`, `CardFooter`.
+   - **Variants:**
+     - `default`: Clean hairline border (`--border`), subtle backdrop blur (`backdrop-blur-md`), dark mode elevation, and standard card surface (`bg-card text-card-foreground`).
+     - `accent-stripe`: Signature 4px vertical Al-Annabi burgundy stripe (`border-l-4 border-l-brand`) along the left edge for NOTAMs, dispatch advisories, and pilot quotes (as seen in `qatarivirtual.com`). Renders with hairline borders on top, right, and bottom to eliminate layout shift.
+     - `fleet`: Deep burgundy canvas (`#4A0820` / `var(--brand-dark)`) with high-contrast text (`text-white`) and faded ICAO code watermark typography in the background.
+   - **Props:**
+     - `variant?: "default" | "accent-stripe" | "fleet"` (defaults to `"default"`).
+     - `watermark?: string` (optional background watermark text, defaults to `"OTHH"` when `variant="fleet"`).
+     - Standard HTML div attributes (`className`, `children`, `onClick`, ARIA attributes, etc.).
+   - **Accessibility & Contrast:**
+     - Meets WCAG AA contrast ratio (> 4.5:1) in both Light (`#FDF8F9`) and Dark (`#0D0E12`) canvases.
+     - `variant="fleet"` ensures `CardTitle` and `CardDescription` maintain contrast against deep burgundy via group contextual tokens.
+     - Background watermark is `aria-hidden="true"` and `pointer-events-none`.
+4. **Vertical Timeline (`timeline.tsx`):**
+   - Vertical operational timeline with continuous burgundy spine and circular state nodes for ACARS events and flight phase logs.
+5. **Dialog & Sheet (`dialog.tsx`, `sheet.tsx`):**
+   - Accessible modal dialog and sliding drawer overlays powered by `@radix-ui/react-dialog`.
+   - **Dialog API:**
+     - `Dialog` (Root state manager)
+     - `DialogTrigger` (Trigger button or element)
+     - `DialogPortal` (Portaled overlay mount)
+     - `DialogClose` (Accessible close trigger)
+     - `DialogOverlay` (Backdrop with `bg-black/60` and `backdrop-blur-xs`)
+     - `DialogContent` (Centered elevated modal container with Al-Annabi border, smooth scale/fade animations, and Remix Icon `RiCloseLine` close button)
+     - `DialogHeader`, `DialogFooter`, `DialogTitle`, `DialogDescription`
+   - **Sheet API:**
+     - `Sheet` (Root state manager)
+     - `SheetTrigger`, `SheetPortal`, `SheetClose`, `SheetOverlay`
+     - `SheetContent` with `side`: `"right" | "bottom" | "left" | "top"` (default: `"right"`).
+       - `side="right"`: Slide-out drawer from right edge (`sm:max-w-md`), tailored for Flight Dispatch Briefing, route remarks, and operational NOTAMs.
+       - `side="bottom"`: Slide-up bottom sheet (`max-h-[85vh]` with `rounded-t-2xl`), tailored for mobile aircraft inspection, quick telemetry checklist, and ramp status checks.
+       - `side="left"` / `side="top"`: Standard directional drawer options.
+     - `SheetHeader`, `SheetFooter`, `SheetTitle`, `SheetDescription`
+   - **Accessibility & Focus Management:**
+     - Focus trap: When opened, focus is automatically moved to within the dialog/sheet content and trapped.
+     - Dismissal: Automatically dismisses on `Escape` keypress or backdrop overlay click.
+     - ARIA roles: `role="dialog"`, `aria-modal="true"`, accessible title and description associations.
+   - **Motion & Performance (60fps):**
+     - GPU-accelerated transforms (`translate3d`, `scale3d`) and opacity transitions with cubic-bezier easing (`cubic-bezier(0.16, 1, 0.3, 1)`), guaranteeing buttery smooth 60fps performance on all viewports without layout thrashing.
+5. **Table (`table.tsx`):**
+   - High-density table support with monospace cell alignment for aviation operational data and Route Database views.
+   - **Subcomponents:** `Table`, `TableHeader`, `TableBody`, `TableFooter`, `TableRow`, `TableHead`, `TableCell`, `TableCaption`.
+   - **Header Variants:**
+     - `variant="burgundy"`: Solid Qatar Al-Annabi burgundy header background (`--table-header-bg: #6A0C2C` with bold white text `--table-header-fg: #ffffff`), matching the `qatarivirtual.com` Route Database.
+        > [!NOTE]
+        > **Brand Consistency Rule:** The burgundy header intentionally preserves the signature Qatar Al-Annabi primary maroon (`#6A0C2C`) across both light and dark operational modes rather than shifting to muted tones, ensuring immediate brand recognition and high contrast identical to `qatarivirtual.com`.
+     - `variant="default"`: Clean transparent/muted header background with subtle hairline border.
+   - **Density & Monospace Rules:**
+     - `density="compact"`: Compact vertical padding (`py-2 px-3`) optimized for multi-row operational telemetry, flight catalogs, and ACARS feeds.
+     - `mono={true}` on `TableCell` / `TableHead`: Applies `font-mono tabular-nums` for UTC timestamps, ICAO codes, and flight numbers.
+     - Right-aligned monospace duration cells (`align="right"`).
+   - **Aviation Features:**
+     - Callsign outline badge helpers (`QR1 Classic`, `QR1`, `QR3`, `+6`).
+     - Route map modal/drawer trigger icon (`RiMapPin2Line` / `RiRouteLine`).
+     - Sortable headers with visual direction indicator (`RiArrowUpSLine`, `RiArrowDownSLine`, `RiArrowUpDownLine`) and ARIA sort attributes.
+     - Resizable column widths with accessible drag handles and column width presets (`fixedLayout` mode).
+     - Configurable sticky header support (`stickyHeader` on `Table` or `sticky` on `TableHeader`) pinning the header at the top during scroll.
+     - Full virtualization support via `@tanstack/react-virtual` enabling 60fps rendering across 5,000+ operational flight records.
+6. **Select (`select.tsx`):**
+   - Accessible dropdown select primitive powered by `@radix-ui/react-select`.
+   - **Subcomponents:** `Select`, `SelectGroup`, `SelectValue`, `SelectTrigger`, `SelectContent`, `SelectLabel`, `SelectItem`, `SelectSeparator`.
+   - Styled with `--ring: #6A0C2C`, rounded-xl popover elevations, and Remix Icon checkmarks (`RiCheckLine`) and chevrons (`RiArrowDownSLine`).
+7. **Tabs (`tabs.tsx`):**
+   - Horizontal phase and operational section switchers powered by `@radix-ui/react-tabs`.
+   - **Subcomponents:** `Tabs`, `TabsList`, `TabsTrigger`, `TabsContent`.
+   - **Variants:**
+     - `variant="pill"` (default): Rounded container with solid Al-Annabi burgundy active pill (`data-[state=active]:bg-brand data-[state=active]:text-white data-[state=active]:shadow-sm`).
+     - `variant="underline"`: Clean minimal border-bottom tab rail with burgundy active line.
+   - **Accessibility & Focus:**
+     - Complete keyboard navigation via `ArrowRight`, `ArrowLeft`, `Home`, and `End` keys.
+     - Focus ring styled with `--ring` (`#6A0C2C`).
+     - Proper WAI-ARIA roles (`tablist`, `tab`, `tabpanel`, `aria-selected`, `aria-controls`).
+8. **Tooltip (`tooltip.tsx`):**
+   - Micro-guidance for aviation acronyms (TOD, STEP, VNAV, ETE, ETA).
+
+### 4.2 Kokonut UI Animated Components (`frontend/src/components/kokonut/`)
+
+1. **Action List (`action-list.tsx`):**
+   - Interactive list component with keyboard navigation, active highlight bar, and slot metadata. Ideal for selecting available aircraft or schedules.
+2. **Glow Wash Card (`glow-card.tsx`):**
+   - Quiet, compact callout banner: a single opaque `bg-card` panel with a hairline `--border` and `rounded-xl`, crowned by a soft aurora wash of Al-Annabi burgundy (`#6A0C2C` / `#A8244E`) and champagne gold (`#C5A059` / `#E5C378`) that bleeds in from the top edge and fades out within a fixed `3.5rem` crown. No spinning conic border, no badge slot, no dense telemetry blocks.
+   - **Layout:** Compact single-column content (`flex flex-col gap-0.5`, `px-5 py-4`, no minimum height) so cards stack densely in alert feeds and HUD banner slots. Intended content is a single title plus one short description line; widget actions may compose below as children.
+   - **Component API (`GlowCardProps`):**
+     - `variant?: "default" | "tod" | "escalation"` — selects the two wash hues:
+       - `"default"`: Burgundy (`--brand`) left, champagne gold (`--brand-gold`) right.
+       - `"tod"`: Champagne gold (`--brand-gold`) left, burgundy-light (`--brand-light`) right.
+       - `"escalation"`: Alert rose (`--destructive`) left, burgundy (`--brand`) right.
+     - `intensity?: "subtle" | "normal" | "strong"` (default: `"subtle"`): Sets `--glow-wash-opacity` to `0.35` / `0.55` / `0.80` (dark mode adds `+0.15`, capped at `1`).
+     - `glow?: boolean` (default: `true`): Enables the slow wash drift; `false` renders the identical wash fully static.
+     - `entrance?: boolean` (default: `false`): Mount animation — card rises 10px and fades/scales in over 520ms (`glowCardEnter`, `cubic-bezier(0.16, 1, 0.3, 1)`). For callouts arriving live in an alert feed.
+     - `as?: React.ElementType`: Container element tag (defaults to `"div"`).
+   - **Hardware-Accelerated Architecture:**
+     - Wash = two blurred radial blobs (`.glow-card-blob-a/b`, fixed rem sizes anchored to the top edge) inside a masked container (`.glow-card-wash`, vertical `mask-image` fade to transparent at `3.5rem`). Blur is painted once; motion is compositor-only `translate3d`/`scale` drift (`glowCardDriftA` 10s, `glowCardDriftB` 13s, ease-in-out) with `will-change: transform`.
+     - Fully respects `@media (prefers-reduced-motion: reduce)` by disabling drift and entrance, keeping the static wash.
+   - **Accessibility & Contrast:**
+     - Supports `role="alert"` / `aria-live` passthrough; wash is `aria-hidden` and `pointer-events-none`.
+     - Copy sits on the fully opaque card surface below the wash fade, preserving WCAG AA contrast in light (`#FDF8F9`) and dark (`#0D0E12`) modes.
+3. **Shimmer Input (`shimmer-input.tsx`):**
+   - Search bar with a subtle animated light sweep along the border. Used for global flight and pilot lookup.
+4. **Flight Phase Rail (`phase-rail.tsx`):**
+   - Interactive horizontal progress rail visualizing flight phases:
+     `Preflight` $\rightarrow$ `Taxi` $\rightarrow$ `Climb` $\rightarrow$ `Cruise` $\rightarrow$ `TOD / Descent` $\rightarrow$ `Approach` $\rightarrow$ `Landed`.
+5. **Bento Grid (`bento-grid.tsx`):**
+   - High-density responsive grid layout for key operations statistics (Active Flights, Unassigned Airframes, Fleet Stopped, ACARS messages).
+6. **Hold to Confirm Button (`hold-to-confirm.tsx`):**
+   - High-stakes operational action trigger requiring a 1.5s press-and-hold with smooth radial/border fill. Used for critical non-undoable actions (e.g. *Hold to Release Airframe*, *Hold to Force Unassign*) to eliminate noisy modal prompts.
+7. **Quiet Status Dot & Pill (`status-pill.tsx`):**
+   - Crisp, static semantic state chip (6px indicator dot + monospace status code) without flashing or keyframe animations, ensuring a calm, distraction-free cockpit environment.
+
+---
+
+## 5. Responsive Breakpoint Rules
+
+| Viewport | Width | Layout Behavior |
+| :--- | :--- | :--- |
+| Mobile | `< 640px` | Single column stacked cards, bottom navigation or drawer sheet, hidden secondary micro-labels. |
+| Tablet | `640px - 1024px` | 2-column bento grids, collapsed navigation rail, horizontally scrollable operational tables. |
+| Desktop | `1024px - 1440px` | 3-column bento grids, full two-column layout (sidebar + workspace), full flight phase rails. |
+| Widescreen | `> 1440px` | Multi-panel live operations view: dispatch board + live radar + ACARS stream side-by-side. |
+
+---
+
+## 6. Accessibility & Testing Standards
+
+- **WCAG AA Compliance:** All text combinations must exceed 4.5:1 contrast against their card and background canvas.
+- **Keyboard Navigation:** Full keyboard navigation (`Tab`, `Shift+Tab`, `Enter`, `Space`, `Escape`) supported across all interactive elements.
+- **Automated Tests:** Tested via Vitest and `@testing-library/react`.

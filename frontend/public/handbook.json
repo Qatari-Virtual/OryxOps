@@ -1,7 +1,7 @@
 {
   "title": "OryxOps User Guide & Operational Handbook",
   "version": "1.0",
-  "updated_at": "2026-07-29",
+  "updated_at": "2026-07-30",
   "sections": [
     {
       "id": "introduction",
@@ -10,12 +10,13 @@
       "category": "Getting Started",
       "icon": "M12 19l9 2-9-18-9 18 9-2zm0 0v-8",
       "badge": "Start Here",
-      "summary": "OryxOps is the flagship operations platform and career mode for Qatari Virtual — combining pilot-driven scheduling, virtual economics, Infinite Flight Live persistence, and a full Electronic Flight Bag suite.",
-      "content": "Welcome to **OryxOps**, the flagship operations platform and custom career mode designed exclusively for **Qatari Virtual**.\n\nIn traditional virtual airline systems, management staff face the tedious task of manually creating dozens of flight schedules per day, while pilots feel disconnected from fleet management. OryxOps completely reinvents this workflow:\n\n### Core Pillars\n- **Pilot-Driven Scheduling**: Pilots propose the exact routes they wish to fly within structured airline boundaries.\n- **Economic Progression**: Earn virtual currency (QAR) on every flight to spend within the airline ecosystem.\n- **Persistent World Engine**: Integrated directly with Infinite Flight Live — aircraft stay where they are parked.\n- **Advanced EFB Suite**: Audio co-pilots, wind analyzers, interactive checklists, and real-time dispatch systems.\n\n### How the System Works\n1. You propose a flight on the Schedule Calendar (costs a proposal token).\n2. Management approves or rejects the proposal.\n3. You (or a group-mate) book the approved flight.\n4. You dispatch, fly, and file your PIREP to earn QAR.\n5. QAR feeds back into buying more proposal tokens — creating a self-sustaining economy.",
-      "image_url": "",
+      "summary": "OryxOps is the flagship operations platform for Qatari Virtual — combining pilot-driven scheduling, virtual economics, Infinite Flight Live persistence, and a full Electronic Flight Bag suite.",
+      "content": "Welcome to **OryxOps**, the flagship operations platform designed exclusively for **Qatari Virtual**.\n\nIn traditional management systems where staff face the tedious task of manually creating dozens of flight schedules per day, OryxOps completely reinvents this workflow:\n\n### Core Pillars\n- **Pilot-Driven Scheduling**: Pilots propose the exact routes they wish to fly within structured airline boundaries.\n- **Economic Progression**: Earn virtual currency (QAR) on every flight to spend within the airline ecosystem.\n- **Persistent World Engine**: Integrated directly with Infinite Flight Live — aircraft stay where they are parked.\n- **Advanced EFB Suite**: Audio co-pilots, wind analyzers, interactive checklists, and real-time dispatch systems.\n\n### How the System Works\n1. You propose a flight on the Schedule Calendar (costs a proposal token).\n2. Management approves or rejects the proposal.\n3. You (or another pilot) book the approved flight.\n4. You dispatch, fly, and file your PIREP to earn QAR.\n5. QAR feeds back into buying more proposal tokens — creating a self-sustaining economy.",
+      "image_url": "https://cdn.qatarivirtual.xyz/graphics%20and%20images/Screenshot%202026-07-29%20213956.png",
       "image_caption": "",
       "app_route": "/",
-      "app_route_label": "Go to Dashboard"
+      "app_route_label": "Go to Dashboard",
+      "admin_only": false
     },
     {
       "id": "if-live-persistence",
@@ -25,11 +26,12 @@
       "icon": "M3.055 11H5a2 2 0 012 2v1a2 2 0 002 2 2 2 0 012 2v2.945M8 3.935V5.5A2.5 2.5 0 0010.5 8h.5a2 2 0 012 2 2 2 0 104 0 2 2 0 012-2h1.064M15 20.488V18a2 2 0 012-2h3.064",
       "badge": "IF Live",
       "summary": "OryxOps is built on Infinite Flight's persistent fleet model — aircraft physically stay at their last parked airport until another pilot repositions them.",
-      "content": "OryxOps operates on top of Infinite Flight's **persistent fleet model (IF Live)**. Unlike standard free-flight modes where an aircraft can be spawned anywhere, Live introduces physical persistence.\n\n### Key Concept: Location Continuity\nIf an aircraft lands at London Heathrow (EGLL), it stays parked at EGLL until another pilot flies or repositions it. This is why the Schedule Calendar always shows the aircraft's **current airport** — that's where your next flight must depart from.\n\n### Fleet Status\n- **Visible** — Aircraft is on the ramp and can be spawned.\n- **Hangared** — Aircraft is stored and temporarily unavailable.\n- **Parked / Flying / Maintenance** — Internal OryxOps status shown on Fleet Registry cards.\n\n### Active vs. Stored Fleet\nThe active fleet size is bounded by the organization's Level (boosted by member Lifts). Active slots determine which aircraft can be assigned active schedules.\n\n### Sync All Locations (Admin)\nAdmins can sync the latest position data from IF Live for all linked aircraft using the Sync All Locations button on the Fleet Registry page.",
+      "content": "OryxOps operates on top of Infinite Flight's **persistent fleet model (IF Live)**. Unlike standard free-flight modes where an aircraft can be spawned anywhere, Live introduces physical persistence.\n\n### Key Concept: Location Continuity\nIf an aircraft lands at London Heathrow (EGLL), it stays parked at EGLL until another pilot flies or repositions it. This is why the Schedule Calendar always shows the aircraft's **current airport** — that's where your next flight must depart from.\n\n### Fleet Status\n- **Visible** — Aircraft is on the ramp and can be spawned.\n- **Hangared** — Aircraft is stored and temporarily unavailable.\n- **Parked / Flying / Maintenance** — Internal OryxOps status shown on Fleet Registry cards.\n\n### Active vs. Stored Fleet\nThe active fleet size is bounded by the organization's Level (boosted by member Lifts). Active slots determine which aircraft can be assigned active schedules.",
       "image_url": "",
       "image_caption": "",
       "app_route": "/fleet",
-      "app_route_label": "View Fleet Registry"
+      "app_route_label": "View Fleet Registry",
+      "admin_only": false
     },
     {
       "id": "dashboard",
@@ -38,12 +40,13 @@
       "category": "Getting Started",
       "icon": "M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-4 0a1 1 0 01-1-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 01-1 1",
       "badge": "Home",
-      "summary": "Your personal command center — shows your rank, wallet balance, active booking, weekly proposal usage, airline-wide metrics, and quick action shortcuts.",
-      "content": "The **Dashboard** is the first page you see after login and your primary command center.\n\n### Hero Banner (Top)\n- **Live UTC Zulu Clock** — updates every second.\n- Time-based greeting (Good Morning / Afternoon / Evening).\n- Your **Pilot Title**, **Name**, **Callsign** badge, **Group** badge, and **Rank** badge.\n- Your **Pilot Wallet** (QAR balance) in the top-right corner.\n\n### Active Flight Alert\n- **Blue banner** appears if you have an active booking — shows flight number, route (e.g. OTHH → EGLL), aircraft registration, and a direct **Open EFB** button.\n- If no active booking: a prompt to **Browse Schedule** is shown instead.\n\n### Stat Cards (3 cards)\n- **Current Rank** — your rank name and career path. Links to Career Center.\n- **Weekly Proposals** — shows used / total with a progress bar (turns red at ≥80%). Links to Shop.\n- **Pilot Wallet** — your QAR balance plus short-haul and long-haul token stockpiles.\n\n### Airline Operations Strip (Dark Panel)\n- **Global Airline Rating** — average reputation score (0–5 stars) across all pilots' completed flights.\n- **Completed Flights** — total revenue legs filed across all pilots since the airline launched.\n\n### Proposal Transaction Log\n- Shows the last 8 token purchase and consumption events.\n- Each entry shows description, flight detail (if applicable), and cost.\n\n### Quick Actions Grid\n- 4 shortcut tiles: **Fleet**, **Groups**, **Schedule**, and **EFB**.",
+      "summary": "Your personal command center — shows your wallet balance, active booking, weekly proposal usage, airline-wide metrics, and quick action shortcuts.",
+      "content": "The **Dashboard** is the first page you see after login and your primary command center.\n\n### Hero Banner (Top)\n- **Live UTC Zulu Clock** — updates every second.\n- Time-based greeting (Good Morning / Afternoon / Evening).\n- Your **Pilot Title**, **Name**, and **Callsign** badge.\n- Your **Pilot Wallet** (QAR balance) in the top-right corner.\n\n### Active Flight Alert\n- **Blue banner** appears if you have an active booking — shows flight number, route (e.g. OTHH → EGLL), aircraft registration, and a direct **Open EFB** button.\n- If no active booking: a prompt to **Browse Schedule** is shown instead.\n\n### Stat Cards\n- **Weekly Proposals** — shows used / total with a progress bar (turns red at ≥80%). Links to Shop.\n- **Pilot Wallet** — your QAR balance plus short-haul and long-haul token stockpiles.\n\n### Airline Operations Strip (Dark Panel)\n- **Global Airline Rating** — average reputation score (0–5 stars) across all pilots' completed flights.\n- **Completed Flights** — total revenue legs filed across all pilots since the airline launched.\n\n### Proposal Transaction Log\n- Shows the last 8 token purchase and consumption events.\n- Each entry shows description, flight detail (if applicable), and cost.\n\n### Quick Actions Grid\n- 4 shortcut tiles: **Fleet**, **Schedule**, **Operations**, and **EFB**.",
       "image_url": "",
       "image_caption": "",
       "app_route": "/",
-      "app_route_label": "Go to Dashboard"
+      "app_route_label": "Go to Dashboard",
+      "admin_only": false
     },
     {
       "id": "schedule-calendar",
@@ -53,11 +56,12 @@
       "icon": "M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z",
       "badge": "Core Feature",
       "summary": "The heart of OryxOps. Propose flights, get them approved, and book them here. Flight cards progress through Draft → Proposed → Approved before you can book and fly.",
-      "content": "The **Schedule Calendar** is the core of OryxOps. All flight proposals, approvals, and bookings happen here. It shows one week at a time, filtered by Flying Group.\n\n### Calendar Views\n- **Calendar View** — a 7-day × 24-hour UTC grid. Click any empty cell to create a flight.\n- **List View** — a sorted list of all flights for the week.\n\n### Flight Status Colours\n- 🔵 **Draft** — Created but not submitted for review.\n- 🟡 **Proposed** — Submitted, awaiting management approval.\n- 🟢 **Approved** — Available to book and fly.\n- 🔴 **Cancelled** — Flight cancelled.\n\n### Step 1 — Create a Draft\n1. Go to Schedule Calendar → select your flying group.\n2. Click any empty time cell in the grid.\n3. Select your **aircraft** (loaded from your group's fleet; your career determines which types you can choose).\n4. Select a **route** (automatically loaded from the aircraft's current parked airport and type).\n5. Set the **departure time** (UTC) and **ground time** (turnaround minutes).\n6. Click **Save** — card appears as Draft (blue).\n\n### Step 2 — Propose the Flight\n1. Click the Draft card.\n2. Click **Propose Flight**.\n3. Consumes 1 proposal token (free weekly allowance or a purchased token if you've exceeded your limit).\n4. Card turns yellow (Proposed) and queues for management review.\n\n### Step 3 — Management Approval\n- **Approved** → card turns green, available to book.\n- **Rejected** → card cancelled; your token is automatically refunded.\n\n### Step 4 — Book the Flight\n1. Click an approved (green) flight card.\n2. Choose your booking type:\n- **Departure Only** — fly takeoff through top of cruise.\n- **Arrival Only** — join ~30 mins before ETA and fly approach & landing.\n- **Both Parts (Full Flight)** — fly the entire leg.\n3. Click **Book** — confirmed!\n\n### Weekly Free Proposal Limits\n- **First Officer**: 3 free proposals per week.\n- **Captain**: 7 free proposals per week.\n- Exceeding the limit costs QAR (1,000 for short-haul, 2,000 for long-haul) or consumes a pre-purchased token.\n\n### Warnings\n- **Position Mismatch Warning** — Red warning if a flight departs from a different airport than where the aircraft will actually be based on prior scheduled arrivals.\n- **Ground Time Warning** — Orange warning if the gap between consecutive flights is shorter than the required turnaround time.",
+      "content": "The **Schedule Calendar** is the core of OryxOps. All flight proposals, approvals, and bookings happen here. It shows one week at a time.\n\n### Calendar Views\n- **Calendar View** — a 7-day × 24-hour UTC grid. Click any empty cell to create a flight.\n- **List View** — a sorted list of all flights for the week.\n\n### Flight Status Colours\n- 🔵 **Draft** — Created but not submitted for review.\n- 🟡 **Proposed** — Submitted, awaiting management approval.\n- 🟢 **Approved** — Available to book and fly.\n- 🔴 **Cancelled** — Flight cancelled.\n\n### Step 1 — Create a Draft\n1. Go to Schedule page.\n2. Click Add flight on date which you want to schedule your flight.\n3. Select your **aircraft** (loaded from the active fleet).\n4. Select a **route** (automatically loaded from the aircraft's current parked airport and type).\n5. Set the **departure time** (UTC) and **ground time** (turnaround minutes).\n6. Click **Save** — card appears as Draft (blue).\n\n### Step 2 — Propose the Flight\n1. Click the Draft card.\n2. Click **Propose Flight**.\n3. Consumes 1 proposal token (free weekly allowance or a purchased token if you've exceeded your limit).\n\n### 🎟️ What is a Proposal Token?\n\nA **Proposal Token** is a token used in OryxOps that allows pilots to request and schedule custom flight routes for active fleet aircraft.\n\nInstead of waiting for management staff to manually assign flights, pilots use Proposal Tokens to convert draft routes into official flight proposals for Admin review.\n\n### ❓ Why is it there?\n\nThe Proposal Token system was created for two main operational reasons:\n\n1. **Prevents Schedule Overcrowding & Spam:** Without tokens, pilots could generate unlimited schedules on aircraft, blocking other pilots from using fleet airframes or creating operational chaos.\n2. **Promotes Pilot Progression & Realism:** It reflects airline resource management. Captains are given more scheduling authority than First Officers, encouraging pilots to rank up.\n\n### ⚙️ How does it work & What is its Usage?\n\n* **Submitting a Flight Proposal:** When you create a draft flight on the Schedule Calendar, tapping **Propose Flight** consumes **1 Proposal Token**. The flight then moves to management for approval.\n\n* **Weekly Free Limits:** Every pilot receives a weekly free allowance of proposal tokens based on rank:\n* 🧑‍✈️ **First Officers:** 3 Free Proposals per week\n* 👨‍✈️ **Captains:** 6 Free Proposals per week\n\n* **The Proposal Shop (Extra Slots):** If you run out of free weekly tokens and want to propose more flights, you can buy additional tokens from the Proposal Shop using your earned QAR balance:\n\n\n* ✈️ **Short-Haul Token (<8hrs):** Costs **1,000 QAR**\n* 🌐 **Long-Haul Token (>8hrs):** Costs **2,000 QAR**\n\n> 🛡️ **Refund Guarantee:** If management rejects your proposed flight, your consumed token or paid QAR fee is automatically refunded back to your account!\n\n4. Once Proposal Token consumed, Card will turn yellow (Proposed) and queues for management review.\n\n### Step 3 — Management Approval\n- **Approved** → card turns green, available to book.\n- **Rejected** → card cancelled; your token is automatically refunded.\n\n### Step 4 — Book the Flight\n1. Click an approved (green) flight card.\n2. Choose your booking type:\n- **Departure Only** — fly takeoff through top of cruise.\n- **Arrival Only** — Spawn ETA ~30 mins ETA and fly approach & landing.\n- **Both Parts (Full Flight)** — fly the entire leg.\n3. Click **Book** — confirmed!\n\n### Warnings\n- **Position Mismatch Warning** — Red warning if a flight departs from a different airport than where the aircraft will actually be based on prior scheduled arrivals.\n- **Ground Time Warning** — Orange warning if the gap between consecutive flights is shorter than the required turnaround time.",
       "image_url": "",
       "image_caption": "",
       "app_route": "/calendar",
-      "app_route_label": "Open Schedule Calendar"
+      "app_route_label": "Open Schedule Calendar",
+      "admin_only": false
     },
     {
       "id": "shop",
@@ -71,7 +75,8 @@
       "image_url": "",
       "image_caption": "",
       "app_route": "/shop",
-      "app_route_label": "Go to Shop"
+      "app_route_label": "Go to Shop",
+      "admin_only": false
     },
     {
       "id": "flight-operations",
@@ -85,7 +90,8 @@
       "image_url": "",
       "image_caption": "",
       "app_route": "/operations",
-      "app_route_label": "Go to Flight Operations"
+      "app_route_label": "Go to Flight Operations",
+      "admin_only": false
     },
     {
       "id": "efb",
@@ -99,7 +105,8 @@
       "image_url": "",
       "image_caption": "",
       "app_route": "/efb",
-      "app_route_label": "Open EFB"
+      "app_route_label": "Open EFB",
+      "admin_only": false
     },
     {
       "id": "fleet",
@@ -108,54 +115,28 @@
       "category": "Fleet",
       "icon": "M12 19l9 2-9-18-9 18 9-2zm0 0v-8",
       "badge": "IF Live Status",
-      "summary": "Browse all aircraft in Qatar Virtual's fleet, organized by Flying Group. See live IF status, current airport, flight hours, and assigned pilots.",
-      "content": "The **Fleet Registry** displays all aircraft in Qatari Virtual's fleet, organized by their assigned Flying Group.\n\nYour assigned group is always displayed **first** and highlighted with a blue ring.\n\n### Aircraft Card Shows\n- **Registration** (e.g., A7-ALM)\n- **Aircraft type & livery** (e.g., Airbus A350-1000)\n- **Status badge** — Parked (green) / Flying (blue) / Maintenance (amber)\n- **IF Live badge** — if the airframe is linked to Infinite Flight Live\n- **IF Visibility** — Visible (on ramp) or Hangared\n- **Current Airport** (e.g., 📍 OTHH)\n- **Total Flight Hours** (e.g., 🕐 142h)\n- **Total Legs Flown** (e.g., ✈ 38 legs)\n- **Current Pilot** (if a pilot is currently assigned)\n\n### Click Any Aircraft\nOpens the detailed airframe profile showing full metadata and complete flight history.\n\n### Group Capacity Formula\nEach group's aircraft determines how many pilot slots that group has:\n\n**Max Pilot Slots = 2 + (2 × Aircraft Count)**\n\nFor example, a group with 5 aircraft can have up to 12 pilots.",
+      "summary": "Browse all official aircraft in Qatar Virtual's fleet. See live IF status, current airport, flight hours, and assigned pilots.",
+      "content": "The **Fleet Registry** displays all official active aircraft in Qatari Virtual's fleet.\n\n### Aircraft Card Shows\n- **Registration** (e.g., A7-ALR, A7-ANG, A7-BAE)\n- **Aircraft type & livery** (e.g., Airbus A350-900, Boeing 777-300ER)\n- **Status badge** — Parked (green) / Flying (blue) / Maintenance (amber)\n- **IF Live badge** — if the airframe is linked to Infinite Flight Live\n- **IF Visibility** — Visible (on ramp) or Hangared\n- **Current Airport** (e.g., 📍 OTHH)\n- **Total Flight Hours** (e.g., 🕐 142h)\n- **Total Legs Flown** (e.g., ✈ 38 legs)\n- **Current Pilot** (if a pilot is currently assigned)\n\n### Click Any Aircraft\nOpens the detailed airframe profile showing full metadata and complete flight history.",
       "image_url": "",
       "image_caption": "",
       "app_route": "/fleet",
-      "app_route_label": "View Fleet Registry"
+      "app_route_label": "View Fleet Registry",
+      "admin_only": false
     },
     {
-      "id": "groups",
+      "id": "custom-section-1785351054652",
       "chapter": 9,
-      "title": "Flying Groups",
-      "category": "Community",
-      "icon": "M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z",
-      "badge": "Squadrons",
-      "summary": "Qatar Virtual's fleet is organized into 6 operational flying groups. Your assigned group is pinned first and highlighted. Each group has a dedicated fleet and pilot capacity.",
-      "content": "The **Flying Groups** page shows all 6 operational pilot groups in the airline.\n\nYour assigned group is pinned to the top with a blue **★ YOUR ASSIGNED GROUP** ribbon.\n\n### The 6 Flying Groups\n- **Airbus Alpha** — 3× A350-1000, 2× A380-800 (5 aircraft, 12 pilot slots)\n- **Airbus Bravo** — 3× A350-900, 2× A330-300 (5 aircraft, 12 pilot slots)\n- **Airbus Charlie** — 1× A350-900, 1× A321-200 (2 aircraft, 6 pilot slots)\n- **Boeing Delta** — 3× 777-300ER, 2× 787-8 (5 aircraft, 12 pilot slots)\n- **Boeing Echo** — 3× 777-200LR, 2× 777-300ER (5 aircraft, 12 pilot slots)\n- **Boeing Foxtrot** — 2× 787-8, 1× 777-200LR (3 aircraft, 8 pilot slots)\n\n### Group Card Shows\n- Pilot Slots (current / max) with capacity formula note\n- **Slot availability badge** — Slots Open or FULL\n- **Capacity bar** — green (open), amber (>75% full), red (full)\n- Period dates (operational period start and end)\n\n### Clicking a Group Card\nOpens the Group Detail page showing the group's flight schedule for the week and its full pilot roster.",
+      "title": "Pilot Promotion",
+      "category": "Operations",
+      "icon": "M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253",
+      "badge": "Rank ups",
+      "summary": "Fleet progression and promotion mechanics in OryxOps.",
+      "content": "## Fleet Progression (Work in Progress)\n\n> **Note:** The fleet progression and rank system is currently **under development**. The information below outlines our **current vision** for how the system will work. As development continues, features, requirements, and mechanics may change based on testing and community feedback.\n\n### Planned Fleet Progression\n\nTraditional VA systems automatically unlock larger aircraft after reaching a certain number of hours, despite having limited physical frames and pilot slots. If aircraft progression is purely based on hours, eventually 70–80% of active pilots could grind their way into the highest ranks.\n\nOryxOps aims to simulate how fleet progression works in real-world airlines.\n\nEach aircraft type has a **limited number of pilot slots**, representing the airline's available crew positions. Because these slots are finite, access to higher aircraft will not be granted automatically.\n\nInstead, progression is planned to work through a **Vacancy & Bidding System**.\n\nWhen a position becomes available—such as when the fleet receives a new aircraft or a pilot transfers to another fleet—a bidding process will open. Eligible pilots may submit their application for the vacant position.\n\nManagement will then review all applicants using factors such as:\n\n* Total flight experience\n* Seniority\n* Activity and performance\n* Current aircraft rating\n* Other operational requirements\n\nThe selected pilot will transfer to the new fleet, creating a vacancy in their previous aircraft assignment. This vacancy can then be filled through another bidding process, allowing progression to naturally flow throughout the fleet.\n\nThis system is designed to:\n\n* Keep fleet progression realistic.\n* Maintain the value of higher aircraft.\n* Prevent overcrowding on limited fleets.\n* Create meaningful progression beyond simply accumulating flight hours.\n\nWhile flight hours and experience will remain important, they are planned to determine a pilot's **eligibility and competitiveness** for available positions rather than automatically unlocking new aircraft.\n\n**Please remember:** This system is still under active development, and all mechanics described above are subject to change before release.",
       "image_url": "",
       "image_caption": "",
-      "app_route": "/groups",
-      "app_route_label": "View Flying Groups"
-    },
-    {
-      "id": "career",
-      "chapter": 10,
-      "title": "Career Center",
-      "category": "Pilot Rank",
-      "icon": "M9 12l2 2 4-4M7.835 4.697a3.42 3.42 0 001.946-.806 3.42 3.42 0 014.438 0 3.42 3.42 0 001.946.806 3.42 3.42 0 013.138 3.138 3.42 3.42 0 00.806 1.946 3.42 3.42 0 010 4.438 3.42 3.42 0 00-.806 1.946 3.42 3.42 0 01-3.138 3.138 3.42 3.42 0 00-1.946.806 3.42 3.42 0 01-4.438 0 3.42 3.42 0 00-1.946-.806 3.42 3.42 0 01-3.138-3.138 3.42 3.42 0 00-.806-1.946 3.42 3.42 0 010-4.438 3.42 3.42 0 00.806-1.946 3.42 3.42 0 013.138-3.138z",
-      "badge": "Rank Progression",
-      "summary": "Track your long-term progression through the Airbus or Boeing career pathway. Career enrollment is done by staff. View your route discovery %, takeoffs, landings, and aircraft qualifications.",
-      "content": "The **Career Center** tracks your long-term progression as a pilot.\n\n### Career Pathways\n- **Airbus Pathway** — progression through Airbus fleet ranks.\n- **Boeing Pathway** — progression through Boeing fleet ranks.\n\nCareer path enrollment is done by staff via Admin → Pilots. You cannot self-enroll.\n\n### Rank Ladder\nShows your full rank progression. Each rank node shows:\n- Rank name (e.g., Boeing First Officer)\n- Requirements: route discovery %, required takeoffs, required landings\n- Aircraft types accessible at that rank\n\nCurrent rank: highlighted in **blue**. Past ranks: **green**. Future ranks: **grey**.\n\n### Progress Metrics (for your current rank)\n- **Route Discovery** — % of available routes you've flown vs. the required percentage.\n- **Takeoffs** — count logged vs. required minimum.\n- **Landings** — count logged vs. required minimum.\n\nWhen all three are met, a green **Ready for promotion** banner appears. Contact staff to process the promotion.\n\n### Aircraft Qualifications\nShows which aircraft types are **Unlocked** (accessible now) vs. **Locked** (accessible at a future rank).\n\n### Transfer Requests\nIf you want to switch career pathways (e.g., Airbus → Boeing), submit a transfer request via the Transfers page.",
-      "image_url": "",
-      "image_caption": "",
-      "app_route": "/careers",
-      "app_route_label": "Go to Career Center"
-    },
-    {
-      "id": "transfers",
-      "chapter": 11,
-      "title": "Transfer Requests",
-      "category": "Community",
-      "icon": "M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4",
-      "badge": "Group & Path Transfers",
-      "summary": "Formally request a group switch or career path switch from management. Track the status of all your past requests.",
-      "content": "The **Transfer Requests** page allows you to formally request changes from management.\n\n### Transfer Types\n- **Group Switch** — Request to move from your current flying group to a different group. Enter the target group name.\n- **Career Path Switch** — Request to switch from the Airbus to Boeing pathway (or vice versa). Enter the target path name.\n\n### Submitting a Request\n1. Select the **Transfer Type** from the dropdown.\n2. Enter the **Destination** — the name of the target group or career path.\n3. Add an optional **Reason** for the request.\n4. Click **Submit Request**.\n\n### Tracking Past Requests\nAll submitted transfer requests appear in the table below:\n- **Type** — group switch or career path switch\n- **To** — the requested destination\n- **Status** — Pending (yellow) / Approved (green) / Denied (red)\n- **Reviewed By** — the staff member who processed it\n- **Date** — when the request was submitted\n\n### What Happens When Approved\n- **Group Switch**: You are removed from your current group and added to the target group (if it has open slots).\n- **Career Path Switch**: Your current career enrollment is reset and you start fresh at the first rank of the target pathway.",
-      "image_url": "",
-      "image_caption": "",
-      "app_route": "/transfers",
-      "app_route_label": "View Transfer Requests"
+      "app_route": "",
+      "app_route_label": "",
+      "admin_only": false
     }
   ]
 }

@@ -202,9 +202,13 @@ async def get_bookings(
         if status == "logs":
             # For logs, show completed, rejected, or cancelled
             query = query.where(LiveFlightBooking.status.in_(["completed", "rejected", "cancelled"]))
+        elif status == "booked":
+            # For active bookings tab, show booked, dispatched, and no_show
+            query = query.where(LiveFlightBooking.status.in_(["booked", "dispatched", "no_show"]))
+            query = query.where(LiveFlightSchedule.status != "cancelled")
         else:
             query = query.where(LiveFlightBooking.status == status)
-            if status in ["booked", "dispatched"]:
+            if status in ["booked", "dispatched", "no_show"]:
                 query = query.where(LiveFlightSchedule.status != "cancelled")
     else:
         # Default query filters out cancelled schedules for active bookings
@@ -253,31 +257,6 @@ async def create_booking(
     schedule = schedule_result.scalar_one_or_none()
     if not schedule or schedule.status != "approved":
         return None
-
-    # Verify Pilot Career Enrollment & Aircraft Selection Lock
-    from app.models.live_models import LivePilotCareer, Aircraft
-    career_res = await db.execute(
-        select(LivePilotCareer).where(LivePilotCareer.pilot_id == pilot_id)
-    )
-    career = career_res.scalar_one_or_none()
-    if not career or not career.selected_aircraft_ids:
-        raise ValueError(
-            "Configuration Required: You cannot book flights until your Career Path (Airbus/Boeing) and 2 Aircraft selection are configured by staff."
-        )
-
-    assigned_ac_ids = [x.strip() for x in career.selected_aircraft_ids.split(",") if x.strip()]
-    if assigned_ac_ids and schedule.aircraft and schedule.aircraft.aircraft_type_id:
-        schedule_ac_type_id = str(schedule.aircraft.aircraft_type_id)
-        if schedule_ac_type_id not in assigned_ac_ids:
-            ac_res = await db.execute(
-                select(Aircraft.name).where(Aircraft.id.in_([int(x) for x in assigned_ac_ids if x.isdigit()]))
-            )
-            assigned_names = [r[0] for r in ac_res.all()]
-            assigned_str = ", ".join(assigned_names) if assigned_names else "None"
-            schedule_ac_name = schedule.aircraft.aircraft_type.name if schedule.aircraft.aircraft_type else f"ID #{schedule.aircraft.aircraft_type_id}"
-            raise ValueError(
-                f"Aircraft Qualification Locked: You are only qualified to fly [{assigned_str}], but this schedule requires [{schedule_ac_name}]."
-            )
 
     # Retrieve existing booking row for this schedule
     existing_result = await db.execute(
@@ -944,14 +923,15 @@ async def record_ledger_rows(
 
 
 
-# async def mark_no_show(db: AsyncSession, booking_id: int) -> LiveFlightBooking | None:
-#     booking = await get_booking(db, booking_id)
-#     if not booking or booking.status != "booked":
-#         return None
-#     booking.status = "no_show"
-#     await db.commit()
-#     await db.refresh(booking)
-#     return booking
+async def mark_no_show(db: AsyncSession, booking_id: int) -> LiveFlightBooking | None:
+    booking = await get_booking(db, booking_id)
+    if not booking or booking.status != "booked":
+        return None
+    booking.status = "no_show"
+    booking.released_at = datetime.utcnow()
+    await db.commit()
+    await db.refresh(booking)
+    return booking
 
 
 async def take_over_booking(
