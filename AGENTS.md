@@ -43,7 +43,7 @@ flowchart LR
 - **Component Primitives:** [shadcn/ui](https://ui.shadcn.com/) (Radix UI primitives / Tailwind-styled accessible tokens)
 - **Micro-Interactions & Sleek UI:** [Kokonut UI](https://kokonutui.com/) (action lists, glow cards, shimmer inputs, bento grids)
 - **Icons:** [`@remixicon/react`](https://remixicon.com/) (Remix Icon exclusively across all navigation, shadcn primitives, and EFB tools)
-- **State Management:** `@reduxjs/toolkit` and `react-redux`
+- **State Management:** `@reduxjs/toolkit` (**RTK Query `createApi`** for all Phase 2+ server queries, mutations, and live polling; `createSlice` for local client UI/auth state) and `react-redux`
 - **Routing:** `react-router-dom` (v7)
 - **Testing:** Vitest, React Testing Library (`@testing-library/react`), `@testing-library/jest-dom`, `jsdom`
 - **Upstream Telemetry Gateway:** OryxGate REST API (`/api/v1/fleet/*`, `/api/v1/flights/*`)
@@ -88,6 +88,16 @@ OryxOps reflects the luxury, precision, and distinction of **Qatar Airways Virtu
 - Under no circumstances may code introduce raw Unicode emojis into user-facing markup, button labels, badges, or string templates.
 - Any status indicators, action buttons, table pills, and operational badges must pair vector SVG Remix Icons (`@remixicon/react`) with accessible ARIA labels or semantic text.
 
+### E. OryxGate vs. Direct Database Boundary (Phase 2+)
+- **Always call OryxGate (`docs/oryxgate-api-contract.md`)** for **all** Infinite Flight v2/v3 data, live fleet telemetry, `stopped` TOD flags, ACARS/state-transition events, fleet claim/release (`live:schedules.write`), pilot flight history/takeoff checks, pilot lookup/identification, and Crew Center PIREP submission.
+- **Never call Infinite Flight APIs directly** from OryxOps backend services.
+- **Call the DB directly** only for OryxOps' own local database tables (route schedules, 1-leg/2-leg bookings, `takeoff_deadline_at`, guard alerts, and audit logs).
+
+### F. Frontend Data Fetching Standard: RTK Query (Phase 2+)
+- **Use RTK Query (`createApi`)** for all new Phase 2+ server queries, mutations, and live telemetry polling (e.g. `frontend/src/store/api/oryxOpsApi.ts` with `injectEndpoints` per domain).
+- **Do not write new `createAsyncThunk` boilerplate** for server data fetching or polling. Use RTK Query cache tags (`AvailableFleet`, `ActiveBooking`, `Telemetry`, `ACARS`, `GuardAlerts`, `Schedules`) for automatic UI invalidation after claim/release/booking/force-release mutations, and `pollingInterval` for live OryxGate feeds.
+- **Reserve `createSlice`** strictly for local client UI state and auth session state.
+
 ---
 
 ## 5. Agent Instructions for Common Tasks
@@ -107,6 +117,35 @@ OryxOps reflects the luxury, precision, and distinction of **Qatar Airways Virtu
 1. **Update Specs:** Update `docs/design-system-spec.md` with new CSS variable definitions.
 2. **Implement:** Update `:root` and `.dark` variables in `frontend/src/style.css` (or `globals.css`).
 3. **Verify:** Check both light and dark mode appearance in the Component Showcase.
+
+### Task 3: Authoring GitHub Issue Descriptions
+All GitHub issues created for OryxOps sprints (including Phase 2 and beyond) **must use the standard issue description format** below so that contributors and the automated OpenCode PR reviewer (`.github/workflows/opencode.yml`) receive complete, actionable context:
+
+```markdown
+TASK-X.Y: <Concise Task Title>
+
+## Overview & Operational Context
+<Problem statement, IF Live / operational gap addressed, and high-level goal.>
+
+## Specifications & Requirements
+- **<Category / Feature Area>:**
+  - <Concrete UI, API, or behavioral requirements, design tokens, and typography.>
+- **Brand & Theme:**
+  - <Al-Annabi burgundy tokens, light/dark surface compliance.>
+  - <Zero Unicode emojis; list exact `@remixicon/react` icon names.>
+
+## Dependencies
+- <Prerequisite tasks, primitives, or API endpoints.>
+
+## Files Affected
+- `<path/to/implementation>`
+- `<path/to/test>`
+
+## Acceptance Criteria (AC)
+- [ ] <Testable, measurable assertion 1>
+- [ ] <Testable, measurable assertion 2>
+- [ ] `npm test` and `npx tsc --noEmit` pass with zero errors.
+```
 
 ---
 

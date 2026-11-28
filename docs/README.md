@@ -16,8 +16,10 @@ OryxOps operates under **Spec-Driven Development (SDD)**. Every UI component, de
 | [**Design Inspiration Reference**](file:///c:/Users/bum90/Bumy/Coding/OryxOps/docs/design-inspiration.md) | Visual reference screenshots and component blueprints from `qatarivirtual.com`. | UI/UX Engineers, Frontend Devs |
 | [**Component Showcase Specification**](file:///c:/Users/bum90/Bumy/Coding/OryxOps/docs/component-showcase-spec.md) | Interactive living styleguide and proof-of-concept components for the upcoming MVP operations portal. | Frontend Devs, QA Engineers |
 | [**Pilot Operations Domain & Migration**](file:///c:/Users/bum90/Bumy/Coding/OryxOps/docs/pilot-operations-domain.md) | IF Live limitations, future central pilot operations service, and Oryxie bot logic migration. | System Architects, Ops Staff |
+| [**OryxGate API Contract (v1)**](file:///c:/Users/bum90/Bumy/Coding/OryxOps/docs/oryxgate-api-contract.md) | Frozen REST contract for OryxGate (the sole proxy for all IF v2/v3, Crew Center, telemetry, and claim/release calls). | Backend & Frontend Devs |
 | [**Implementation Roadmap**](file:///c:/Users/bum90/Bumy/Coding/OryxOps/docs/roadmap.md) | Phased delivery plan from design token setup to component showcase cutover. | Tech Leads, Contributors |
-| [**Tasks & Sprints Execution Plan**](file:///c:/Users/bum90/Bumy/Coding/OryxOps/docs/tasks-and-sprints.md) | Granular, bite-sized tasks formatted ready for GitHub Issues. | Contributors, Project Managers |
+| [**Tasks & Sprints Execution Plan**](file:///c:/Users/bum90/Bumy/Coding/OryxOps/docs/tasks-and-sprints.md) | Phase 1 (Sprints 1–4) granular tasks formatted ready for GitHub Issues. | Contributors, Project Managers |
+| [**Phase 2 Parallel Sprints Plan**](file:///c:/Users/bum90/Bumy/Coding/OryxOps/docs/phase-2-sprints.md) | Phase 2 (Sprints 6–8) 5-track parallel execution plan for Pilot Portal & EFB modernization. | Contributors, Project Managers |
 
 ---
 
