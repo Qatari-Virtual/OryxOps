@@ -1,4 +1,4 @@
-﻿import * as React from "react";
+import * as React from "react";
 import {
   RiAlertLine,
   RiTimerLine,
@@ -139,8 +139,6 @@ export function OperationalGuardBanner({
                   Automatic unassignment in
                 </p>
                 <p
-                  aria-live="polite"
-                  aria-atomic="true"
                   className="font-mono text-2xl font-bold tabular-nums tracking-tight text-foreground"
                   data-testid="escalation-countdown"
                 >
