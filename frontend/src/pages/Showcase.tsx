@@ -3,6 +3,7 @@ import { cn } from "@/lib/utils";
 import { ActionList } from "@/components/kokonut/action-list";
 import { SelfAssignmentCard } from "@/components/ops/SelfAssignmentCard";
 import { FlightTrackerHUD } from "@/components/ops/FlightTrackerHUD";
+import { OperationalGuardBanner } from "@/components/ops/OperationalGuardBanner";
 import { UnassignedAircraftList } from "@/components/ops/UnassignedAircraftList";
 import { BentoGrid, BentoCard } from "@/components/kokonut/bento-grid";
 import { ShimmerInput } from "@/components/kokonut/shimmer-input";
@@ -1741,6 +1742,22 @@ export default function Showcase() {
           </div>
         </section>
 
+        {/* TASK 4.4 — OPERATIONAL GUARD BANNER */}
+        <section className="rounded-xl border border-border bg-card p-6">
+          <div className="mb-6">
+            <h3 className="text-xl font-bold">Automated Guards & Reminder Alerts</h3>
+            <p className="mt-1 text-sm text-muted-foreground">
+              Stopped-aircraft escalation, simulated pilot reminders, and deliberate force-release confirmation.
+            </p>
+          </div>
+          <OperationalGuardBanner
+            aircraftRegistration="A7-BAB"
+            stoppedMinutes={18}
+            escalationSecondsRemaining={12 * 60}
+            onSendReminder={() => console.info("Task 4.4 demo: pilot reminder dispatched")}
+            onForceRelease={() => console.info("Task 4.4 demo: airframe force-released")}
+          />
+        </section>
         {/* INTERACTIVE FLIGHT PHASE RAIL */}
         <section className="rounded-xl border border-border bg-card p-6">
           <div className="mb-8">
