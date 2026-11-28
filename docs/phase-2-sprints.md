@@ -111,11 +111,11 @@ flowchart TD
   - [ ] Calculates TOD distance/ETA and step-climb advisory; filters Null Island (`0.0, 0.0`); unit tests cover timeout fallback.
 
 #### `TASK-6.2`: Live Telemetry & ACARS Event Stream Endpoints
-- **Overview & Operational Context:** Proxy active flight telemetry (`GET /api/v1/fleet/live`) and state-transition ACARS events (`GET /api/v1/fleet/events`) from OryxGate to the frontend.
-- **Files Affected:** `backend/app/api/telemetry.py`, `backend/tests/test_telemetry_api.py`, `frontend/src/store/slices/telemetrySlice.ts`
+- **Overview & Operational Context:** Proxy active flight telemetry (`GET /api/v1/fleet/live`) and state-transition ACARS events (`GET /api/v1/fleet/events`) from OryxGate to the frontend via RTK Query.
+- **Files Affected:** `backend/app/api/telemetry.py`, `backend/tests/test_telemetry_api.py`, `frontend/src/store/api/telemetryApi.ts`
 - **Acceptance Criteria (AC):**
   - [ ] `GET /api/v1/telemetry/live` and `GET /api/v1/telemetry/acars/{callsign}` source 100% of IF/ACARS data from OryxGate (zero direct IF API calls).
-  - [ ] `telemetrySlice.ts` unit tests verify loading, fulfilled, and error states.
+  - [ ] RTK Query endpoints (`useGetLiveTelemetryQuery`, `useGetAcarsLogsQuery`) with `Telemetry`/`ACARS` tags and unit tests pass.
 
 ---
 
@@ -131,11 +131,11 @@ flowchart TD
 
 #### `TASK-6.4`: Atomic Airframe Claim & Release Endpoints
 - **Overview & Operational Context:** Prevent race conditions when two pilots try to claim the same available aircraft simultaneously, and synchronize the IF v3 crew assignment through OryxGate (`POST /api/v1/fleet/aircraft/{id}/claim` & `/release`).
-- **Files Affected:** `backend/app/api/fleet_ops.py`, `backend/app/services/assignment.py`, `frontend/src/store/slices/aircraftSlice.ts`
+- **Files Affected:** `backend/app/api/fleet_ops.py`, `backend/app/services/assignment.py`, `frontend/src/store/api/fleetApi.ts`
 - **Acceptance Criteria (AC):**
   - [ ] `POST /api/v1/fleet/{id}/claim` acquires local DB lock (`409 Conflict` on race) and calls OryxGate `POST /api/v1/fleet/aircraft/{id}/claim` (rolling back local lock if OryxGate rejects).
   - [ ] `POST /api/v1/fleet/{id}/release` calls OryxGate `POST /api/v1/fleet/aircraft/{id}/release`, clears local lock, and logs audit entry.
-  - [ ] `aircraftSlice.ts` tests cover claim, release, and `409` error handling.
+  - [ ] RTK Query endpoints (`useGetAvailableFleetQuery`, `useClaimAirframeMutation`, `useReleaseAirframeMutation`) invalidate `AvailableFleet` and `ActiveBooking` tags.
 
 ---
 
@@ -143,18 +143,18 @@ flowchart TD
 
 #### `TASK-6.5`: Route Database Search & Next-Leg Pairing API
 - **Overview & Operational Context:** Allow pilots to browse available routes and pair consecutive legs (Leg 1 + Leg 2) for a chosen aircraft.
-- **Files Affected:** `backend/app/api/schedules.py`, `backend/tests/test_schedules_api.py`, `frontend/src/store/slices/scheduleSlice.ts`
+- **Files Affected:** `backend/app/api/schedules.py`, `backend/tests/test_schedules_api.py`, `frontend/src/store/api/bookingsApi.ts`
 - **Acceptance Criteria (AC):**
   - [ ] `GET /api/v1/schedules/routes` filters by `dep_icao`, `arr_icao`, `aircraft_type`, and `unclaimed_only`.
-  - [ ] Returns valid consecutive leg pairings when booking 2 legs.
+  - [ ] Returns valid consecutive leg pairings when booking 2 legs, exposed via RTK Query (`useGetRoutesQuery`, `useGetNextLegOptionsQuery`).
 
 #### `TASK-6.6`: 1-Leg / 2-Leg Booking & Takeoff Deadline Creation API
 - **Overview & Operational Context:** When a pilot books 1 or 2 legs, persist the booking and (for 2-leg bookings) compute `takeoff_deadline_at = booked_at + X hours` from backend configuration.
-- **Files Affected:** `backend/app/api/bookings.py`, `backend/app/services/dispatch.py`, `frontend/src/store/slices/bookingSlice.ts`
+- **Files Affected:** `backend/app/api/bookings.py`, `backend/app/services/dispatch.py`, `frontend/src/store/api/bookingsApi.ts`
 - **Acceptance Criteria (AC):**
   - [ ] `POST /api/v1/bookings` accepts 1 or 2 route IDs, rejects >2 legs or already-claimed next routes.
   - [ ] 2-leg bookings store and return `takeoff_deadline_at` (`X` hours configurable via env/settings).
-  - [ ] Returns concise dispatch briefing payload (route, cruise FL, block fuel).
+  - [ ] Returns concise dispatch briefing payload via `useCreateBookingMutation` (invalidating `ActiveBooking` and `AvailableFleet`).
 
 ---
 
@@ -170,11 +170,11 @@ flowchart TD
 
 #### `TASK-6.8`: Guard Alerts, Discord Reminder & Takeover API
 - **Overview & Operational Context:** Surface active `stopped` and `takeoff_deadline` warnings to the frontend and trigger Discord notifications.
-- **Files Affected:** `backend/app/api/guards.py`, `backend/tests/test_guards_api.py`, `frontend/src/store/slices/guardSlice.ts`
+- **Files Affected:** `backend/app/api/guards.py`, `backend/tests/test_guards_api.py`, `frontend/src/store/api/guardsApi.ts`
 - **Acceptance Criteria (AC):**
   - [ ] `GET /api/v1/guards/alerts` returns active stopped-flight and takeoff-deadline alerts.
   - [ ] `POST /api/v1/guards/{id}/remind` dispatches Discord webhook alert (with cooldown).
-  - [ ] `POST /api/v1/guards/{id}/force-release` releases the airframe immediately.
+  - [ ] `POST /api/v1/guards/{id}/force-release` releases the airframe immediately; RTK Query mutations invalidate `GuardAlerts`, `AvailableFleet`, and `ActiveBooking`.
 
 ---
 
@@ -188,10 +188,11 @@ flowchart TD
   - [ ] `/fleet` and `/fleet/:id` are accessible to all pilots under `PilotAccessRoute`.
   - [ ] Light (`#FDF8F9`) and dark (`#0D0E12`) theme toggle persists cleanly.
 
-#### `TASK-6.10`: Shared Ops Types & Mock Fixtures
-- **Overview & Operational Context:** Unblock all 5 Sprint 7 frontend tracks by defining canonical TypeScript interfaces for unclaimed-route aircraft, 2-leg takeoff deadlines, and OryxGate `stopped` flags.
-- **Files Affected:** `frontend/src/types/ops.ts`, `frontend/src/test/fixtures/opsFixtures.ts`
+#### `TASK-6.10`: Shared Ops Types, RTK Query Base API & Mock Fixtures
+- **Overview & Operational Context:** Unblock all 5 Sprint 7 frontend tracks by defining canonical TypeScript interfaces, the base RTK Query `oryxOpsApi` (`createApi` with tag types `AvailableFleet`, `ActiveBooking`, `Telemetry`, `ACARS`, `GuardAlerts`, `Schedules`), and typed test fixture factories.
+- **Files Affected:** `frontend/src/types/ops.ts`, `frontend/src/store/api/oryxOpsApi.ts`, `frontend/src/test/fixtures/opsFixtures.ts`
 - **Acceptance Criteria (AC):**
+  - [ ] `oryxOpsApi.ts` configures `fetchBaseQuery` (with Bearer auth header from `authSlice`), base URL, and canonical cache tag types.
   - [ ] `ops.ts` defines `AvailableAircraft`, `ActiveBooking` (with `legs`, `takeoffDeadlineAt`), `LiveFlightTelemetry` (with `isStoppedAtTod`), `GuardAlert`, and `ACARSEvent`.
   - [ ] `npx tsc --noEmit` and `npm test` pass with zero errors.
 
@@ -210,8 +211,8 @@ flowchart TD
 
 #### `TASK-7.2`: 2-Leg Takeoff Countdown & Hold-to-Release Flow
 - **Files Affected:** `frontend/src/pages/Dashboard.tsx`, `frontend/src/components/ops/SelfAssignmentCard.tsx`
-- **Scope:** Display live tabular countdown (`Takeoff required within Xh Ym`) for 2-leg bookings, plus `HoldToConfirmButton` (`[Hold to Release Airframe]`) wired to `aircraftSlice.releaseAirframe`.
-- **AC:** Countdown turns amber/rose as deadline approaches; 1.5s hold releases booking and updates UI state.
+- **Scope:** Display live tabular countdown (`Takeoff required within Xh Ym`) for 2-leg bookings, plus `HoldToConfirmButton` (`[Hold to Release Airframe]`) wired to `useReleaseAirframeMutation` (`fleetApi`).
+- **AC:** Countdown turns amber/rose as deadline approaches; 1.5s hold releases booking and invalidates `ActiveBooking` / `AvailableFleet` tags.
 
 ---
 
@@ -224,7 +225,7 @@ flowchart TD
 
 #### `TASK-7.4`: Live ACARS Feed Integration on Active Flight Panel
 - **Files Affected:** `frontend/src/components/ops/ActiveFlightPanel.tsx`, `frontend/src/components/ops/ACARSConsole.tsx`
-- **Scope:** Wire `ACARSConsole` to `telemetrySlice` so pilots see live out/off/on/in, cruise, and TOD events on the same screen.
+- **Scope:** Wire `ACARSConsole` to `useGetAcarsLogsQuery` (`telemetryApi`) so pilots see live out/off/on/in, cruise, and TOD events on the same screen.
 - **AC:** Renders timestamped monospace logs, supports autoscroll/copy, and handles empty/disconnected states gracefully.
 
 ---
@@ -253,7 +254,7 @@ flowchart TD
 #### `TASK-7.8`: Concise Dispatch Briefing `Sheet` Drawer
 - **Files Affected:** `frontend/src/components/ops/DispatchBriefingSheet.tsx`, `frontend/src/pages/Bookings.tsx`
 - **Scope:** Slide-out `Sheet` showing only essential pre-flight info (route, flight level, ETE, block fuel, and `[Confirm Booking]` CTA).
-- **AC:** Traps focus, dismisses on `Escape`, and submits booking to `bookingSlice`.
+- **AC:** Traps focus, dismisses on `Escape`, and submits booking via `useCreateBookingMutation` (`bookingsApi`).
 
 ---
 
@@ -261,13 +262,13 @@ flowchart TD
 
 #### `TASK-7.9`: Modernize `Operations.tsx` — Live Flights & `STOPPED AT TOD` Monitor
 - **Files Affected:** `frontend/src/pages/Operations.tsx`, `frontend/src/pages/__tests__/Operations.test.tsx`
-- **Scope:** Live flight table powered by OryxGate (`telemetrySlice`), with quiet `StatusPill` indicators and prominent `STOPPED AT TOD` badges (`GlowCard` / `Badge`) so pilots and staff can see stalled AP+ flights immediately.
+- **Scope:** Live flight table powered by OryxGate (`useGetLiveTelemetryQuery`), with quiet `StatusPill` indicators and prominent `STOPPED AT TOD` badges (`GlowCard` / `Badge`) so pilots and staff can see stalled AP+ flights immediately.
 - **AC:** Filters by `All` / `Airborne` / `Stopped at TOD`; zero pulsing animations on quiet status pills.
 
 #### `TASK-7.10`: Modernize `LiveTracker.tsx` — Staff Guard & Takeover Console (`/admin/track`)
 - **Files Affected:** `frontend/src/pages/LiveTracker.tsx`, `frontend/src/pages/__tests__/LiveTracker.test.tsx`
-- **Scope:** Staff view listing all `stopped` TOD flights and expired 2-leg bookings with countdowns, `[Send Discord Reminder]`, and `[Force Release Airframe]` (`HoldToConfirmButton`) wired to `guardSlice`.
-- **AC:** Throttles duplicate reminders, requires 1.5s hold to force-release, and updates live alert list.
+- **Scope:** Staff view listing all `stopped` TOD flights and expired 2-leg bookings with countdowns, `[Send Discord Reminder]`, and `[Force Release Airframe]` (`HoldToConfirmButton`) wired to `guardsApi` mutations.
+- **AC:** Throttles duplicate reminders, requires 1.5s hold to force-release, and auto-refreshes via `GuardAlerts` tag invalidation.
 
 ---
 
@@ -277,7 +278,7 @@ flowchart TD
 
 | Task ID | Track / Owner | Title | Key Scope & Files |
 | :--- | :--- | :--- | :--- |
-| **`TASK-8.1`** | Dev 1 (Real-Time) | Live OryxGate Polling & Optimistic State Sync | Adaptive 15s/30s polling hook (`useTelemetrySync.ts`), pauses when tab is hidden, clean error/retry handling across `/` and `/operations`. |
+| **`TASK-8.1`** | Dev 1 (Real-Time) | Live OryxGate Polling & Optimistic Cache Sync | Configure RTK Query `pollingInterval` (15s/30s) + `skipPollingIfUnfocused: true` on `telemetryApi` & `guardsApi`, plus optimistic rollback on `fleetApi` mutations. |
 | **`TASK-8.2`** | Dev 2 (Discord) | Oryxie Discord Bot Alert & 2-Leg Expiry Bridge | Wire `guards.py` `stopped` TOD alerts and 2-leg takeoff-expiry notifications to Discord webhooks; verify parity with legacy Oryxie bot. |
 | **`TASK-8.3`** | Dev 3 (Security) | RBAC, 2-Leg Rule & Race-Condition Audit | Verify `PilotAccessRoute`, `AdminRoute`, atomic claim locks, and 2-leg takeoff enforcement across backend & frontend. |
 | **`TASK-8.4`** | Dev 4 (UI/UX QA) | Responsive (`375px`–`1920px`) & WCAG AA Contrast Audit | Audit all 4 minimal pilot views + `/admin/track` across mobile, tablet, desktop in light (`#FDF8F9`) and dark (`#0D0E12`) modes. |

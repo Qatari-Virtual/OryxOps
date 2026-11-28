@@ -43,7 +43,7 @@ flowchart LR
 - **Component Primitives:** [shadcn/ui](https://ui.shadcn.com/) (Radix UI primitives / Tailwind-styled accessible tokens)
 - **Micro-Interactions & Sleek UI:** [Kokonut UI](https://kokonutui.com/) (action lists, glow cards, shimmer inputs, bento grids)
 - **Icons:** [`@remixicon/react`](https://remixicon.com/) (Remix Icon exclusively across all navigation, shadcn primitives, and EFB tools)
-- **State Management:** `@reduxjs/toolkit` and `react-redux`
+- **State Management:** `@reduxjs/toolkit` (**RTK Query `createApi`** for all Phase 2+ server queries, mutations, and live polling; `createSlice` for local client UI/auth state) and `react-redux`
 - **Routing:** `react-router-dom` (v7)
 - **Testing:** Vitest, React Testing Library (`@testing-library/react`), `@testing-library/jest-dom`, `jsdom`
 - **Upstream Telemetry Gateway:** OryxGate REST API (`/api/v1/fleet/*`, `/api/v1/flights/*`)
@@ -92,6 +92,11 @@ OryxOps reflects the luxury, precision, and distinction of **Qatar Airways Virtu
 - **Always call OryxGate (`docs/oryxgate-api-contract.md`)** for **all** Infinite Flight v2/v3 data, live fleet telemetry, `stopped` TOD flags, ACARS/state-transition events, fleet claim/release (`live:schedules.write`), pilot flight history/takeoff checks, pilot lookup/identification, and Crew Center PIREP submission.
 - **Never call Infinite Flight APIs directly** from OryxOps backend services.
 - **Call the DB directly** only for OryxOps' own local database tables (route schedules, 1-leg/2-leg bookings, `takeoff_deadline_at`, guard alerts, and audit logs).
+
+### F. Frontend Data Fetching Standard: RTK Query (Phase 2+)
+- **Use RTK Query (`createApi`)** for all new Phase 2+ server queries, mutations, and live telemetry polling (e.g. `frontend/src/store/api/oryxOpsApi.ts` with `injectEndpoints` per domain).
+- **Do not write new `createAsyncThunk` boilerplate** for server data fetching or polling. Use RTK Query cache tags (`AvailableFleet`, `ActiveBooking`, `Telemetry`, `ACARS`, `GuardAlerts`, `Schedules`) for automatic UI invalidation after claim/release/booking/force-release mutations, and `pollingInterval` for live OryxGate feeds.
+- **Reserve `createSlice`** strictly for local client UI state and auth session state.
 
 ---
 
