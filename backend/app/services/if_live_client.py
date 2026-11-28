@@ -541,7 +541,7 @@ def generate_code_challenge(code_verifier: str) -> str:
 
 DEFAULT_SCOPES = (
     "openid profile offline_access "
-    "live:organizations.read live:aircraft.read live:schedules.read live:schedules.write"
+    "live:organizations.read live:aircraft.read live:schedules.read live:schedules.write live:members.read"
 )
 
 
