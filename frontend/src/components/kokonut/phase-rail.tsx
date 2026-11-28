@@ -1,3 +1,4 @@
+
 import * as React from "react";
 import { motion } from "framer-motion";
 
@@ -33,20 +34,18 @@ export function PhaseRail({
       aria-label="Flight phase progress"
     >
       <div
-        className="flex min-w-[680px] items-start"
+        className="flex w-full min-w-0 items-start sm:min-w-[744px]"
         role="group"
         aria-label="Flight phases"
       >
         {FLIGHT_PHASES.map((phase, index) => {
           const isCompleted = index < currentIndex;
           const isCurrent = index === currentIndex;
-          const isUpcoming = index > currentIndex;
 
           return (
             <React.Fragment key={phase}>
               <button
                 type="button"
-                
                 aria-current={isCurrent ? "step" : undefined}
                 aria-label={`${phase}: ${
                   isCompleted
@@ -56,9 +55,9 @@ export function PhaseRail({
                       : "Upcoming"
                 }`}
                 onClick={() => onPhaseChange?.(phase)}
-                className="group flex w-24 shrink-0 flex-col items-center gap-3 rounded-lg text-center outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2"
+                className="group flex min-w-0 flex-1 flex-col items-center gap-1.5 rounded-lg text-center outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 sm:w-24 sm:flex-none sm:shrink-0 sm:gap-3"
               >
-                <span className="relative flex h-9 w-9 items-center justify-center">
+                <span className="relative flex h-7 w-7 items-center justify-center sm:h-9 sm:w-9">
                   {isCurrent && (
                     <motion.span
                       className="absolute inset-0 rounded-full bg-brand-gold/25"
@@ -73,16 +72,14 @@ export function PhaseRail({
 
                   <motion.span
                     layout
-                    className={`relative z-10 flex h-8 w-8 items-center justify-center rounded-full border-2 text-xs font-bold ${
+                    className={`relative z-10 flex h-6 w-6 items-center justify-center rounded-full border-2 text-[10px] font-bold sm:h-8 sm:w-8 sm:text-xs ${
                       isCompleted
                         ? "border-emerald-500 bg-emerald-500 text-white"
                         : isCurrent
                           ? "border-brand-gold bg-brand text-brand-gold shadow-lg shadow-brand/20"
                           : "border-slate-300 bg-slate-100 text-slate-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-400"
                     }`}
-                    animate={{
-                      scale: isCurrent ? 1.12 : 1,
-                    }}
+                    animate={{ scale: isCurrent ? 1.12 : 1 }}
                     transition={{
                       type: "spring",
                       stiffness: 300,
@@ -94,7 +91,7 @@ export function PhaseRail({
                 </span>
 
                 <span
-                  className={`text-xs font-semibold leading-tight ${
+                  className={`whitespace-nowrap text-center text-[8px] font-semibold leading-tight sm:text-xs ${
                     isCompleted
                       ? "text-emerald-600 dark:text-emerald-400"
                       : isCurrent
@@ -102,12 +99,19 @@ export function PhaseRail({
                         : "text-slate-500 dark:text-slate-400"
                   }`}
                 >
-                  {phase}
+                  {phase === "TOD / Descent" ? (
+                    <>
+                      <span className="sm:hidden">TOD</span>
+                      <span className="hidden sm:inline">TOD / Descent</span>
+                    </>
+                  ) : (
+                    phase
+                  )}
                 </span>
               </button>
 
               {index < FLIGHT_PHASES.length - 1 && (
-                <div className="relative mt-4 h-0.5 min-w-3 flex-1 overflow-hidden rounded-full bg-slate-200 dark:bg-slate-700">
+                <div className="relative mt-3 h-0.5 w-2 flex-none overflow-hidden rounded-full bg-slate-200 dark:bg-slate-700 sm:mt-4 sm:min-w-3 sm:flex-1">
                   <motion.div
                     className={`absolute inset-y-0 left-0 ${
                       index < currentIndex
