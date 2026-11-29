@@ -4,6 +4,7 @@ import { ActionList } from "@/components/kokonut/action-list";
 import { SelfAssignmentCard } from "@/components/ops/SelfAssignmentCard";
 import { FlightTrackerHUD } from "@/components/ops/FlightTrackerHUD";
 import { OperationalGuardBanner } from "@/components/ops/OperationalGuardBanner";
+import { ACARSConsole } from "@/components/ops/ACARSConsole";
 import { UnassignedAircraftList } from "@/components/ops/UnassignedAircraftList";
 import { BentoGrid, BentoCard } from "@/components/kokonut/bento-grid";
 import { ShimmerInput } from "@/components/kokonut/shimmer-input";
@@ -1757,6 +1758,21 @@ export default function Showcase() {
             onSendReminder={() => console.info("Task 4.4 demo: pilot reminder dispatched")}
             onForceRelease={() => console.info("Task 4.4 demo: airframe force-released")}
           />
+        </section>
+        {/* TASK 4.5 — LIVE ACARS CONSOLE */}
+        <section className="rounded-xl border border-border bg-card p-6">
+          <div className="mb-6">
+            <div className="mb-2 flex flex-wrap items-center gap-2">
+              <Badge variant="gold">TASK-4.5</Badge>
+              <Badge variant="outline">Operations</Badge>
+            </div>
+            <h3 className="text-xl font-bold">Live ACARS Console</h3>
+            <p className="mt-1 text-sm text-muted-foreground">
+              High-contrast aviation datalink terminal with simulated real-time ACARS events.
+            </p>
+          </div>
+
+          <ACARSConsole streamIntervalMs={5000} />
         </section>
         {/* INTERACTIVE FLIGHT PHASE RAIL */}
         <section className="rounded-xl border border-border bg-card p-6">
