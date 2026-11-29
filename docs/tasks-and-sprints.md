@@ -360,8 +360,8 @@ flowchart TD
   - `frontend/src/components/ops/__tests__/SelfAssignmentCard.test.tsx`
   - `frontend/src/pages/ComponentShowcase.tsx`
 - **Acceptance Criteria (AC):**
-  - [ ] Renders claimed aircraft metadata and triggers release confirmation dialog.
-  - [ ] Interactive SelfAssignmentCard mounted in Operational MVP section on Component Showcase (`/design-system`).
+  - [x] Renders claimed aircraft metadata and triggers release confirmation dialog.
+  - [x] Interactive SelfAssignmentCard mounted in Operational MVP section on Component Showcase (`/design-system`).
 
 #### `TASK-4.2`: Categorized Unassigned Aircraft Roster Widget
 - **Description:** Implement widget displaying aircraft with no assigned pilot, categorized by family: Widebody (`A350-1000`, `B777-300ER`), Narrowbody (`A321neo`), Cargo (`B777F`). Each airframe shows registration, current location (`OTHH`), fuel status, and a `[Claim Airframe]` action button.
@@ -371,9 +371,9 @@ flowchart TD
   - `frontend/src/components/ops/__tests__/UnassignedAircraftList.test.tsx`
   - `frontend/src/pages/ComponentShowcase.tsx`
 - **Acceptance Criteria (AC):**
-  - [ ] Category tabs filter airframes cleanly.
-  - [ ] Claim button triggers instant action callback with registration payload.
-  - [ ] Interactive UnassignedAircraftList mounted in Operational MVP section on Component Showcase (`/design-system`).
+  - [x] Category tabs filter airframes cleanly.
+  - [x] Claim button triggers instant action callback with registration payload.
+  - [x] Interactive UnassignedAircraftList mounted in Operational MVP section on Component Showcase (`/design-system`).
 
 #### `TASK-4.3`: Real-Time Flight & TOD Tracker HUD Widget
 - **Description:** Implement real-time flight telemetry widget displaying route progress `OTHH` $\rightarrow$ `EGLL`, current altitude (`FL360`), step climb advisory (`STEP CLIMB TO FL380 DUE IN 42 MIN`), distance to TOD (`124 NM`), and ground speed.
@@ -383,8 +383,8 @@ flowchart TD
   - `frontend/src/components/ops/__tests__/FlightTrackerHUD.test.tsx`
   - `frontend/src/pages/ComponentShowcase.tsx`
 - **Acceptance Criteria (AC):**
-  - [ ] Displays route progress bar, step climb indicator, and TOD countdown banner in monospace tabular formatting.
-  - [ ] Interactive FlightTrackerHUD mounted in Operational MVP section on Component Showcase (`/design-system`).
+  - [x] Displays route progress bar, step climb indicator, and TOD countdown banner in monospace tabular formatting.
+  - [x] Interactive FlightTrackerHUD mounted in Operational MVP section on Component Showcase (`/design-system`).
 
 #### `TASK-4.4`: Automated Guards & Reminder Alert Banner Widget
 - **Description:** Implement operational guard widget displaying stopped flight escalation alerts: `Aircraft A7-BAB has been airborne-stopped for 18 minutes. Escalation timer: 12 min before automated unassignment.` Includes actions `[Send Pilot Discord Reminder]` and `[Force Release Now]`.
@@ -394,8 +394,8 @@ flowchart TD
   - `frontend/src/components/ops/__tests__/OperationalGuardBanner.test.tsx`
   - `frontend/src/pages/ComponentShowcase.tsx`
 - **Acceptance Criteria (AC):**
-  - [ ] Shows countdown timer, warning badge, and reminder dispatch trigger.
-  - [ ] Interactive OperationalGuardBanner mounted in Operational MVP section on Component Showcase (`/design-system`).
+  - [x] Shows countdown timer, warning badge, and reminder dispatch trigger.
+  - [x] Interactive OperationalGuardBanner mounted in Operational MVP section on Component Showcase (`/design-system`).
 
 #### `TASK-4.5`: Live ACARS Console Widget
 - **Description:** Implement dark monospace console widget streaming simulated live ACARS flight events (Departure out of OTHH RWY 34R, passing FL180, cruise FL360 reached, TOD advisory calculated).
@@ -405,8 +405,8 @@ flowchart TD
   - `frontend/src/components/ops/__tests__/ACARSConsole.test.tsx`
   - `frontend/src/pages/ComponentShowcase.tsx`
 - **Acceptance Criteria (AC):**
-  - [ ] Monospace black/slate container with live timestamped event entries.
-  - [ ] Interactive ACARSConsole mounted in Operational MVP section on Component Showcase (`/design-system`).
+  - [x] Monospace black/slate container with live timestamped event entries.
+  - [x] Interactive ACARSConsole mounted in Operational MVP section on Component Showcase (`/design-system`).
 
 #### `TASK-4.6`: Mock Widgets Test Suite Verification & Showcase Sync
 - **Description:** Run Vitest assertions covering all Sprint 4 operational mock widgets and verify all 5 proof-of-concept widgets mount in `/design-system`.
@@ -415,8 +415,8 @@ flowchart TD
   - `frontend/src/components/ops/__tests__/*`
   - `frontend/src/pages/ComponentShowcase.tsx`
 - **Acceptance Criteria (AC):**
-  - [ ] All widget tests pass cleanly with zero errors (`npm test`).
-  - [ ] All 5 operational MVP mock widgets mount interactively in `/design-system`.
+  - [x] All widget tests pass cleanly with zero errors (`npm test`).
+  - [x] All 5 operational MVP mock widgets mount interactively in `/design-system`.
 
 ---
 
