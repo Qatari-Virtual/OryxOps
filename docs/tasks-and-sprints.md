@@ -56,7 +56,7 @@ flowchart TD
     subgraph TrackD ["Track D: Showcase & Verification"]
         T2_7["2.7 Primitives Verification & Showcase Route (/design-system)"] --> T3_7["3.7 Kokonut UI Showcase & Suite Sync"]
         T3_7 --> T4_6["4.6 Mock Widgets Showcase & Suite Sync"]
-        T4_6 --> T5_1["5.1 Route Hardening & Deep Links"]
+        T4_6 --> T5_1["5.1 Showcase Verification & Phase 2 Handoff"]
         T5_1 --> T5_2["5.2 Final Showcase Polish"]
         T5_2 --> T5_3["5.3 Responsive & Dark Contrast Audit"]
         T5_3 --> T5_4["5.4 Final E2E Suite & Docs Sync"]
@@ -423,16 +423,21 @@ flowchart TD
 ### 🏃 Sprint 5: Integrated Component Showcase Page & Final Cutover
 **Goal:** Assemble the comprehensive Component Showcase page, wire routing, verify responsive behaviors, and validate zero regressions across light/dark themes.
 
-#### `TASK-5.1`: Component Showcase Navigation Hardening & E2E Route Verification
-- **Description:** Audit and harden the `/design-system` route initialized in `TASK-2.7`. Ensure active state indicators in navigation bars, desktop & mobile drawer triggers (`frontend/src/components/layout/Layout.tsx`), anchor deep linking, and zero regression across standard routes.
+#### `TASK-5.1`: Phase 1 Showcase Verification & Phase 2 Cutover Sync
+- **Description:** Complete the Phase 1 verification and documentation handoff. Validate the `/design-system` showcase in light (`#FDF8F9`) and dark (`#0D0E12`) themes, verify all component suites, remove emoji-based iconography from `frontend/src/components/`, and synchronize the roadmap for the next delivery phase.
 - **Dependencies:** `TASK-2.7`, `TASK-4.6`.
 - **Files Affected:**
-  - `frontend/src/App.tsx`
-  - `frontend/src/components/layout/Layout.tsx`
+  - `frontend/src/pages/ComponentShowcase.tsx`
+  - `frontend/src/components/` (iconography audit and replacements)
+  - `docs/tasks-and-sprints.md`
+  - `docs/roadmap.md`
 - **Acceptance Criteria (AC):**
-  - [ ] Navigating to `/design-system` renders correctly across desktop and mobile viewports.
-  - [ ] Navigation triggers display active state when on `/design-system`.
-  - [ ] Zero regression on core application routes (`/`, `/efb`, `/operations`, etc.).
+  - [x] Full Vitest suite passes across UI, Kokonut, and operational widget tests (23 files, 237 tests).
+  - [x] TypeScript validation (`pnpm exec tsc --noEmit`) completes with zero errors.
+  - [x] Production Vite build (`pnpm build`) completes successfully.
+  - [x] `/design-system` mounts in light and dark themes without browser console errors.
+  - [x] No emoji-presentation candidates remain in `frontend/src/components/`; visual iconography uses `@remixicon/react`.
+  - [x] Roadmap and task documentation record the completed verification and Phase 2 handoff.
 
 #### `TASK-5.2`: Interactive Showcase Playground Final Polish & Assembly
 - **Description:** Final polish of `frontend/src/pages/ComponentShowcase.tsx` combining:

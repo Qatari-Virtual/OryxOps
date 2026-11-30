@@ -20,6 +20,7 @@
 //    Gust      max 50 kt  (red)
 // ─────────────────────────────────────────────
 import React from "react";
+import { RiAlertLine } from "@remixicon/react";
 import {
   COLORS,
   GAUGE_MAX_HEADWIND,
@@ -208,7 +209,7 @@ function ArcGauge({
           className="text-[10px] font-bold mt-0.5 animate-pulse"
           style={{ color }}
         >
-          ⚠ LIMIT
+          <RiAlertLine className="inline-block h-3 w-3 mr-1" /> LIMIT
         </span>
       )}
     </div>

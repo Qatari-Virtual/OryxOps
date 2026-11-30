@@ -1,4 +1,5 @@
 import React, { useState } from "react";
+import { RiTimeLine, RiPlaneLine, RiFlightTakeoffLine, RiFlightLandLine } from "@remixicon/react";
 import type { Booking } from "../store/slices/bookingSlice";
 import { calculatePilotBookingHours } from "../utils/pilotHours";
 import type { PilotHoursSummary } from "../utils/pilotHours";
@@ -40,7 +41,7 @@ export const PilotHoursBadge: React.FC<PilotHoursBadgeProps> = ({
       <div
         className={`inline-flex items-center rounded-full font-semibold bg-gradient-to-r from-amber-500/20 via-purple-500/20 to-blue-500/20 text-amber-300 border border-amber-500/30 shadow-sm cursor-help backdrop-blur-sm transition-all hover:border-amber-400 ${sizeClasses[size]}`}
       >
-        <span className="text-amber-400">⏱️</span>
+        <RiTimeLine className="h-3.5 w-3.5" />
         <span>{summary.totalHours} hrs</span>
       </div>
 
@@ -55,7 +56,7 @@ export const PilotHoursBadge: React.FC<PilotHoursBadgeProps> = ({
             {/* Type 1: Full Book */}
             <div className="flex justify-between items-center bg-gray-800/50 px-2.5 py-1.5 rounded-lg border border-gray-700/40">
               <span className="flex items-center gap-1.5 text-emerald-300 font-medium">
-                <span>✈️</span> Full Book
+                <RiPlaneLine className="h-3.5 w-3.5" /> Full Book
               </span>
               <span className="font-bold text-gray-100">
                 {summary.fullBookHours}h <span className="text-gray-500 font-normal">({summary.fullBookCount} flts)</span>
@@ -65,7 +66,7 @@ export const PilotHoursBadge: React.FC<PilotHoursBadgeProps> = ({
             {/* Type 2: Only Dep */}
             <div className="flex justify-between items-center bg-gray-800/50 px-2.5 py-1.5 rounded-lg border border-gray-700/40">
               <span className="flex items-center gap-1.5 text-blue-300 font-medium">
-                <span>🛫</span> Departure Only
+                <RiFlightTakeoffLine className="h-3.5 w-3.5" /> Departure Only
               </span>
               <span className="font-bold text-gray-100">
                 {summary.onlyDepHours}h <span className="text-gray-500 font-normal">({summary.onlyDepCount} flts)</span>
@@ -75,7 +76,7 @@ export const PilotHoursBadge: React.FC<PilotHoursBadgeProps> = ({
             {/* Type 3: Only Arri */}
             <div className="flex justify-between items-center bg-gray-800/50 px-2.5 py-1.5 rounded-lg border border-gray-700/40">
               <span className="flex items-center gap-1.5 text-purple-300 font-medium">
-                <span>🛬</span> Arrival Only
+                <RiFlightLandLine className="h-3.5 w-3.5" /> Arrival Only
               </span>
               <span className="font-bold text-gray-100">
                 {summary.onlyArriHours}h <span className="text-gray-500 font-normal">({summary.onlyArriCount} flts)</span>
