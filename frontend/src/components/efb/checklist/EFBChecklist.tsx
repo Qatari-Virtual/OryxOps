@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from "react";
 import { useAppSelector } from "../../../store/hooks";
 import { safeRender, safeString } from "../../../utils/safeRender";
+import { RiInformationLine } from "@remixicon/react";
 
 export interface EFBChecklistProps {
   compiledChecklist: any[];
@@ -64,18 +65,18 @@ export default function EFBChecklist({
   const getStateLabel = (state: string) => {
     switch (state) {
       case "SPEAKING_CHALLENGE":
-        return "🗣️ Calling Challenge";
+        return "Calling Challenge";
       case "SPEAKING_RESPONSE":
-        return "🗣️ Reading Expected State";
+        return "Reading Expected State";
       case "LISTENING":
-        return "🎙️ Hot Mic: Listening";
+        return "Hot Mic: Listening";
       case "VALIDATING":
-        return "⚡ Analyzing Response";
+        return "Analyzing Response";
       case "SUCCESS":
-        return "✅ Correct Match";
+        return "Correct Match";
       case "IDLE":
       default:
-        return "💤 Co-Pilot Standby";
+        return "Co-Pilot Standby";
     }
   };
 
@@ -229,7 +230,7 @@ export default function EFBChecklist({
       <div className="bg-gray-50/50 rounded-2xl border border-brand-border p-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div className="space-y-1">
           <h3 className="text-lg font-bold text-brand flex items-center gap-2">
-            📋 Checklist Engine
+            Checklist Engine
             {aircraftInfo && (
               <span className="text-xs bg-brand text-white font-mono px-2 py-0.5 rounded-full uppercase">
                 {aircraftInfo.properties.full_name}
@@ -258,7 +259,7 @@ export default function EFBChecklist({
               </>
             ) : (
               <>
-                🎙️ Start Audio Co-Pilot
+                Start Audio Co-Pilot
               </>
             )}
           </button>
@@ -283,7 +284,7 @@ export default function EFBChecklist({
               </div>
               <div>
                 <span className="text-xs font-bold uppercase tracking-wider text-brand flex items-center gap-2">
-                  🎙️ Audio Co-Pilot Mic Monitor
+                  Audio Co-Pilot Mic Monitor
                   <span className={`text-[10px] px-2 py-0.5 rounded-full font-bold uppercase tracking-wide ${
                     copilotState === "LISTENING" 
                       ? "bg-green-100 text-green-700 border border-green-200 animate-pulse" 
@@ -319,9 +320,9 @@ export default function EFBChecklist({
               </div>
               <div>
                 <span className="text-xs font-bold uppercase tracking-wider text-brand flex items-center gap-2">
-                  🎛️ Co-Pilot Controller Mode
+                  Co-Pilot Controller Mode
                   <span className="text-[10px] px-2 py-0.5 rounded-full font-bold uppercase tracking-wide bg-brand/10 text-brand border border-brand-border/20">
-                    {copilotState === "SPEAKING_CHALLENGE" ? "🗣️ Speaking" : "⌨️ Waiting for Key/Tap"}
+                    {copilotState === "SPEAKING_CHALLENGE" ? "Speaking" : "Waiting for Key/Tap"}
                   </span>
                 </span>
                 <span className="text-sm font-semibold text-gray-700">
@@ -416,7 +417,7 @@ export default function EFBChecklist({
                           ? "bg-amber-100 text-amber-700 border border-amber-200"
                           : "bg-brand-pale text-brand border border-brand-border"
                       }`}>
-                        {isNotam ? "ℹ️" : phaseFinished ? "✓" : sIdx + 1}
+                        {isNotam ? <RiInformationLine className="h-3 w-3" /> : phaseFinished ? "✓" : sIdx + 1}
                       </span>
                       <span className="truncate uppercase tracking-wide text-[11px]">
                         {section.title}
@@ -496,7 +497,7 @@ export default function EFBChecklist({
                           ? "bg-green-100 text-green-700"
                           : "bg-brand text-white"
                       }`}>
-                        {isNotam ? "ℹ️" : phaseFinished ? "✓" : activePhaseIndex + 1}
+                        {isNotam ? <RiInformationLine className="h-3 w-3" /> : phaseFinished ? "✓" : activePhaseIndex + 1}
                       </span>
                       <div>
                         <h4 className={`text-base font-extrabold tracking-wide uppercase ${
@@ -538,7 +539,7 @@ export default function EFBChecklist({
                       }`}>
                         {Array.isArray(section.text_section) ? (
                           section.text_section.map((line: string, index: number) => {
-                            const isWarning = line.startsWith("⚠️ WARNING");
+                            const isWarning = line.includes("WARNING");
                             return (
                               <p key={index} className={isWarning ? "text-red-700 bg-red-50/70 p-3 rounded-lg border border-red-200/60 font-bold" : ""}>
                                 {line}

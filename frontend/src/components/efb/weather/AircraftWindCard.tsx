@@ -6,6 +6,7 @@
 // ─────────────────────────────────────────────
 
 import React from "react";
+import { RiAlertLine, RiCloseCircleLine } from "@remixicon/react";
 import { AircraftDiagram } from "./AircraftDiagram";
 import { WindGaugeBars }   from "./WindGaugeBars";
 import {
@@ -90,12 +91,12 @@ export const AircraftWindCard = React.memo(function AircraftWindCard({
           <div className="absolute top-3 left-3 z-20 flex flex-col gap-1.5 pointer-events-none">
             {showTailwindWarning && (
               <div className="bg-red-50 border border-red-200 text-red-700 text-[8.5px] font-black px-2 py-0.5 rounded font-mono tracking-widest shadow-sm">
-                ⚠ HIGH TAILWIND
+                <RiAlertLine className="inline-block h-3 w-3 mr-1" /> HIGH TAILWIND
               </div>
             )}
             {showCrosswindWarning && (
               <div className="bg-amber-50 border border-amber-200 text-amber-700 text-[8.5px] font-black px-2 py-0.5 rounded font-mono tracking-widest shadow-sm">
-                ⚠ HIGH CROSSWIND
+                <RiAlertLine className="inline-block h-3 w-3 mr-1" /> HIGH CROSSWIND
               </div>
             )}
             {gustBadgeKt && (
@@ -107,7 +108,7 @@ export const AircraftWindCard = React.memo(function AircraftWindCard({
 
           {isTooShort && (
             <div className="absolute inset-0 bg-red-950/85 backdrop-blur-[2px] z-30 flex flex-col items-center justify-center p-4 text-center select-none">
-              <span className="text-4xl mb-2">❌</span>
+              <span className="text-4xl mb-2"><RiCloseCircleLine className="h-10 w-10" /></span>
               <span className="text-white text-xs font-black tracking-widest uppercase mb-1">
                 RUNWAY INELIGIBLE
               </span>
@@ -177,7 +178,7 @@ export const AircraftWindCard = React.memo(function AircraftWindCard({
           {/* Runway Length Exceeded Alert */}
           {isTooShort && (
             <div className="bg-red-50/70 border border-red-200 rounded-xl p-3 mb-4 flex gap-2.5 items-start text-red-950">
-              <span className="text-sm shrink-0">⚠️</span>
+              <RiAlertLine className="h-4 w-4 shrink-0" />
               <div className="text-[10px] leading-relaxed">
                 <p className="font-bold text-red-900">Runway Length Alert</p>
                 <p className="text-red-700 mt-0.5">

@@ -1,4 +1,5 @@
 import { useEffect, useState, useRef } from "react";
+import { RiClipboardLine, RiWalkLine, RiArmchairLine, RiCheckLine, RiGroupLine, RiBarChartLine, RiCheckboxCircleLine, RiAlertLine, RiPlaneLine } from "@remixicon/react";
 
 interface PaxBoardingModalProps {
   isOpen: boolean;
@@ -138,7 +139,7 @@ export default function PaxBoardingModal({
             <div className={`w-10 h-10 rounded-2xl flex items-center justify-center text-xl transition-all duration-500 ${
               phase === "complete" ? "bg-amber-400/20 ring-2 ring-amber-400/40" : "bg-brand/20"
             }`}>
-              {phase === "checking" ? "📋" : phase === "boarding" ? "🚶" : phase === "seating" ? "💺" : "✅"}
+              {phase === "checking" ? <RiClipboardLine /> : phase === "boarding" ? <RiWalkLine /> : phase === "seating" ? <RiArmchairLine /> : <RiCheckLine />}
             </div>
             <div>
               <h2 className="text-white font-black text-sm tracking-wide uppercase">
@@ -263,12 +264,12 @@ export default function PaxBoardingModal({
               {phase === "complete" && (
                 <div className="grid grid-cols-3 gap-3 pt-1">
                   {[
-                    { label: "Pax Boarded", value: String(finalPaxCount), icon: "👥" },
-                    { label: "Load Factor", value: `${loadFactor}%`, icon: "📊" },
+                    { label: "Pax Boarded", value: String(finalPaxCount), icon: <RiGroupLine /> },
+                    { label: "Load Factor", value: `${loadFactor}%`, icon: <RiBarChartLine /> },
                     {
                       label: "Status",
                       value: loadFactor >= 80 ? "Full" : loadFactor >= 60 ? "High" : "Normal",
-                      icon: loadFactor >= 80 ? "🔴" : loadFactor >= 60 ? "🟡" : "🟢",
+                      icon: loadFactor >= 80 ? <RiAlertLine /> : loadFactor >= 60 ? <RiAlertLine /> : <RiCheckboxCircleLine />,
                     },
                   ].map(({ label, value, icon }) => (
                     <div
@@ -291,7 +292,7 @@ export default function PaxBoardingModal({
               onClick={onComplete}
               className="w-full bg-gradient-to-r from-amber-500 to-amber-400 hover:from-amber-400 hover:to-amber-300 text-black font-black py-3.5 rounded-2xl transition-all shadow-lg shadow-amber-500/25 text-sm cursor-pointer"
             >
-              ✈️ Proceed to Flight Planning
+              <RiPlaneLine className="inline-block mr-2" /> Proceed to Flight Planning
             </button>
           )}
         </div>

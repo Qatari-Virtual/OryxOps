@@ -7,6 +7,7 @@
 //  for top-view silhouette wind calculations.
 // ─────────────────────────────────────────────
 import React, { useState, useEffect } from "react";
+import { RiMapPinLine, RiPlaneLine, RiSearchLine, RiAlertLine, RiCloudLine, RiRefreshLine, RiTimeLine, RiWindyLine, RiFileTextLine, RiAddLine, RiCheckboxCircleLine } from "@remixicon/react";
 import { api } from "../../../api/client";
 import { AircraftWindCard } from "./AircraftWindCard";
 import { useAppSelector } from "../../../store/hooks";
@@ -239,7 +240,7 @@ export default function EFBWeather({ ofpData, activeBooking, activeAircraft }: E
               ["arrival",   `Arrival (${arrIcao   || "—"})`],
               ["alternate", `Alternate (${altIcao || "—"})`],
               ["search",    "Search Custom ICAO"],
-              ["diversion", "✈️ Diversion Finder"],
+              ["diversion", "Diversion Finder"],
             ] as [TabId, string][]
           ).map(([tab, label]) => (
             <button
@@ -369,7 +370,7 @@ function DiversionFinderView({
         <form onSubmit={onSearch} className="grid grid-cols-1 md:grid-cols-3 gap-6 items-end">
           <div className="space-y-2">
             <label className="text-[10px] font-black text-brand tracking-wider uppercase">
-              📍 Origin / Reference Airport ICAO
+              <RiMapPinLine className="inline-block h-3.5 w-3.5 mr-1" /> Origin / Reference Airport ICAO
             </label>
             <input
               type="text"
@@ -383,7 +384,7 @@ function DiversionFinderView({
           
           <div className="space-y-2">
             <label className="text-[10px] font-black text-gray-400 tracking-wider uppercase">
-              ✈️ Active Aircraft Profile
+              <RiPlaneLine className="inline-block h-3.5 w-3.5 mr-1" /> Active Aircraft Profile
             </label>
             <div className="bg-gray-100 border border-gray-200 text-gray-700 font-bold text-xs px-4 py-3.5 rounded-xl flex items-center justify-between">
               <span>{aircraftIcao}</span>
@@ -408,7 +409,7 @@ function DiversionFinderView({
               </>
             ) : (
               <>
-                🔍 Find Eligible Diversions
+                <RiSearchLine className="inline-block h-4 w-4 mr-1" /> Find Eligible Diversions
               </>
             )}
           </button>
@@ -416,7 +417,7 @@ function DiversionFinderView({
         
         {error && (
           <div className="mt-4 bg-red-50 border border-red-200 text-red-700 text-xs font-bold px-4 py-3 rounded-xl">
-            ⚠️ {error}
+            <RiAlertLine className="inline-block h-4 w-4 mr-1" /> {error}
           </div>
         )}
       </div>
@@ -429,7 +430,7 @@ function DiversionFinderView({
               Suggested Diversion Airports (Top 3 Closest Eligible)
             </h4>
             <span className="text-[10px] font-bold text-emerald-600 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-md uppercase tracking-wider">
-              ✅ Runway Requirements Met
+              <RiCheckboxCircleLine className="inline-block h-3.5 w-3.5 mr-1" /> Runway Requirements Met
             </span>
           </div>
 
@@ -498,7 +499,7 @@ function DiversionFinderView({
                     onClick={() => onPreviewWeather(apt.icao)}
                     className="w-full bg-white hover:bg-brand hover:text-white border border-brand text-brand text-xs font-black uppercase py-2.5 rounded-xl transition-all cursor-pointer flex items-center justify-center gap-1.5"
                   >
-                    🌦️ Preview Weather
+                    <RiCloudLine className="inline-block h-3.5 w-3.5 mr-1" /> Preview Weather
                   </button>
                 </div>
               </div>
@@ -579,7 +580,7 @@ function ErrorState({
         onClick={onRetry}
         className="mt-4 bg-orange-600 hover:bg-orange-700 text-white text-xs font-bold px-4 py-2 rounded-xl transition-colors shadow-sm"
       >
-        🔄 Retry Connection
+        <RiRefreshLine className="inline-block h-3.5 w-3.5 mr-1" /> Retry Connection
       </button>
     </div>
   );
@@ -664,7 +665,7 @@ function WeatherBody({
           {metarList.length > 1 && (
             <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 bg-gray-50 border border-brand-border rounded-xl p-2.5">
               <span className="text-[10px] font-bold text-gray-500 uppercase tracking-wide px-1">
-                ⏱️ METAR Trend Timeline:
+                <RiTimeLine className="inline-block h-3.5 w-3.5 mr-1" /> METAR Trend Timeline:
               </span>
               <div className="flex gap-1.5 w-full sm:w-auto">
                 {metarList.map((m, idx) => {
@@ -707,7 +708,7 @@ function WeatherBody({
               </span>
               {parseGustKt(metar.rawOb) && (
                 <span className="text-[10px] text-red-500 font-bold bg-red-50 border border-red-100 px-2 py-0.5 rounded-full inline-block">
-                  💨 Gusts: {parseGustKt(metar.rawOb)} KT
+                  <RiWindyLine className="inline-block h-3.5 w-3.5 mr-1" /> Gusts: {parseGustKt(metar.rawOb)} KT
                 </span>
               )}
             </div>
@@ -781,7 +782,7 @@ function WeatherBody({
         {/* Raw Meteorological Strings */}
         <div className="bg-white rounded-2xl border border-brand-border shadow-sm p-5 space-y-4">
           <h4 className="text-xs font-bold text-brand tracking-wider uppercase border-b border-brand-border pb-2">
-            📄 Raw Meteorological Strings
+            <RiFileTextLine className="inline-block h-3.5 w-3.5 mr-1" /> Raw Meteorological Strings
           </h4>
           <div className="space-y-3 font-mono text-xs">
             <div className="space-y-1">
@@ -809,7 +810,7 @@ function WeatherBody({
         {/* Panel header + controls */}
         <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 border-b border-brand-border pb-4">
           <div>
-            <h3 className="text-lg font-bold text-brand">🛬 Runway Wind Vectors</h3>
+            <h3 className="text-lg font-bold text-brand"><RiPlaneLine className="inline-block h-5 w-5 mr-1" /> Runway Wind Vectors</h3>
             <span className="text-[10px] font-bold text-gray-400 uppercase tracking-wide">
               TAKE-OFF &amp; LANDING ANALYSIS
             </span>
@@ -857,7 +858,7 @@ function WeatherBody({
                 type="submit"
                 className="bg-brand text-white hover:bg-brand-dark px-3 py-2 text-xs font-bold rounded-xl shadow-sm transition-colors shrink-0"
               >
-                ➕ Add
+                <RiAddLine className="inline-block h-3.5 w-3.5 mr-1" /> Add
               </button>
             </form>
           </div>

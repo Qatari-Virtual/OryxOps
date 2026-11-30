@@ -1,3 +1,4 @@
+import { RiPlaneLine, RiCalendarLine, RiLink, RiLightbulbLine } from "@remixicon/react";
 import React from "react";
 import { safeRender, safeString } from "../../../utils/safeRender";
 
@@ -181,7 +182,7 @@ export default function EFBBriefing({
                     : "text-gray-500 hover:text-brand disabled:opacity-40 disabled:cursor-not-allowed"
                 }`}
               >
-                ✈️ SimBrief OFP
+                <RiPlaneLine className="inline-block size-4 mr-1 align-[-2px]" aria-hidden="true" /> SimBrief OFP
               </button>
               <button
                 type="button"
@@ -193,7 +194,7 @@ export default function EFBBriefing({
                     : "text-gray-500 hover:text-brand disabled:opacity-40 disabled:cursor-not-allowed"
                 }`}
               >
-                📅 Booking Plan
+                <RiCalendarLine className="inline-block size-4 mr-1 align-[-2px]" aria-hidden="true" /> Booking Plan
               </button>
             </div>
           </div>
@@ -821,12 +822,12 @@ export default function EFBBriefing({
                       rel="noopener noreferrer"
                       className="flex items-center justify-center gap-2 rounded-xl bg-gradient-to-br from-red-600 to-red-800 text-white font-bold text-xs px-4 py-2.5 shadow-sm hover:shadow-md hover:-translate-y-0.5 transition-all w-full"
                     >
-                      🔗 Pre-fill SimBrief Flight ({activeBooking.pax_count} Pax)
+                      <RiLink className="inline-block size-4 mr-1 align-[-2px]" aria-hidden="true" /> Pre-fill SimBrief Flight ({activeBooking.pax_count} Pax)
                     </a>
                   )}
                 </div>
                 <div className="text-[11px] pt-4" style={{ borderTop: "1px solid var(--brand-border)", color: "var(--text-muted)" }}>
-                  💡 Tip: The co-pilot checklist and weather tabs are fully functional without SimBrief linking.
+                  <RiLightbulbLine className="inline-block size-4 mr-1 align-[-2px]" aria-hidden="true" /> Tip: The co-pilot checklist and weather tabs are fully functional without SimBrief linking.
                 </div>
               </div>
             </div>
