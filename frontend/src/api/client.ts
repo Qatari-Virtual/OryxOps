@@ -35,7 +35,7 @@ async function request<T>(
   }
 
   if (!res.ok) {
-    if (res.status === 401 && !endpoint.includes("/auth/login")) {
+    if (res.status === 401) {
       localStorage.removeItem("token");
       window.location.href = "/login";
     }

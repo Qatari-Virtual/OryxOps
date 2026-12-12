@@ -6,8 +6,8 @@ import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { configureStore } from "@reduxjs/toolkit";
 import authReducer from "../../store/slices/authSlice";
 import SsoCallback from "../../pages/SsoCallback";
-import SsoButton from "../../components/SsoButton";
-import { endSsoSession, ssoErrorMessage } from "../sso";
+import Login from "../../pages/Login";
+import { signOut, ssoErrorMessage } from "../sso";
 
 const config = {
   enabled: true,
@@ -68,37 +68,77 @@ describe("SsoCallback", () => {
   });
 });
 
-describe("SsoButton", () => {
-  it("starts sign-in and marks this tab", async () => {
+function renderLogin(entry = "/login") {
+  const store = configureStore({ reducer: { auth: authReducer } });
+  render(
+    <StrictMode>
+      <Provider store={store}>
+        <MemoryRouter initialEntries={[entry]}>
+          <Login />
+        </MemoryRouter>
+      </Provider>
+    </StrictMode>,
+  );
+}
+
+describe("Login", () => {
+  it("goes straight to the central sign-in with no form", async () => {
     stubConfig(config);
-    render(<SsoButton />);
-    fireEvent.click(await screen.findByRole("button", { name: /sign in with qatari virtual/i }));
+    renderLogin();
+    await waitFor(() => expect(assign).toHaveBeenCalledWith("/api/auth/sso/login"));
+    expect(assign).toHaveBeenCalledTimes(1);
     expect(sessionStorage.getItem("sso_pending")).toBe("1");
-    expect(assign).toHaveBeenCalledWith("/api/auth/sso/login");
+    expect(screen.queryByLabelText(/password/i)).not.toBeInTheDocument();
   });
 
-  it("is hidden when SSO is not configured", async () => {
+  it.each([
+    ["/login?sso_error=inactive", /not active/i],
+    ["/login?signed_out=1", /signed out/i],
+  ])("waits for a click on %s", async (entry, message) => {
+    stubConfig(config);
+    renderLogin(entry);
+    expect(screen.getByText(message)).toBeInTheDocument();
+    expect(assign).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: /sign in again/i }));
+    await waitFor(() => expect(assign).toHaveBeenCalledWith("/api/auth/sso/login"));
+  });
+
+  it("does not loop when a fresh session was rejected", () => {
+    stubConfig(config);
+    sessionStorage.setItem("sso_completed_at", String(Date.now()));
+    renderLogin();
+    expect(screen.getByRole("button", { name: /sign in again/i })).toBeInTheDocument();
+    expect(assign).not.toHaveBeenCalled();
+  });
+
+  it("explains when sign-in is not configured", async () => {
     stubConfig({ ...config, enabled: false });
-    render(<SsoButton />);
-    await waitFor(() => expect(fetch).toHaveBeenCalled());
-    expect(screen.queryByRole("button")).not.toBeInTheDocument();
+    renderLogin();
+    expect(await screen.findByText(/unavailable/i)).toBeInTheDocument();
+    expect(assign).not.toHaveBeenCalled();
   });
 });
 
-describe("endSsoSession", () => {
-  it("signs out of the identity service", async () => {
+describe("signOut", () => {
+  it("clears the session and signs out centrally", async () => {
     stubConfig(config);
-    await endSsoSession("id-123");
+    localStorage.setItem("token", "abc");
+    localStorage.setItem("sso_id_token", "id-123");
+    await signOut();
     const url = new URL(assign.mock.calls[0][0]);
     expect(url.origin + url.pathname).toBe(config.logout_url);
     expect(url.searchParams.get("id_token_hint")).toBe("id-123");
     expect(url.searchParams.get("post_logout_redirect_uri")).toBe(config.post_logout_redirect_uri);
+    expect(localStorage.getItem("token")).toBeNull();
+    expect(localStorage.getItem("sso_id_token")).toBeNull();
   });
 
-  it("does nothing for password sessions", async () => {
-    stubConfig(config);
-    await endSsoSession(null);
-    expect(assign).not.toHaveBeenCalled();
+  it("stays signed out if the identity service details are unavailable", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("offline")));
+    localStorage.setItem("token", "abc");
+    await signOut();
+    expect(assign).toHaveBeenCalledWith("/login?signed_out=1");
+    expect(localStorage.getItem("token")).toBeNull();
   });
 });
 
