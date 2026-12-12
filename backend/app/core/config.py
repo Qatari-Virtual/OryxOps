@@ -19,6 +19,8 @@ class Settings(BaseSettings):
     if_redirect_uri: str = ""
     if_api_key: str = ""
     chartfox_api_token: str = ""
+    oryxgate_base_url: str = "https://oryxgate.qatarivirtual.com/api/v1"
+    oryxgate_api_token: str = ""
 
     model_config = {
         "env_file": (
