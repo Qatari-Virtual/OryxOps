@@ -18,7 +18,7 @@ from fastapi.testclient import TestClient
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "backend"))
 
-from app.api.endpoints import sso  # noqa: E402
+from app.api.endpoints import auth, sso  # noqa: E402
 from app.core.config import settings  # noqa: E402
 from app.core.database import get_db  # noqa: E402
 from app.core.security import decode_access_token  # noqa: E402
@@ -195,3 +195,10 @@ def test_access_log_redacts_code_and_state():
     record = SimpleNamespace(args=("1.2.3.4", "GET", "/api/auth/sso/callback?code=abc&state=xyz", "1.1", 302))
     assert sso.RedactSsoQuery().filter(record) is True
     assert record.args[2] == "/api/auth/sso/callback?[redacted]"
+
+
+def test_password_login_is_gone():
+    app = FastAPI()
+    app.include_router(auth.router, prefix="/api")
+    body = {"email": "pilot@example.test", "password": "x"}
+    assert TestClient(app).post("/api/auth/login", json=body).status_code == 404

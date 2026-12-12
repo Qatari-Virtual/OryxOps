@@ -28,8 +28,8 @@ import {
   RiUser3Fill,
 } from "@remixicon/react";
 import { useAppSelector, useAppDispatch } from "../../store/hooks";
-import { fetchMe, logout } from "../../store/slices/authSlice";
-import { endSsoSession, SSO_ID_TOKEN_KEY } from "../../lib/sso";
+import { fetchMe } from "../../store/slices/authSlice";
+import { signOut } from "../../lib/sso";
 import { useCurrency } from "../../hooks/useCurrency";
 import { api } from "../../api/client";
 
@@ -296,10 +296,7 @@ export default function Layout() {
   }, [location]);
 
   const handleLogout = () => {
-    const idToken = localStorage.getItem(SSO_ID_TOKEN_KEY);
-    dispatch(logout());
-    navigate("/login");
-    void endSsoSession(idToken);
+    void signOut();
   };
 
   const toggleSidebarCollapsed = () => {

@@ -2,7 +2,7 @@ import { useEffect, useRef } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useAppDispatch } from "../store/hooks";
 import { ssoLogin } from "../store/slices/authSlice";
-import { SSO_PENDING_KEY } from "../lib/sso";
+import { SSO_COMPLETED_KEY, SSO_PENDING_KEY } from "../lib/sso";
 
 /** Receives the session from the backend callback in the URL fragment. */
 export default function SsoCallback() {
@@ -25,6 +25,7 @@ export default function SsoCallback() {
       navigate("/login", { replace: true });
       return;
     }
+    sessionStorage.setItem(SSO_COMPLETED_KEY, String(Date.now()));
     dispatch(ssoLogin({ token, idToken: params.get("id_token") }));
     navigate("/", { replace: true });
   }, [hash, navigate, dispatch]);
