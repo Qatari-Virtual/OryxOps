@@ -18,6 +18,7 @@ import LiveTracker from "./pages/LiveTracker";
 import Transfers from "./pages/Transfers";
 import Admin from "./pages/Admin";
 import Login from "./pages/Login";
+import SsoCallback from "./pages/SsoCallback";
 import Showcase from "./pages/Showcase";
 import EFB from "./pages/EFB";
 import Shop from "./pages/Shop";
@@ -44,6 +45,11 @@ function AuthInitializer({ children }: { children: React.ReactNode }) {
   setInitializing(false);
   return;
 }
+      // The SSO landing page replaces any stored token itself.
+      if (location.pathname === "/auth/sso") {
+        setInitializing(false);
+        return;
+      }
       if (!token) {
         setInitializing(false);
         return;
@@ -128,6 +134,7 @@ export default function App() {
         <Route path="/showcase" element={<Showcase />} />
         <Route path="/design-system" element={<Showcase />} />
         <Route path="/login" element={<Login />} />
+        <Route path="/auth/sso" element={<SsoCallback />} />
         <Route path="/oauth/if-callback" element={<IFCallback />} />
         <Route
           element={

@@ -82,7 +82,7 @@ export default function EFBSettings({
       
       {/* Left Column: Speech Engine Configurations */}
       <div className="bg-gray-50/50 rounded-2xl border border-brand-border p-5 space-y-5">
-        <h3 className="text-base font-bold text-brand border-b border-brand-border pb-2.5">🗣️ Co-Pilot Voice Engine</h3>
+        <h3 className="text-base font-bold text-brand border-b border-brand-border pb-2.5">Co-Pilot Voice Engine</h3>
 
         {/* Input Method Selection */}
         <div className="space-y-1">
@@ -93,8 +93,8 @@ export default function EFBSettings({
             onChange={e => updateSettings("copilot_input_mode", e.target.value, setCopilotInputMode)}
             className="select select-bordered select-sm w-full font-bold"
           >
-            <option value="voice">🎙️ Voice Control (Microphone)</option>
-            <option value="button">🖱️ Button &amp; Key Control</option>
+            <option value="voice">Voice Control (Microphone)</option>
+            <option value="button">Button &amp; Key Control</option>
           </select>
           <p className="text-[10px] text-gray-400 mt-1">
             Configure whether to check items by speaking, or manually tapping the button/key.
@@ -162,14 +162,14 @@ export default function EFBSettings({
             onClick={testSelectedVoice}
             className="w-full bg-brand-pale border border-brand text-brand hover:bg-brand-hover-bg text-sm font-bold py-2 rounded-xl transition-all shadow-sm flex items-center justify-center gap-1.5"
           >
-            📢 Test Voice Configurations
+            Test Voice Configurations
           </button>
         </div>
       </div>
 
       {/* Right Column: Trigger keywords & Settings Override */}
       <div className="bg-gray-50/50 rounded-2xl border border-brand-border p-5 space-y-5">
-        <h3 className="text-base font-bold text-brand border-b border-brand-border pb-2.5">🛠️ Voice Triggers &amp; Telemetry</h3>
+        <h3 className="text-base font-bold text-brand border-b border-brand-border pb-2.5">Voice Triggers &amp; Telemetry</h3>
         
         {/* Trigger Words input */}
         <div className="space-y-1">
@@ -212,7 +212,7 @@ export default function EFBSettings({
         <div className="bg-white rounded-xl border border-brand-border p-3.5 space-y-2">
           <div className="flex items-center justify-between">
             <span className="text-xs font-bold text-gray-500 uppercase">
-              {copilotInputMode === "voice" ? "🎙️ Settings Mic Tester" : "🎛️ Input Controller Mode"}
+              {copilotInputMode === "voice" ? "Settings Mic Tester" : "Input Controller Mode"}
             </span>
             <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
               copilotInputMode === "voice" 

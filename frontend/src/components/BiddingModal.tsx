@@ -1,3 +1,4 @@
+import { RiAlertLine, RiShieldCheckLine, RiErrorWarningLine } from "@remixicon/react";
 import React, { useState } from "react";
 import { biddingApi } from "../api/biddingApi";
 import type { BiddingSession } from "../api/biddingApi";
@@ -83,7 +84,7 @@ export const BiddingModal: React.FC<BiddingModalProps> = ({
         <div className="p-6 space-y-5 text-gray-200 text-sm">
           {error && (
             <div className="p-3 bg-red-900/30 border border-red-500/50 rounded-xl text-red-300 text-xs">
-              ⚠️ {error}
+              <RiAlertLine className="inline-block size-4 mr-1 align-[-2px]" aria-hidden="true" /> {error}
             </div>
           )}
 
@@ -120,7 +121,7 @@ export const BiddingModal: React.FC<BiddingModalProps> = ({
 
           {/* Refund Notice */}
           <div className="p-3.5 bg-blue-950/40 border border-blue-800/50 rounded-xl text-xs space-y-1.5 text-blue-200">
-            <div className="font-semibold text-blue-300">🛡️ Financial Protection & Refund Guarantee</div>
+            <div className="font-semibold text-blue-300"><RiShieldCheckLine className="inline-block size-4 mr-1 align-[-2px]" aria-hidden="true" /> Financial Protection & Refund Guarantee</div>
             <ul className="list-disc list-inside space-y-1 text-blue-300/90">
               <li>If your bid is <strong>unsuccessful</strong>, your <strong>Path Switch Fee ({pathSwitchFee.toLocaleString()} QAR)</strong> is 100% refunded!</li>
               <li>If you withdraw early, you receive a <strong>50% refund on Bidding Fee</strong> and <strong>100% refund on Path Switch Fee</strong>.</li>
@@ -137,7 +138,7 @@ export const BiddingModal: React.FC<BiddingModalProps> = ({
 
           {!canAfford && !isSubmitted && (
             <div className="p-2.5 bg-red-950/40 border border-red-800/40 rounded-xl text-red-300 text-xs">
-              ❌ Insufficient QAR balance to place this bid. Earn QAR by completing flights!
+              <RiErrorWarningLine className="inline-block size-4 mr-1 align-[-2px]" aria-hidden="true" /> Insufficient QAR balance to place this bid. Earn QAR by completing flights!
             </div>
           )}
 

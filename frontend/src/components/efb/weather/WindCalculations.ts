@@ -124,10 +124,10 @@ export function getWindQualityLabel(
   const absAngle = Math.abs(relativeAngleDeg);
   
   if (absAngle <= 10) {
-    return "✔ Nearly Full Headwind";
+    return "Nearly Full Headwind";
   }
   if (absAngle >= 80 && absAngle <= 100) {
-    return "⚠ Maximum Crosswind";
+    return "Maximum Crosswind";
   }
   return null;
 }

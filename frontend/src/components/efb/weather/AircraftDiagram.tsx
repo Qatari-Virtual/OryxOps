@@ -486,7 +486,7 @@ export const AircraftDiagram = React.memo(function AircraftDiagram({
             height="18"
             rx="4"
             fill="#0F172A"
-            stroke={qualityLabel.startsWith("✔") ? COLORS.headwind : COLORS.crosswind}
+            stroke={qualityLabel.startsWith("Nearly Full Headwind") ? COLORS.headwind : COLORS.crosswind}
             strokeWidth="1"
           />
           <text
@@ -494,7 +494,7 @@ export const AircraftDiagram = React.memo(function AircraftDiagram({
             y="1"
             textAnchor="middle"
             dominantBaseline="middle"
-            fill={qualityLabel.startsWith("✔") ? COLORS.headwind : COLORS.crosswind}
+            fill={qualityLabel.startsWith("Nearly Full Headwind") ? COLORS.headwind : COLORS.crosswind}
             fontSize="8"
             fontWeight="bold"
           >

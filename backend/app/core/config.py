@@ -20,6 +20,13 @@ class Settings(BaseSettings):
     if_api_key: str = ""
     chartfox_api_token: str = ""
 
+    sso_issuer: str = "https://auth.qatarivirtual.com"
+    sso_client_id: str = ""
+    sso_client_secret: str = ""
+    sso_redirect_uri: str = ""
+    sso_frontend_url: str = ""
+    sso_session_minutes: int = 480
+
     model_config = {
         "env_file": (
             str(_BACKEND_DIR / ".env"),
