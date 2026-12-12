@@ -18,11 +18,13 @@ from app.api.endpoints import (
     transfers,
     handbook,
     bidding,
+    sso,
 )
 
 api_router = APIRouter()
 
 api_router.include_router(auth.router)
+api_router.include_router(sso.router)
 api_router.include_router(pilots.router)
 api_router.include_router(discovery.router)
 api_router.include_router(aircraft.router)

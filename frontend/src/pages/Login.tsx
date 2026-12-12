@@ -1,7 +1,9 @@
 import { useState, useEffect } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { useAppDispatch, useAppSelector } from "../store/hooks";
 import { login, clearError } from "../store/slices/authSlice";
+import SsoButton from "../components/SsoButton";
+import { ssoErrorMessage } from "../lib/sso";
 
 export default function Login() {
   const [email, setEmail] = useState("");
@@ -9,6 +11,8 @@ export default function Login() {
   const dispatch = useAppDispatch();
   const navigate = useNavigate();
   const { loading, error, token } = useAppSelector((s) => s.auth);
+  const [searchParams] = useSearchParams();
+  const ssoError = ssoErrorMessage(searchParams.get("sso_error"));
 
   useEffect(() => {
     if (token) {
@@ -38,6 +42,12 @@ export default function Login() {
             className="mx-auto h-20 w-auto object-contain"
           />
         </div>
+
+        {ssoError && (
+          <div role="alert" className="mb-5 bg-red-50 border border-red-200 text-red-700 rounded-xl px-4 py-3 text-sm">
+            {ssoError}
+          </div>
+        )}
 
         <form onSubmit={handleSubmit} className="space-y-5">
           {error && (
@@ -88,6 +98,8 @@ export default function Login() {
             {loading ? "Signing in..." : "Sign In"}
           </button>
         </form>
+
+        <SsoButton />
       </div>
       <p className="max-w-md text-center text-sm leading-relaxed text-white/80">
         <span className="font-semibold text-white">Cannot log in?</span> Use

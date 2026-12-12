@@ -1,5 +1,6 @@
-import { createSlice, createAsyncThunk } from "@reduxjs/toolkit";
+import { createSlice, createAsyncThunk, type PayloadAction } from "@reduxjs/toolkit";
 import { api } from "../../api/client";
+import { SSO_ID_TOKEN_KEY } from "../../lib/sso";
 
 interface AuthState {
   user: any | null;
@@ -31,6 +32,7 @@ export const login = createAsyncThunk(
       email: credentials.email.trim(),
     });
     localStorage.setItem("token", data.access_token);
+    localStorage.removeItem(SSO_ID_TOKEN_KEY);
     return data;
   },
 );
@@ -47,6 +49,19 @@ const authSlice = createSlice({
       state.user = null;
       state.token = null;
       localStorage.removeItem("token");
+      localStorage.removeItem(SSO_ID_TOKEN_KEY);
+    },
+    ssoLogin(
+      state,
+      action: PayloadAction<{ token: string; idToken: string | null }>,
+    ) {
+      state.user = null;
+      state.token = action.payload.token;
+      state.error = null;
+      localStorage.setItem("token", action.payload.token);
+      if (action.payload.idToken) {
+        localStorage.setItem(SSO_ID_TOKEN_KEY, action.payload.idToken);
+      }
     },
     clearError(state) {
       state.error = null;
@@ -81,5 +96,5 @@ const authSlice = createSlice({
   },
 });
 
-export const { logout, clearError } = authSlice.actions;
+export const { logout, ssoLogin, clearError } = authSlice.actions;
 export default authSlice.reducer;
