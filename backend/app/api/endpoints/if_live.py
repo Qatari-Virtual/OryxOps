@@ -1,3 +1,5 @@
+import logging
+
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -6,8 +8,11 @@ from app.core.dependencies import get_current_staff
 from app.models.live_models import LiveAircraft, LiveFlightSchedule, Pilot
 from app.services.if_live_client import IFLiveClient, IFTokenManager
 from app.services.if_sync_service import IFScheduleSync, sync_aircraft_location
+from app.services.oryxgate import OryxGateClient, OryxGateError
 
 router = APIRouter(prefix="/infinite-flight", tags=["infinite-flight"])
+
+logger = logging.getLogger(__name__)
 
 _manager = IFTokenManager()
 
@@ -707,7 +712,7 @@ async def if_track_booking(
         }
         return telemetry
 
-    # LIVE TELEMETRY MODE
+    # LIVE TELEMETRY MODE - OryxGate is the source of live flight data.
     pilot_ifuserid = booking.departure_pilot.ifuserid
     if not pilot_ifuserid:
         return {
@@ -716,125 +721,218 @@ async def if_track_booking(
             "message": "Pilot has not linked their Infinite Flight User ID in Settings."
         }
 
-    # Fetch sessions
-    sessions = await client.get_sessions()
-    matched_flight = None
-    matched_session_id = None
+    try:
+        async with OryxGateClient() as gate:
+            pilot = await gate.get_pilot(pilot_ifuserid)
+            current_flight = pilot.current_flight
 
-    for session in sessions:
-        session_id = session["id"]
-        flights = await client.get_flights(session_id)
-        for f in flights:
-            if f.get("userId") == pilot_ifuserid:
-                f_id = f.get("flightId")
-                fplan = await client.get_flight_plan(session_id, f_id)
-                
-                fplan_matches = False
-                if fplan and fplan.get("flightPlanItems"):
-                    items = fplan["flightPlanItems"]
-                    item_names = []
-                    for item in items:
-                        if item.get("name"):
-                            item_names.append(item["name"].upper())
-                        if item.get("children"):
-                            for child in item["children"]:
-                                if child.get("name"):
-                                    item_names.append(child["name"].upper())
-                                    
-                    if dep_icao in item_names and arr_icao in item_names:
-                        fplan_matches = True
-                        
-                # Alternative fallback: if callsign matches
-                if fplan_matches or (f.get("callsign", "").upper() == (booking.schedule.flight_number or "").replace("-", "").upper()):
-                    matched_flight = f
-                    matched_session_id = session_id
-                    break
-        if matched_flight:
-            break
+            if not current_flight or not current_flight.flight_id:
+                return {
+                    "active": False,
+                    "mock": False,
+                    "message": "No matching active flight found on OryxGate."
+                }
 
-    if not matched_flight:
-        return {
-            "active": False,
-            "mock": False,
-            "message": "No matching active flight found on Infinite Flight servers."
-        }
+            flight_id = current_flight.flight_id
+            pilot_flights = await gate.get_pilot_flights(pilot_ifuserid, limit=20)
 
-    f_id = matched_flight["flightId"]
-    flown_route_reports = await client.get_flight_route(matched_session_id, f_id)
-    fplan_details = await client.get_flight_plan(matched_session_id, f_id)
-    
-    trail = []
-    for r in flown_route_reports:
-        trail.append({
-            "latitude": r.get("latitude"),
-            "longitude": r.get("longitude"),
-            "altitude": r.get("altitude"),
-            "date": r.get("date")
-        })
+            history_entry = next(
+                (
+                    flight for flight in pilot_flights.flights
+                    if flight.flight_id == flight_id
+                ),
+                None
+            )
+            session_id = history_entry.session_id if history_entry else None
 
-    flight_plan_waypoints = []
-    if fplan_details and fplan_details.get("flightPlanItems"):
-        for item in fplan_details["flightPlanItems"]:
-            if item.get("children"):
-                for child in item["children"]:
-                    loc = child.get("location", {})
-                    flight_plan_waypoints.append({
-                        "name": child.get("name", child.get("identifier")),
-                        "latitude": loc.get("latitude", 0),
-                        "longitude": loc.get("longitude", 0)
-                    })
+            flight_plan = await gate.get_flight_plan(
+                flight_id,
+                session_id=session_id
+            )
+
+            # Collect waypoint names from both the flat list and nested plan items.
+            plan_names = {
+                waypoint.strip().upper()
+                for waypoint in (flight_plan.waypoints or [])
+                if waypoint and waypoint.strip()
+            }
+
+            def collect_plan_items(items):
+                for item in items or []:
+                    name = item.name or item.identifier
+                    if name:
+                        plan_names.add(name.strip().upper())
+                    collect_plan_items(item.children)
+
+            collect_plan_items(flight_plan.items)
+
+            def normalize_callsign(value):
+                return (value or "").replace("-", "").replace(" ", "").upper()
+
+            booking_callsign = normalize_callsign(booking.schedule.flight_number)
+            flight_callsign = normalize_callsign(
+                current_flight.callsign or pilot.callsign
+            )
+
+            route_matches = dep_icao in plan_names and arr_icao in plan_names
+            callsign_matches = bool(
+                booking_callsign and flight_callsign == booking_callsign
+            )
+
+            if not route_matches and not callsign_matches:
+                return {
+                    "active": False,
+                    "mock": False,
+                    "message": "No matching active flight found on OryxGate."
+                }
+
+            route_data = await gate.get_flight_route(
+                flight_id,
+                session_id=session_id
+            )
+
+            telemetry_data = current_flight.telemetry
+            latest_route_point = route_data.points[-1] if route_data.points else None
+
+            latitude = (
+                telemetry_data.latitude
+                if telemetry_data and telemetry_data.latitude is not None
+                else latest_route_point.latitude if latest_route_point else None
+            )
+            longitude = (
+                telemetry_data.longitude
+                if telemetry_data and telemetry_data.longitude is not None
+                else latest_route_point.longitude if latest_route_point else None
+            )
+            altitude = (
+                telemetry_data.altitude
+                if telemetry_data and telemetry_data.altitude is not None
+                else latest_route_point.altitude if latest_route_point else 0
+            )
+            speed = (
+                telemetry_data.ground_speed
+                if telemetry_data and telemetry_data.ground_speed is not None
+                else latest_route_point.ground_speed if latest_route_point else None
+            )
+            vertical_speed = (
+                telemetry_data.vertical_speed
+                if telemetry_data and telemetry_data.vertical_speed is not None
+                else 0
+            )
+            heading = telemetry_data.heading if telemetry_data else None
+
+            trail = [
+                {
+                    "latitude": point.latitude,
+                    "longitude": point.longitude,
+                    "altitude": point.altitude,
+                    "date": point.date
+                }
+                for point in route_data.points
+            ]
+
+            flight_plan_waypoints = []
+
+            def append_plan_waypoints(items):
+                for item in items or []:
+                    if item.children:
+                        append_plan_waypoints(item.children)
+                        continue
+
+                    name = item.name or item.identifier
+                    if name:
+                        flight_plan_waypoints.append({
+                            "name": name,
+                            "latitude": item.latitude if item.latitude is not None else 0,
+                            "longitude": item.longitude if item.longitude is not None else 0
+                        })
+
+            append_plan_waypoints(flight_plan.items)
+
+            apt_db = get_airports_db()
+            dep_apt = apt_db.get(dep_icao, {})
+            arr_apt = apt_db.get(arr_icao, {})
+
+            dep_lat = dep_apt.get("lat", latitude)
+            dep_lon = dep_apt.get("lon", longitude)
+            arr_lat = arr_apt.get("lat", latitude)
+            arr_lon = arr_apt.get("lon", longitude)
+
+            if altitude < 1000:
+                status_text = "On the Ground"
+            elif vertical_speed > 500:
+                status_text = "Climbing"
+            elif vertical_speed < -500:
+                status_text = "Descending"
             else:
-                loc = item.get("location", {})
-                flight_plan_waypoints.append({
-                    "name": item.get("name", item.get("identifier")),
-                    "latitude": loc.get("latitude", 0),
-                    "longitude": loc.get("longitude", 0)
-                })
+                status_text = "Cruising"
 
-    apt_db = get_airports_db()
-    dep_apt = apt_db.get(dep_icao, {"lat": matched_flight.get("latitude"), "lon": matched_flight.get("longitude")})
-    arr_apt = apt_db.get(arr_icao, {"lat": matched_flight.get("latitude"), "lon": matched_flight.get("longitude")})
+            aircraft_reg = (
+                current_flight.registration
+                or (
+                    booking.schedule.aircraft.registration
+                    if booking.schedule and booking.schedule.aircraft
+                    else None
+                )
+            )
+            aircraft_model = (
+                booking.schedule.aircraft.aircraft_type.name
+                if booking.schedule
+                and booking.schedule.aircraft
+                and booking.schedule.aircraft.aircraft_type
+                else None
+            )
 
-    alt = matched_flight.get("altitude", 0)
-    vs = matched_flight.get("verticalSpeed", 0)
-    if alt < 1000:
-        status_text = "On the Ground"
-    elif vs > 500:
-        status_text = "Climbing"
-    elif vs < -500:
-        status_text = "Descending"
-    else:
-        status_text = "Cruising"
+            track = (
+                latest_route_point.track
+                if latest_route_point and latest_route_point.track is not None
+                else heading
+            )
 
-    aircraft_reg = booking.schedule.aircraft.registration if booking.schedule and booking.schedule.aircraft else None
-    aircraft_model = booking.schedule.aircraft.aircraft_type.name if booking.schedule and booking.schedule.aircraft and booking.schedule.aircraft.aircraft_type else None
+            telemetry = {
+                "active": True,
+                "mock": False,
+                "flightId": flight_id,
+                "sessionId": session_id,
+                "callsign": current_flight.callsign or pilot.callsign,
+                "username": pilot.name or pilot.callsign,
+                "latitude": latitude,
+                "longitude": longitude,
+                "altitude": altitude,
+                "speed": speed,
+                "verticalSpeed": vertical_speed,
+                "heading": heading,
+                "track": track,
+                "status": status_text,
+                "origin": dep_icao,
+                "destination": arr_icao,
+                "dep_lat": dep_lat,
+                "dep_lon": dep_lon,
+                "arr_lat": arr_lat,
+                "arr_lon": arr_lon,
+                "flownRoute": trail,
+                "flightPlan": flight_plan_waypoints,
+                "aircraft_reg": aircraft_reg,
+                "aircraft_model": aircraft_model
+            }
 
-    telemetry = {
-        "active": True,
-        "mock": False,
-        "flightId": f_id,
-        "sessionId": matched_session_id,
-        "callsign": matched_flight.get("callsign"),
-        "username": matched_flight.get("username"),
-        "latitude": matched_flight.get("latitude"),
-        "longitude": matched_flight.get("longitude"),
-        "altitude": alt,
-        "speed": matched_flight.get("speed"),
-        "verticalSpeed": vs,
-        "heading": matched_flight.get("heading"),
-        "track": matched_flight.get("track"),
-        "status": status_text,
-        "origin": dep_icao,
-        "destination": arr_icao,
-        "dep_lat": dep_dep_lat if 'dep_dep_lat' in locals() else dep_apt["lat"],
-        "dep_lon": dep_dep_lon if 'dep_dep_lon' in locals() else dep_apt["lon"],
-        "arr_lat": arr_arr_lat if 'arr_arr_lat' in locals() else arr_apt["lat"],
-        "arr_lon": arr_arr_lon if 'arr_arr_lon' in locals() else arr_apt["lon"],
-        "flownRoute": trail,
-        "flightPlan": flight_plan_waypoints,
-        "aircraft_reg": aircraft_reg,
-        "aircraft_model": aircraft_model
-    }
+    except OryxGateError as exc:
+        logger.error(
+            "OryxGate live tracking failed: code=%s status=%s request_id=%s",
+            exc.code,
+            exc.status_code,
+            exc.request_id,
+        )
+        headers = (
+            {"X-OryxGate-Request-ID": exc.request_id}
+            if exc.request_id
+            else None
+        )
+        raise HTTPException(
+            status_code=502,
+            detail="Live telemetry is temporarily unavailable.",
+            headers=headers,
+        ) from exc
 
     _telemetry_cache[booking_id] = {
         "timestamp": now,
