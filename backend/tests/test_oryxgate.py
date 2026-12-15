@@ -504,6 +504,26 @@ class OryxGateClientTests(unittest.IsolatedAsyncioTestCase):
         async def handler(request):
             path = request.url.path
 
+            if path == "/api/v1/fleet/events":
+                self.assertEqual(request.url.params["limit"], "50")
+                self.assertEqual(request.url.params["since"], "2026-12-01T00:00:00Z")
+                self.assertEqual(request.url.params["event_type"], "TAKEOFF")
+                return httpx.Response(200, json={
+                    "success": True,
+                    "data": {
+                        "count": 1,
+                        "events": [{
+                            "event_id": "evt_1",
+                            "event_type": "TAKEOFF",
+                            "occurred_at": "2026-12-01T00:05:00Z",
+                            "aircraft_id": "aircraft-1",
+                            "registration": "A7-ABC",
+                            "flight_id": "flight-1",
+                            "callsign": "QTR101",
+                        }],
+                    },
+                })
+
             if path == "/api/v1/fleet/schedules":
                 self.assertEqual(request.url.params["unassigned_only"], "true")
                 return httpx.Response(200, json={
@@ -619,6 +639,15 @@ class OryxGateClientTests(unittest.IsolatedAsyncioTestCase):
         client, http = self.make_client(handler)
 
         try:
+            events = await client.get_fleet_events(
+                since="2026-12-01T00:00:00Z",
+                event_type="TAKEOFF",
+                limit=50,
+            )
+            self.assertEqual(events.count, 1)
+            self.assertEqual(events.events[0].event_id, "evt_1")
+            self.assertEqual(events.events[0].event_type, "TAKEOFF")
+
             schedules = await client.get_fleet_schedules(unassigned_only=True)
             self.assertEqual(schedules.schedules[0].id, "schedule-1")
 

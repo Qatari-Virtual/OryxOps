@@ -18,6 +18,7 @@ from app.schemas.telemetry import (
     LiveFleetData,
     StoppedFleetData,
     LiveAircraft,
+    FleetEventsData,
     FleetSchedulesData,
     ClaimAircraftData,
     ReleaseAircraftData,
@@ -390,6 +391,25 @@ class OryxGateClient:
     # ------------------------------------------------------------------
     # Verified fleet endpoints
     # ------------------------------------------------------------------
+
+    async def get_fleet_events(
+        self,
+        since: str | None = None,
+        event_type: str | None = None,
+        limit: int = 100,
+    ) -> FleetEventsData:
+        """Retrieve recent state-transition and ACARS events from OryxGate."""
+        params: dict[str, Any] = {"limit": limit}
+        if since is not None:
+            params["since"] = since
+        if event_type is not None:
+            params["event_type"] = event_type
+
+        payload = await self._request_envelope("GET", "/fleet/events", params=params)
+        return FleetEventsData.model_validate({
+            **payload.data,
+            "meta": payload.meta,
+        })
 
     async def get_fleet_schedules(
         self,
