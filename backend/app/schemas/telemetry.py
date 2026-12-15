@@ -90,6 +90,24 @@ class StoppedFleetData(OryxGateModel):
     stopped_aircraft: list[StoppedAircraft] = Field(default_factory=list)
 
 
+class FleetEventData(OryxGateModel):
+    event_id: str
+    event_type: str
+    occurred_at: str
+    aircraft_id: str
+    registration: str
+    flight_id: str | None = None
+    callsign: str | None = None
+    pilot: PilotData | None = None
+    telemetry: TelemetryData | None = None
+
+
+class FleetEventsData(OryxGateModel):
+    meta: OryxGateMeta | None = None
+    count: int = 0
+    events: list[FleetEventData] = Field(default_factory=list)
+
+
 class UpstreamStatus(OryxGateModel):
     if_v3: str | None = None
     if_v2: str | None = None
@@ -103,27 +121,6 @@ class HealthData(OryxGateModel):
     uptime: float | None = None
     uptime_seconds: float | None = None
     upstream_status: UpstreamStatus | None = None
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 
 # ---------------------------------------------------------------------------
