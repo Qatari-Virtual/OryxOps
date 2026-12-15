@@ -150,7 +150,7 @@ Updates exploration statistics whenever a pilot logs a flight on a new route. Th
 Authentication is verified on load via `<AuthInitializer>` which requests `/api/auth/me`.
 - **401 vs 403 HTTP Codes**: 
   - To prevent browsers from stripping the `Authorization` header on redirects, the backend handles `/api/auth/me` and `/api/auth/me/` explicitly without redirects.
-  - The backend uses `HTTPBearer(auto_error=False)` to catch unauthenticated visitors and return a clean `401 Unauthorized` instead of `403 Forbidden`. The React fetch client (`client.ts`) catches the 401 code, clears local storage, and redirects to `/login`.
+  - The backend uses `HTTPBearer(auto_error=False)` to catch unauthenticated visitors and return a clean `401 Unauthorized` instead of `403 Forbidden`. The React fetch client (`client.ts`) catches the 401 code, clears local storage, and redirects to `/login`, which hands over to the central sign-in ([docs/sso-spec.md](docs/sso-spec.md)). OryxOps has no password login.
 
 ### 2. Interactive Voice EFB (`EFBChecklist.tsx`)
 The checklist co-pilot utilizes browser Web Speech API elements to automate cockpit checklist callouts.

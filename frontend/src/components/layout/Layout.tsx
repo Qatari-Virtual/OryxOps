@@ -28,7 +28,8 @@ import {
   RiUser3Fill,
 } from "@remixicon/react";
 import { useAppSelector, useAppDispatch } from "../../store/hooks";
-import { fetchMe, logout } from "../../store/slices/authSlice";
+import { fetchMe } from "../../store/slices/authSlice";
+import { signOut } from "../../lib/sso";
 import { useCurrency } from "../../hooks/useCurrency";
 import { api } from "../../api/client";
 
@@ -295,8 +296,7 @@ export default function Layout() {
   }, [location]);
 
   const handleLogout = () => {
-    dispatch(logout());
-    navigate("/login");
+    void signOut();
   };
 
   const toggleSidebarCollapsed = () => {

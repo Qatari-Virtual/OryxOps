@@ -22,6 +22,13 @@ class Settings(BaseSettings):
     oryxgate_base_url: str = "https://oryxgate.qatarivirtual.com/api/v1"
     oryxgate_api_token: str = ""
 
+    sso_issuer: str = "https://auth.qatarivirtual.com"
+    sso_client_id: str = ""
+    sso_client_secret: str = ""
+    sso_redirect_uri: str = ""
+    sso_frontend_url: str = ""
+    sso_session_minutes: int = 480
+
     model_config = {
         "env_file": (
             str(_BACKEND_DIR / ".env"),
