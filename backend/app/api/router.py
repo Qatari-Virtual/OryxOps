@@ -1,5 +1,6 @@
 from fastapi import APIRouter
 
+from app.api import telemetry
 from app.api.endpoints import (
     admin,
     aircraft,
@@ -41,3 +42,4 @@ api_router.include_router(if_live.router)
 api_router.include_router(tracking.router)
 api_router.include_router(handbook.router)
 api_router.include_router(bidding.router)
+api_router.include_router(telemetry.router)
