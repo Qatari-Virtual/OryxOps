@@ -4,8 +4,9 @@ import ast
 import pathlib
 import unittest
 from datetime import datetime, timedelta, timezone
-from types import SimpleNamespace
 from unittest.mock import AsyncMock
+
+from app.models.live_models import LiveAircraft, LiveFlightBooking, LiveFlightSchedule, Pilot
 
 from app.schemas.telemetry import (
     PilotData,
@@ -96,13 +97,14 @@ class GuardsWorkerTests(unittest.IsolatedAsyncioTestCase):
         from app.services.guards import enforce_stopped_at_tod_guard
 
         t0 = datetime(2026, 12, 17, 12, 0, 0, tzinfo=timezone.utc)
-        ac = SimpleNamespace(
+        ac = LiveAircraft(
             id=1,
+            aircraft_type_id=1,
             registration="A7-BAB",
             if_aircraft_id="if-bab",
             current_pilot_id=7,
         )
-        booking = SimpleNamespace(
+        booking = LiveFlightBooking(
             id=10,
             schedule_id=100,
             departure_pilot_id=7,
@@ -111,7 +113,16 @@ class GuardsWorkerTests(unittest.IsolatedAsyncioTestCase):
             released_at=None,
             released_by=None,
         )
-        schedule = SimpleNamespace(id=100, aircraft_id=1)
+        schedule = LiveFlightSchedule(
+            id=100,
+            aircraft_id=1,
+            departure="OTHH",
+            arrival="EGLL",
+            scheduled_departure=t0,
+            scheduled_arrival=t0 + timedelta(hours=7),
+            created_by=7,
+            week_start=t0.date(),
+        )
 
         db = FakeGuardDB(aircraft=[ac], bookings=[booking], schedules=[schedule])
         mock_gate = AsyncMock()
@@ -184,6 +195,60 @@ class GuardsWorkerTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNotNone(booking.released_at)
         self.assertIsNone(booking.released_by)
 
+    async def test_stopped_at_tod_fast_escalation_preserves_pilot_id(self):
+        from app.services.guards import enforce_stopped_at_tod_guard
+
+        t0 = datetime(2026, 12, 17, 12, 0, 0, tzinfo=timezone.utc)
+        ac = LiveAircraft(
+            id=1,
+            aircraft_type_id=1,
+            registration="A7-BAB",
+            if_aircraft_id="if-bab",
+            current_pilot_id=7,
+        )
+        booking = LiveFlightBooking(
+            id=10,
+            schedule_id=100,
+            departure_pilot_id=7,
+            status="dispatched",
+        )
+        schedule = LiveFlightSchedule(
+            id=100,
+            aircraft_id=1,
+            departure="OTHH",
+            arrival="EGLL",
+            scheduled_departure=t0,
+            scheduled_arrival=t0 + timedelta(hours=7),
+            created_by=7,
+            week_start=t0.date(),
+        )
+        db = FakeGuardDB(aircraft=[ac], bookings=[booking], schedules=[schedule])
+        mock_gate = AsyncMock()
+        mock_gate.get_stopped_fleet.return_value = StoppedFleetData(
+            count=1,
+            stopped_aircraft=[
+                StoppedAircraft(
+                    aircraft_id="if-bab",
+                    registration="A7-BAB",
+                    stopped_at_tod=True,
+                    stopped_duration_seconds=35 * 60,
+                    last_pilot=PilotData(user_id="if-pilot-7", username="Pilot7"),
+                )
+            ],
+        )
+        mock_gate.release_aircraft.return_value = ReleaseAircraftData(
+            aircraft_id="if-bab",
+            registration="A7-BAB",
+            released_schedule_id="100",
+            status="AVAILABLE",
+        )
+
+        res = await enforce_stopped_at_tod_guard(db, mock_gate, now=t0)
+        self.assertEqual(res.escalated_unassign, 1)
+        self.assertEqual(db.alerts[0].status, "EscalatedUnassign")
+        self.assertEqual(db.alerts[0].pilot_id, 7)
+        self.assertIsNone(ac.current_pilot_id)
+
     async def test_two_leg_takeoff_deadline_releases_when_not_taken_off(self):
         from app.services.guards import enforce_takeoff_deadline_guard
 
@@ -191,11 +256,29 @@ class GuardsWorkerTests(unittest.IsolatedAsyncioTestCase):
         booked_at = now - timedelta(hours=3)
         deadline = now - timedelta(minutes=15)
 
-        ac = SimpleNamespace(id=1, registration="A7-APA", if_aircraft_id="if-apa", current_pilot_id=9)
-        pilot = SimpleNamespace(id=9, callsign="QRV009", ifuserid="if-user-9")
-        sched1 = SimpleNamespace(id=101, aircraft_id=1)
-        sched2 = SimpleNamespace(id=102, aircraft_id=1)
-        leg1 = SimpleNamespace(
+        ac = LiveAircraft(id=1, aircraft_type_id=1, registration="A7-APA", if_aircraft_id="if-apa", current_pilot_id=9)
+        pilot = Pilot(id=9, callsign="QRV009", ifuserid="if-user-9")
+        sched1 = LiveFlightSchedule(
+            id=101,
+            aircraft_id=1,
+            departure="OTHH",
+            arrival="OMDB",
+            scheduled_departure=booked_at,
+            scheduled_arrival=booked_at + timedelta(hours=1),
+            created_by=9,
+            week_start=booked_at.date(),
+        )
+        sched2 = LiveFlightSchedule(
+            id=102,
+            aircraft_id=1,
+            departure="OMDB",
+            arrival="OTHH",
+            scheduled_departure=booked_at + timedelta(hours=2),
+            scheduled_arrival=booked_at + timedelta(hours=3),
+            created_by=9,
+            week_start=booked_at.date(),
+        )
+        leg1 = LiveFlightBooking(
             id=201,
             schedule_id=101,
             departure_pilot_id=9,
@@ -206,7 +289,7 @@ class GuardsWorkerTests(unittest.IsolatedAsyncioTestCase):
             released_at=None,
             released_by=None,
         )
-        leg2 = SimpleNamespace(
+        leg2 = LiveFlightBooking(
             id=202,
             schedule_id=102,
             departure_pilot_id=9,
@@ -263,11 +346,29 @@ class GuardsWorkerTests(unittest.IsolatedAsyncioTestCase):
         booked_at = now - timedelta(hours=3)
         deadline = now - timedelta(minutes=15)
 
-        ac = SimpleNamespace(id=1, registration="A7-APA", if_aircraft_id="if-apa", current_pilot_id=9)
-        pilot = SimpleNamespace(id=9, callsign="QRV009", ifuserid="if-user-9")
-        sched1 = SimpleNamespace(id=101, aircraft_id=1)
-        sched2 = SimpleNamespace(id=102, aircraft_id=1)
-        leg1 = SimpleNamespace(
+        ac = LiveAircraft(id=1, aircraft_type_id=1, registration="A7-APA", if_aircraft_id="if-apa", current_pilot_id=9)
+        pilot = Pilot(id=9, callsign="QRV009", ifuserid="if-user-9")
+        sched1 = LiveFlightSchedule(
+            id=101,
+            aircraft_id=1,
+            departure="OTHH",
+            arrival="OMDB",
+            scheduled_departure=booked_at,
+            scheduled_arrival=booked_at + timedelta(hours=1),
+            created_by=9,
+            week_start=booked_at.date(),
+        )
+        sched2 = LiveFlightSchedule(
+            id=102,
+            aircraft_id=1,
+            departure="OMDB",
+            arrival="OTHH",
+            scheduled_departure=booked_at + timedelta(hours=2),
+            scheduled_arrival=booked_at + timedelta(hours=3),
+            created_by=9,
+            week_start=booked_at.date(),
+        )
+        leg1 = LiveFlightBooking(
             id=201,
             schedule_id=101,
             departure_pilot_id=9,
@@ -278,7 +379,7 @@ class GuardsWorkerTests(unittest.IsolatedAsyncioTestCase):
             released_at=None,
             released_by=None,
         )
-        leg2 = SimpleNamespace(
+        leg2 = LiveFlightBooking(
             id=202,
             schedule_id=102,
             departure_pilot_id=9,

@@ -156,6 +156,7 @@ async def enforce_stopped_at_tod_guard(
 
         if existing is None:
             if duration >= unassign_grace:
+                pilot_id = ac.current_pilot_id
                 await oryxgate.release_aircraft(
                     ac.if_aircraft_id or ac.registration,
                     pilot_if_user_id=pilot_if_id,
@@ -166,7 +167,7 @@ async def enforce_stopped_at_tod_guard(
                     GuardAlert(
                         alert_type="stopped_at_tod",
                         aircraft_id=ac.id,
-                        pilot_id=ac.current_pilot_id,
+                        pilot_id=pilot_id,
                         escalates_at=current_time,
                         status="EscalatedUnassign",
                         resolved_at=current_time,
@@ -265,7 +266,7 @@ async def enforce_takeoff_deadline_guard(
     for booking in all_bookings:
         if not _is_active_booking(booking):
             continue
-        deadline = getattr(booking, "takeoff_deadline_at", None)
+        deadline = booking.takeoff_deadline_at
         if deadline is None or current_time <= _ensure_utc(deadline):
             continue
         sched = schedules_by_id.get(booking.schedule_id)
