@@ -240,6 +240,9 @@ async def get_available_fleet(
             db_by_if_id.get(og_ac.aircraft_id) if og_ac.aircraft_id else None
         )
 
+        if db_ac and getattr(db_ac, "current_pilot_id", None) is not None:
+            continue
+
         next_sched = next_schedule_by_ac.get(db_ac.id) if db_ac else None
         sched_bookings = bookings_by_schedule.get(next_sched.id, []) if next_sched else []
 
