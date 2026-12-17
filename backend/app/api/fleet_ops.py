@@ -10,6 +10,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.database import get_db
 from app.core.dependencies import get_current_pilot
 from app.models.live_models import Pilot
+from app.services.assignment import (
+    ClaimAirframeRequest,
+    ClaimAirframeResponse,
+    ReleaseAirframeRequest,
+    ReleaseAirframeResponse,
+    claim_airframe,
+    release_airframe,
+)
 from app.services.availability import AvailableFleetResponse, get_available_fleet
 from app.services.oryxgate import OryxGateClient, OryxGateError, OryxGateTimeoutError
 
@@ -50,3 +58,46 @@ async def list_available_fleet(
             status_code=status.HTTP_502_BAD_GATEWAY,
             detail=str(exc),
         ) from exc
+
+
+@router.post("/{aircraft_id}/claim", response_model=ClaimAirframeResponse)
+async def claim_fleet_airframe(
+    aircraft_id: str,
+    body: ClaimAirframeRequest | None = None,
+    pilot: Pilot = Depends(get_current_pilot),
+    db: AsyncSession = Depends(get_db),
+    oryxgate: OryxGateClient = Depends(get_oryxgate_client),
+) -> ClaimAirframeResponse:
+    """Atomically claim an airframe in the local DB and OryxGate."""
+    payload = body or ClaimAirframeRequest()
+    return await claim_airframe(
+        db,
+        oryxgate,
+        pilot,
+        aircraft_id,
+        schedule_id=payload.schedule_id,
+        callsign=payload.callsign,
+        origin_icao=payload.origin_icao,
+        destination_icao=payload.destination_icao,
+        pilot_if_user_id=payload.pilot_if_user_id,
+    )
+
+
+@router.post("/{aircraft_id}/release", response_model=ReleaseAirframeResponse)
+async def release_fleet_airframe(
+    aircraft_id: str,
+    body: ReleaseAirframeRequest | None = None,
+    pilot: Pilot = Depends(get_current_pilot),
+    db: AsyncSession = Depends(get_db),
+    oryxgate: OryxGateClient = Depends(get_oryxgate_client),
+) -> ReleaseAirframeResponse:
+    """Release an airframe in OryxGate and clear the local DB lock/booking."""
+    payload = body or ReleaseAirframeRequest()
+    return await release_airframe(
+        db,
+        oryxgate,
+        pilot,
+        aircraft_id,
+        schedule_id=payload.schedule_id,
+        reason=payload.reason,
+    )
