@@ -1,6 +1,6 @@
 import { configureStore } from "@reduxjs/toolkit";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { api } from "../../../api/client";
+import { ApiError, api } from "../../../api/client";
 import aircraftReducer, {
   claimAirframe,
   fetchAvailableFleet,
@@ -86,10 +86,15 @@ describe("aircraftSlice fleet ops thunks", () => {
     expect(store.getState().aircraft.availableFleet).toHaveLength(0);
     expect(store.getState().aircraft.claimConflict).toBe(false);
 
-    vi.spyOn(api, "post").mockRejectedValueOnce(new Error("409 Conflict: Aircraft already claimed"));
+    vi.spyOn(api, "post").mockRejectedValueOnce(new ApiError("Upstream gateway rejected claim", 409));
     await store.dispatch(claimAirframe({ aircraftId: "1" }));
     expect(store.getState().aircraft.claimConflict).toBe(true);
-    expect(store.getState().aircraft.claimError).toContain("already claimed");
+    expect(store.getState().aircraft.claimError).toBe("Upstream gateway rejected claim");
+
+    vi.spyOn(api, "post").mockRejectedValueOnce(new ApiError("Conflict in server config", 500));
+    await store.dispatch(claimAirframe({ aircraftId: "1" }));
+    expect(store.getState().aircraft.claimConflict).toBe(false);
+    expect(store.getState().aircraft.claimError).toBe("Conflict in server config");
   });
 
   it("releaseAirframe calls release endpoint and clears loading state", async () => {

@@ -15,6 +15,7 @@ from app.services.oryxgate import (
     OryxGateClient,
     OryxGateConflictError,
     OryxGateError,
+    OryxGateNotFoundError,
     OryxGateTimeoutError,
 )
 
@@ -30,7 +31,6 @@ class ClaimAirframeRequest(BaseModel):
     callsign: str | None = None
     origin_icao: str | None = None
     destination_icao: str | None = None
-    pilot_if_user_id: str | None = None
 
 
 class ClaimAirframeResponse(BaseModel):
@@ -100,10 +100,9 @@ async def claim_airframe(
     callsign: str | None = None,
     origin_icao: str | None = None,
     destination_icao: str | None = None,
-    pilot_if_user_id: str | None = None,
 ) -> ClaimAirframeResponse:
     """Atomically claim an airframe in the local DB and register the claim with OryxGate."""
-    resolved_if_user_id = (pilot_if_user_id or getattr(pilot, "ifuserid", None) or "").strip()
+    resolved_if_user_id = (getattr(pilot, "ifuserid", None) or "").strip()
     if not resolved_if_user_id:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -215,40 +214,13 @@ async def claim_airframe(
     )
 
 
-async def release_airframe(
+async def _clear_local_claim(
     db: AsyncSession,
-    oryxgate: OryxGateClient,
-    pilot: Pilot,
-    aircraft_id: str,
-    *,
-    schedule_id: int | str | None = None,
-    reason: str | None = None,
-) -> ReleaseAirframeResponse:
-    """Release an airframe in OryxGate, clear local DB lock/booking, and record an audit log."""
-    ac = await _resolve_aircraft(db, aircraft_id)
-    registration_or_id = ac.if_aircraft_id or ac.registration
-
-    try:
-        gate_res = await oryxgate.release_aircraft(
-            registration_or_id,
-            pilot_if_user_id=getattr(pilot, "ifuserid", None),
-            schedule_id=str(schedule_id) if schedule_id is not None else None,
-            reason=reason,
-        )
-    except OryxGateTimeoutError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_504_GATEWAY_TIMEOUT,
-            detail=str(exc),
-        ) from exc
-    except OryxGateError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_502_BAD_GATEWAY,
-            detail=str(exc),
-        ) from exc
-
-    now = datetime.now(timezone.utc)
+    ac: LiveAircraft,
+    pilot_id: int,
+    now: datetime,
+) -> None:
     ac.current_pilot_id = None
-
     schedules_res = await db.execute(
         select(LiveFlightSchedule).where(LiveFlightSchedule.aircraft_id == ac.id)
     )
@@ -261,8 +233,66 @@ async def release_airframe(
             if _is_active_booking(booking):
                 booking.status = "released"
                 booking.released_at = now
-                booking.released_by = pilot.id
+                booking.released_by = pilot_id
 
+
+async def release_airframe(
+    db: AsyncSession,
+    oryxgate: OryxGateClient,
+    pilot: Pilot,
+    aircraft_id: str,
+    *,
+    schedule_id: int | str | None = None,
+    reason: str | None = None,
+) -> ReleaseAirframeResponse:
+    """Release an airframe in OryxGate, clear local DB lock/booking, and record an audit log."""
+    ac = await _resolve_aircraft(db, aircraft_id)
+    if ac.current_pilot_id is not None and ac.current_pilot_id != pilot.id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="You do not hold the claim for this aircraft",
+        )
+
+    registration_or_id = ac.if_aircraft_id or ac.registration
+    now = datetime.now(timezone.utc)
+
+    try:
+        gate_res = await oryxgate.release_aircraft(
+            registration_or_id,
+            pilot_if_user_id=getattr(pilot, "ifuserid", None),
+            schedule_id=str(schedule_id) if schedule_id is not None else None,
+            reason=reason,
+        )
+    except OryxGateNotFoundError as exc:
+        await _clear_local_claim(db, ac, pilot.id, now)
+        await db.commit()
+        logger.info(
+            "AUDIT stale_airframe_lock_cleared aircraft_id=%s registration=%s pilot_id=%s",
+            ac.id,
+            ac.registration,
+            pilot.id,
+        )
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(exc),
+        ) from exc
+    except OryxGateConflictError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=str(exc),
+        ) from exc
+    except OryxGateTimeoutError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_504_GATEWAY_TIMEOUT,
+            detail=str(exc),
+        ) from exc
+    except OryxGateError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=str(exc),
+        ) from exc
+
+    await _clear_local_claim(db, ac, pilot.id, now)
     await db.commit()
     logger.info(
         "AUDIT airframe_released aircraft_id=%s registration=%s pilot_id=%s reason=%s",

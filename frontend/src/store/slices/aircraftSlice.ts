@@ -1,5 +1,5 @@
 import { createSlice, createAsyncThunk } from "@reduxjs/toolkit";
-import { api } from "../../api/client";
+import { ApiError, api } from "../../api/client";
 
 interface AircraftType {
   id: number;
@@ -185,11 +185,7 @@ export const claimAirframe = createAsyncThunk<
     );
   } catch (err) {
     const message = err instanceof Error ? err.message : "Failed to claim airframe";
-    const lower = message.toLowerCase();
-    const isConflict =
-      lower.includes("409") ||
-      lower.includes("conflict") ||
-      lower.includes("already claimed");
+    const isConflict = err instanceof ApiError && err.status === 409;
     return rejectWithValue({ message, isConflict });
   }
 });

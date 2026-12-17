@@ -21,6 +21,7 @@ from app.schemas.telemetry import (
 )
 from app.services.oryxgate import (
     OryxGateConflictError,
+    OryxGateNotFoundError,
     OryxGateServerError,
 )
 
@@ -274,3 +275,62 @@ class AssignmentApiTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(avail_after_release.status_code, 200)
         self.assertEqual(avail_after_release.json()["count"], 1)
         self.assertEqual(avail_after_release.json()["aircraft"][0]["registration"], "A7-APA")
+
+    def test_claim_binds_authenticated_pilot_and_release_enforces_ownership(self):
+        store = InMemoryAssignmentStore()
+        mock_client = AsyncMock()
+        mock_client.claim_aircraft.return_value = ClaimAircraftData(
+            aircraft_id="if-ac-1",
+            registration="A7-APA",
+            schedule_id="10",
+            assigned_pilot_if_user_id="if-user-1",
+            status="CLAIMED",
+        )
+
+        # Even if pilot_if_user_id is sent in body, claim uses authenticated pilot's ifuserid
+        res_claim = TestClient(_make_app(mock_client, store, pilot_id=1, ifuserid="if-user-1")).post(
+            "/api/v1/fleet/1/claim",
+            json={"pilot_if_user_id": "spoofed-other-user"},
+        )
+        self.assertEqual(res_claim.status_code, 200)
+        self.assertEqual(
+            mock_client.claim_aircraft.await_args.kwargs["pilot_if_user_id"],
+            "if-user-1",
+        )
+
+        # Another pilot (pilot_id=2) cannot release pilot 1's claim
+        res_forbidden = TestClient(_make_app(mock_client, store, pilot_id=2, ifuserid="if-user-2")).post(
+            "/api/v1/fleet/1/release",
+            json={},
+        )
+        self.assertEqual(res_forbidden.status_code, 403)
+        self.assertEqual(store.aircraft[0].current_pilot_id, 1)
+        mock_client.release_aircraft.assert_not_awaited()
+
+    def test_release_reconciles_stale_lock_on_oryxgate_404_and_maps_409(self):
+        store = InMemoryAssignmentStore()
+        store.aircraft[0].current_pilot_id = 1
+
+        mock_404 = AsyncMock()
+        mock_404.release_aircraft.side_effect = OryxGateNotFoundError(
+            "No active claim found upstream",
+            status_code=404,
+        )
+        res_404 = TestClient(_make_app(mock_404, store, pilot_id=1, ifuserid="if-user-1")).post(
+            "/api/v1/fleet/1/release",
+            json={},
+        )
+        self.assertEqual(res_404.status_code, 404)
+        self.assertIsNone(store.aircraft[0].current_pilot_id)
+
+        store.aircraft[0].current_pilot_id = 1
+        mock_409 = AsyncMock()
+        mock_409.release_aircraft.side_effect = OryxGateConflictError(
+            "Release conflict",
+            status_code=409,
+        )
+        res_409 = TestClient(_make_app(mock_409, store, pilot_id=1, ifuserid="if-user-1")).post(
+            "/api/v1/fleet/1/release",
+            json={},
+        )
+        self.assertEqual(res_409.status_code, 409)
