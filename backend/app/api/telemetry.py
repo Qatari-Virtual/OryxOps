@@ -1,7 +1,10 @@
 from __future__ import annotations
 
+import csv
 from collections.abc import AsyncIterator
 from datetime import datetime, timezone
+from functools import lru_cache
+from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, Field
@@ -13,10 +16,35 @@ from app.services.oryxgate import (
     OryxGateClient,
     OryxGateError,
     OryxGateTimeoutError,
+    calculate_great_circle_progress,
     calculate_step_climb_advisory,
     calculate_tod_advisory,
     filter_null_island,
 )
+
+AIRPORTS_CSV_PATH = Path(__file__).resolve().parents[1] / "assets" / "airports.csv"
+
+
+@lru_cache(maxsize=1)
+def _load_airport_coords() -> dict[str, tuple[float, float]]:
+    coords: dict[str, tuple[float, float]] = {}
+    if not AIRPORTS_CSV_PATH.exists():
+        return coords
+    with AIRPORTS_CSV_PATH.open("r", encoding="utf-8") as handle:
+        for row in csv.DictReader(handle):
+            lat_raw = row.get("latitude_deg", "").strip()
+            lon_raw = row.get("longitude_deg", "").strip()
+            if not lat_raw or not lon_raw:
+                continue
+            try:
+                lat_lon = (float(lat_raw), float(lon_raw))
+            except ValueError:
+                continue
+            for key in (row.get("icao_code", ""), row.get("ident", "")):
+                code = key.strip().upper()
+                if code:
+                    coords.setdefault(code, lat_lon)
+    return coords
 
 router = APIRouter(prefix="/v1/telemetry", tags=["telemetry"])
 
@@ -98,7 +126,11 @@ def _parse_utc_hhmm(iso_timestamp: str) -> tuple[datetime, str]:
         return datetime.min.replace(tzinfo=timezone.utc), ""
 
 
-def _enrich_aircraft(aircraft) -> LiveTelemetryFlight:
+def _enrich_aircraft(
+    aircraft,
+    stopped_tod_by_id: dict[str, bool],
+    stopped_tod_by_reg: dict[str, bool],
+) -> LiveTelemetryFlight:
     callsign = (
         (aircraft.multiplayer.callsign if aircraft.multiplayer else None)
         or (aircraft.active_schedule.callsign if aircraft.active_schedule else None)
@@ -106,12 +138,16 @@ def _enrich_aircraft(aircraft) -> LiveTelemetryFlight:
     origin_icao = aircraft.active_schedule.origin_icao if aircraft.active_schedule else None
     destination_icao = aircraft.active_schedule.destination_icao if aircraft.active_schedule else None
 
-    is_stopped_at_tod = bool(
-        (aircraft.is_stopped or aircraft.state == "STOPPED") and not aircraft.is_on_ground
-    )
+    tod_marker = False
+    if aircraft.aircraft_id and aircraft.aircraft_id in stopped_tod_by_id:
+        tod_marker = stopped_tod_by_id[aircraft.aircraft_id]
+    elif aircraft.registration and aircraft.registration.strip().upper() in stopped_tod_by_reg:
+        tod_marker = stopped_tod_by_reg[aircraft.registration.strip().upper()]
+    is_stopped_at_tod = bool(tod_marker and not aircraft.is_on_ground)
 
     telemetry = aircraft.telemetry
     sanitized_telemetry: TelemetryData | None = None
+    route_progress_percent: float | None = None
     tod_distance_nm: float | None = None
     tod_eta_minutes: float | None = None
     step_climb: StepClimbAdvisoryOut | None = None
@@ -124,6 +160,21 @@ def _enrich_aircraft(aircraft) -> LiveTelemetryFlight:
                 "longitude": valid_coords[1] if valid_coords else None,
             }
         )
+
+        if valid_coords and origin_icao and destination_icao:
+            airports = _load_airport_coords()
+            orig_coords = airports.get(origin_icao.strip().upper())
+            dest_coords = airports.get(destination_icao.strip().upper())
+            if orig_coords and dest_coords:
+                progress = calculate_great_circle_progress(
+                    origin_latitude=orig_coords[0],
+                    origin_longitude=orig_coords[1],
+                    destination_latitude=dest_coords[0],
+                    destination_longitude=dest_coords[1],
+                    current_latitude=valid_coords[0],
+                    current_longitude=valid_coords[1],
+                )
+                route_progress_percent = round(progress.progress_percent, 1)
 
         if not aircraft.is_on_ground and telemetry.altitude is not None:
             if telemetry.altitude >= 10000 and telemetry.ground_speed is not None and telemetry.ground_speed > 0:
@@ -161,7 +212,7 @@ def _enrich_aircraft(aircraft) -> LiveTelemetryFlight:
         destination_icao=destination_icao,
         pilot=aircraft.pilot,
         telemetry=sanitized_telemetry,
-        route_progress_percent=None,
+        route_progress_percent=route_progress_percent,
         tod_distance_nm=tod_distance_nm,
         tod_eta_minutes=tod_eta_minutes,
         step_climb_advisory=step_climb,
@@ -187,6 +238,19 @@ async def get_live_telemetry(
     """Return live fleet telemetry enriched with TOD and step-climb advisories via OryxGate."""
     try:
         fleet = await oryxgate.get_live_fleet(status=flight_status)
+        has_stopped = (fleet.stopped_aircraft_count or 0) > 0 or any(
+            ac.is_stopped or ac.state == "STOPPED" for ac in fleet.aircraft
+        )
+        stopped_tod_by_id: dict[str, bool] = {}
+        stopped_tod_by_reg: dict[str, bool] = {}
+        if has_stopped:
+            stopped_fleet = await oryxgate.get_stopped_fleet()
+            for item in stopped_fleet.stopped_aircraft:
+                is_tod = bool(item.stopped_at_tod)
+                if item.aircraft_id:
+                    stopped_tod_by_id[item.aircraft_id] = is_tod
+                if item.registration:
+                    stopped_tod_by_reg[item.registration.strip().upper()] = is_tod
     except OryxGateTimeoutError as exc:
         raise HTTPException(status_code=status.HTTP_504_GATEWAY_TIMEOUT, detail=str(exc)) from exc
     except OryxGateError as exc:
@@ -197,7 +261,10 @@ async def get_live_telemetry(
         active_flights_count=fleet.active_flights_count,
         stopped_aircraft_count=fleet.stopped_aircraft_count,
         parked_aircraft_count=fleet.parked_aircraft_count,
-        flights=[_enrich_aircraft(ac) for ac in fleet.aircraft],
+        flights=[
+            _enrich_aircraft(ac, stopped_tod_by_id, stopped_tod_by_reg)
+            for ac in fleet.aircraft
+        ],
         meta=fleet.meta,
     )
 

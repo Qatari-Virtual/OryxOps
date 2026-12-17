@@ -19,6 +19,8 @@ from app.schemas.telemetry import (
     MultiplayerData,
     OryxGateMeta,
     PilotData,
+    StoppedAircraft,
+    StoppedFleetData,
     TelemetryData,
 )
 from app.services.oryxgate import OryxGateTimeoutError
@@ -115,6 +117,36 @@ class TelemetryApiTests(unittest.TestCase):
                         destination_icao="EGLL",
                     ),
                 ),
+                LiveAircraft(
+                    aircraft_id="ac-3",
+                    registration="A7-APD",
+                    state="STOPPED",
+                    is_on_ground=False,
+                    is_stopped=True,
+                    is_actively_flying=False,
+                    telemetry=TelemetryData(
+                        latitude=40.0,
+                        longitude=20.0,
+                        altitude=34000,
+                        ground_speed=0.0,
+                        heading=300.0,
+                    ),
+                    multiplayer=MultiplayerData(is_in_multiplayer=True, flight_id="fl-3", callsign="QTR004"),
+                    pilot=PilotData(user_id="p-3", username="PilotThree"),
+                    active_schedule=ActiveScheduleData(
+                        id="sched-3",
+                        callsign="QTR004",
+                        origin_icao="OTHH",
+                        destination_icao="EGLL",
+                    ),
+                ),
+            ],
+        )
+        mock_client.get_stopped_fleet.return_value = StoppedFleetData(
+            count=2,
+            stopped_aircraft=[
+                StoppedAircraft(aircraft_id="ac-2", registration="A7-APC", stopped_at_tod=True),
+                StoppedAircraft(aircraft_id="ac-3", registration="A7-APD", stopped_at_tod=False),
             ],
         )
 
@@ -123,19 +155,26 @@ class TelemetryApiTests(unittest.TestCase):
 
         self.assertEqual(res.status_code, 200)
         mock_client.get_live_fleet.assert_awaited_once_with(status=None)
+        mock_client.get_stopped_fleet.assert_awaited_once()
         body = res.json()
         self.assertEqual(body["total_aircraft"], 2)
-        self.assertEqual(len(body["flights"]), 2)
+        self.assertEqual(len(body["flights"]), 3)
 
-        first, second = body["flights"]
+        first, second, third = body["flights"]
         self.assertEqual(first["callsign"], "QTR101")
         self.assertFalse(first["is_stopped_at_tod"])
+        self.assertIsNotNone(first["route_progress_percent"])
+        self.assertGreaterEqual(first["route_progress_percent"], 0.0)
+        self.assertLessEqual(first["route_progress_percent"], 100.0)
         self.assertIsNotNone(first["tod_distance_nm"])
         self.assertIsNotNone(first["tod_eta_minutes"])
         self.assertIsNotNone(first["step_climb_advisory"])
 
         self.assertEqual(second["callsign"], "QTR003")
         self.assertTrue(second["is_stopped_at_tod"])
+
+        self.assertEqual(third["callsign"], "QTR004")
+        self.assertFalse(third["is_stopped_at_tod"])
 
     def test_get_acars_logs_filters_by_callsign_and_sorts_chronologically(self):
         mock_client = AsyncMock()
