@@ -91,7 +91,8 @@ OryxOps reflects the luxury, precision, and distinction of **Qatar Airways Virtu
 ### E. OryxGate vs. Direct Database Boundary (Phase 2+)
 - **Always call OryxGate (`docs/oryxgate-api-contract.md`)** for **all** Infinite Flight v2/v3 data, live fleet telemetry, `stopped` TOD flags, ACARS/state-transition events, fleet claim/release (`live:schedules.write`), pilot flight history/takeoff checks, pilot lookup/identification, and Crew Center PIREP submission.
 - **Never call Infinite Flight APIs directly** from OryxOps backend services.
-- **Call the DB directly** only for OryxOps' own local database tables (route schedules, 1-leg/2-leg bookings, `takeoff_deadline_at`, guard alerts, and audit logs).
+- **Call the DB directly** only for OryxOps' own local database tables (route schedules, 1-leg/2-leg bookings, `if_stopped_flight_incidents`, `if_ground_takeoff_monitor_state`, and audit logs).
+- **Database Schema Reference (`docs/db-schema-reference.txt`):** Before writing SQLAlchemy models, migrations, or queries, always check [`docs/db-schema-reference.txt`](docs/db-schema-reference.txt) for the exact production MySQL table names, column types, defaults, and sample rows (no guessing table/column names).
 
 ### F. Frontend Data Fetching Standard: RTK Query (Phase 2+)
 - **Use RTK Query (`createApi`)** for all new Phase 2+ server queries, mutations, and live telemetry polling (e.g. `frontend/src/store/api/oryxOpsApi.ts` with `injectEndpoints` per domain).
