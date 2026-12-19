@@ -1,0 +1,1468 @@
+Total tables: 98
+Tables: aircraft, applications, as, auth_codes, auth_sessions, awards, awards_granted, cache, cargo_aircraft, cargo_airports, cargo_challenges, cargo_items, christmas_dispatches, codeshares, department_staff, event_transactions, events_blank_schedule_reminders, events_coordinator_activity_checks, events_force_send_audit, events_weekly_claim_sync, events_weekly_claims, events_weekly_events, events_weekly_publications, featured_routes, flight_board, flying_group, group_cargo, hub_changes, if_aircraft_reengagement_logs, if_aircraft_route_availability, if_aircraft_status_logs, if_ground_takeoff_monitor_state, if_live_flight_dm_trackers, if_route_ready_dm_events, if_route_ready_schedule_state, if_stopped_flight_dm_events, if_stopped_flight_incidents, leave_absence, live_aircraft, live_bidding_applicants, live_bidding_sessions, live_career_paths, live_career_rank_aircraft, live_career_ranks, live_currency, live_currency_transactions, live_flight_bookings, live_flight_schedule, live_flying_groups, live_group_aircraft, live_group_pilots, live_if_oauth_tokens, live_pilot_careers, live_route_discovery, live_schedule_waves, live_settings, live_transfers, multipliers, news, notifications, options, oryxpace_api_keys, oryxpace_custom_fields, oryxpace_custom_permissions, oryxpace_departments, oryxpace_kanban_columns, oryxpace_permission_access, oryxpace_permission_role_types, oryxpace_pilot_permissions, oryxpace_project_subscriptions, oryxpace_project_tags, oryxpace_projects, oryxpace_task_activity_logs, oryxpace_task_assignees, oryxpace_task_custom_field_values, oryxpace_task_reminders, oryxpace_task_schedules, oryxpace_task_tags, oryxpace_task_templates, oryxpace_task_triggers, oryxpace_tasks, oryxpace_user_notifications_settings, parking_positions, permissions, pilot_hubs, pilots, pireps, pireps_comments, ranks, replays, route_aircraft, routes, scheduled_events, shop_items, shops, staff_roles, test, tracked_aircrafts
+================================================================================
+
+TABLE: aircraft
+  - id: int | NULL=NO | KEY=PRI | DEFAULT=None
+  - name: text | NULL=NO | KEY= | DEFAULT=None
+  - ifaircraftid: text | NULL=NO | KEY= | DEFAULT=None
+  - liveryname: text | NULL=YES | KEY= | DEFAULT=None
+  - ifliveryid: text | NULL=YES | KEY= | DEFAULT=None
+  - notes: varchar(12) | NULL=YES | KEY= | DEFAULT=None
+  - rankreq: int | NULL=YES | KEY= | DEFAULT=None
+  - awardreq: int | NULL=YES | KEY= | DEFAULT=None
+  - status: int | NULL=NO | KEY= | DEFAULT=0
+  - codeshare: int | NULL=NO | KEY= | DEFAULT=1
+  - icao: varchar(4) | NULL=NO | KEY= | DEFAULT=XXXX
+  SAMPLE ROWS (5):
+    [1] {"id": 1, "name": "Airbus A320", "ifaircraftid": "a266b67f-03e3-4f8c-a2bb-b57cfd4b12f3", "liveryname": "Generic", "ifliveryid": "99430457-aa53-407e-adbc-bfba6fc30d2c", "notes": null, "rankreq": 1, "awardreq": 2, "status": 1, "codeshare": 0, "icao": "A320"}
+    [2] {"id": 2, "name": "Airbus A321", "ifaircraftid": "d7434d84-555a-4d9b-93a7-53c77cf846ea", "liveryname": "Qatar Airways", "ifliveryid": "38ad8ab5-57fd-4e9b-9367-8792aebc15b6", "notes": "", "rankreq": 1, "awardreq": 2, "status": 1, "codeshare": 0, "icao": "A321"}
+    [3] {"id": 3, "name": "Boeing 787-8", "ifaircraftid": "c1ae3647-f56a-4dc4-9007-cc8b1a2697a5", "liveryname": "Qatar Airways", "ifliveryid": "a3e4e9cd-3a91-4558-ad19-91dd5e3f8e79", "notes": "", "rankreq": 3, "awardreq": 2, "status": 1, "codeshare": 0, "icao": "B788"}
+    [4] {"id": 4, "name": "Airbus A330-300", "ifaircraftid": "6af2c9f8-abd8-4872-a9bc-4e79fd84fe77", "liveryname": "Generic", "ifliveryid": "e8b7ddc6-69da-4874-a486-41edf278635f", "notes": "", "rankreq": 3, "awardreq": 2, "status": 1, "codeshare": 0, "icao": "A333"}
+    [5] {"id": 5, "name": "Airbus A359", "ifaircraftid": "230ec095-5e36-4637-ba2f-68831b31e891", "liveryname": "Qatar Airways", "ifliveryid": "2417ef4b-f78a-4dae-898e-101f7297027b", "notes": "", "rankreq": 4, "awardreq": 2, "status": 1, "codeshare": 0, "icao": "A359"}
+
+TABLE: applications
+  - id: int | NULL=NO | KEY=PRI | DEFAULT=None
+  - ifc_name: varchar(60) | NULL=NO | KEY=UNI | DEFAULT=None
+  - email: varchar(100) | NULL=NO | KEY=UNI | DEFAULT=None
+  - discord: varchar(100) | NULL=YES | KEY= | DEFAULT=None
+  - ifc_grade: int | NULL=NO | KEY= | DEFAULT=None
+  - flight_time: int | NULL=NO | KEY= | DEFAULT=None
+  - landings: int | NULL=NO | KEY= | DEFAULT=None
+  - xp: int | NULL=NO | KEY= | DEFAULT=0
+  - violation_ratio: decimal(5,3) | NULL=NO | KEY= | DEFAULT=0.000
+  - lvl2and3_vios: int | NULL=NO | KEY= | DEFAULT=0
+  - is_ifatc: enum('Yes','No') | NULL=YES | KEY= | DEFAULT=No
+  - age_range: enum('13-21','22-40','41-60','60+') | NULL=NO | KEY= | DEFAULT=None
+  - other_va: varchar(200) | NULL=YES | KEY= | DEFAULT=None
+  - why_join: text | NULL=NO | KEY= | DEFAULT=None
+  - how_heard: varchar(100) | NULL=NO | KEY= | DEFAULT=None
+  - status: enum('New','Under Review','Accepted','Denied') | NULL=YES | KEY= | DEFAULT=New
+  - submitted_at: datetime | NULL=YES | KEY= | DEFAULT=CURRENT_TIMESTAMP
+  - reviewed_at: datetime | NULL=YES | KEY= | DEFAULT=None
+  - reviewer_notes: text | NULL=YES | KEY= | DEFAULT=None
+  SAMPLE ROWS (5):
+    [1] {"id": 2, "ifc_name": "bumy", "email": "olivertorokvarga@gmail.com", "discord": "bumyyy", "ifc_grade": 3, "flight_time": 564, "landings": 879, "xp": 471457, "violation_ratio": "0.010", "lvl2and3_vios": 0, "is_ifatc": "Yes", "age_range": "13-21", "other_va": "Test 2", "why_join": "Test 2", "how_heard": "IFC Event post", "status": "Accepted", "submitted_at": "2026-05-22 12:27:28", "reviewed_at": "2026-06-08 15:30:59", "reviewer_notes": ""}
+    [2] {"id": 3, "ifc_name": "Ayush_Anand", "email": "anandayush963@gmail.com", "discord": "nahi pata", "ifc_grade": 3, "flight_time": 4274, "landings": 1037, "xp": 2731806, "violation_ratio": "0.060", "lvl2and3_vios": 4, "is_ifatc": "No", "age_range": "60+", "other_va": "SVG", "why_join": "to bully bing", "how_heard": "Infinite Flight Discord", "status": "Accepted", "submitted_at": "2026-06-03 12:10:15", "reviewed_at": "2026-06-08 15:31:04", "reviewer_notes": ""}
+    [3] {"id": 4, "ifc_name": "O_Captain_My_Captain", "email": "parampatnaik@gmail.com", "discord": "Hehe", "ifc_grade": 4, "flight_time": 5199, "landings": 976, "xp": 3451823, "violation_ratio": "0.030", "lvl2and3_vios": 5, "is_ifatc": "Yes", "age_range": "60+", "other_va": "Yes", "why_join": "To become a TM", "how_heard": "Friends", "status": "Accepted", "submitted_at": "2026-06-05 10:38:09", "reviewed_at": "2026-06-08 15:31:17", "reviewer_notes": ""}
+    [4] {"id": 5, "ifc_name": "Veeransh_Chugh", "email": "v69269234@gmail.com", "discord": "proguy19251_proguy19251", "ifc_grade": 3, "flight_time": 462, "landings": 164, "xp": 456644, "violation_ratio": "0.020", "lvl2and3_vios": 2, "is_ifatc": "No", "age_range": "13-21", "other_va": "Qantas virtual", "why_join": "I really like to fly from the Middle East and this VA seems very professional", "how_heard": "IFC Event post", "status": "Accepted", "submitted_at": "2026-06-05 21:58:45", "reviewed_at": "2026-06-08 15:31:21", "reviewer_notes": ""}
+    [5] {"id": 6, "ifc_name": "IFS_Fatima", "email": "sharmagg89@gmail.com", "discord": "fatima6778", "ifc_grade": 3, "flight_time": 120, "landings": 135, "xp": 100281, "violation_ratio": "0.000", "lvl2and3_vios": 0, "is_ifatc": "No", "age_range": "13-21", "other_va": "Yes ajet virtual COO", "why_join": "I love to join In VAs and fly", "how_heard": "IFC Event post", "status": "Denied", "submitted_at": "2026-06-07 13:40:55", "reviewed_at": "2026-06-08 15:30:20", "reviewer_notes": ""}
+
+TABLE: as
+  - icao: int | NULL=NO | KEY= | DEFAULT=None
+  SAMPLE ROWS (0):
+
+TABLE: auth_codes
+  - code_hash: char(64) | NULL=NO | KEY=PRI | DEFAULT=None
+  - client_id: varchar(100) | NULL=NO | KEY= | DEFAULT=None
+  - pilot_id: int | NULL=NO | KEY= | DEFAULT=None
+  - redirect_uri: varchar(500) | NULL=NO | KEY= | DEFAULT=None
+  - code_challenge: varchar(128) | NULL=NO | KEY= | DEFAULT=None
+  - nonce: varchar(255) | NULL=YES | KEY= | DEFAULT=None
+  - scope: varchar(255) | NULL=NO | KEY= | DEFAULT=None
+  - auth_time: datetime | NULL=NO | KEY= | DEFAULT=None
+  - expires_at: datetime | NULL=NO | KEY=MUL | DEFAULT=None
+  - used_at: datetime | NULL=YES | KEY= | DEFAULT=None
+  SAMPLE ROWS (5):
+    [1] {"code_hash": "4129508aa9225d60a647e441e86573c79b3cad0f7d165fec93d4639160ccf477", "client_id": "crewcenter", "pilot_id": 1592, "redirect_uri": "https://crew.qatarivirtual.com/auth/sso/callback", "code_challenge": "ni1cbXfb0KgJu7RJ8QqNpSRTE0ML-d5ZAGcaJzErw4E", "nonce": "rsNHb97UjutL3BxB36LXg0bZkR5lX1nB", "scope": "openid profile email", "auth_time": "2026-12-18 19:49:17", "expires_at": "2026-12-19 13:39:19", "used_at": "2026-12-19 13:38:19"}
+    [2] {"code_hash": "4ae03d36ab86c153ec478048f0237ac758e37f0452031fc57942c92eeefd47de", "client_id": "crewcenter", "pilot_id": 967, "redirect_uri": "https://crew.qatarivirtual.com/auth/sso/callback", "code_challenge": "QTmbgvAiykqoYR0S5d8XyRF2T-m__pnE64gf6jSdj-w", "nonce": "JyRvBYvq-uF6u9_8o6OK4gNu3exl6KTR", "scope": "openid profile email", "auth_time": "2026-12-16 07:23:02", "expires_at": "2026-12-19 12:27:29", "used_at": "2026-12-19 12:26:29"}
+    [3] {"code_hash": "4e23dab8e48f03737c7734221860b963ec3c2d207d18fe83fc90e1fff5db4d03", "client_id": "crewcenter", "pilot_id": 1592, "redirect_uri": "https://crew.qatarivirtual.com/auth/sso/callback", "code_challenge": "XLtP49sRF0WmW1mLcUn4k978N3feNKnSKgivnVH2fUA", "nonce": "EANDLv_hG4mfyaeR1s8kIVnb3WRlgEv1", "scope": "openid profile email", "auth_time": "2026-12-18 19:49:17", "expires_at": "2026-12-19 12:37:24", "used_at": "2026-12-19 12:36:24"}
+    [4] {"code_hash": "56976bf3fd702d42d9b26c60b8772a2b4793f3169679ae3038c58105424948c1", "client_id": "crewcenter", "pilot_id": 1592, "redirect_uri": "https://crew.qatarivirtual.com/auth/sso/callback", "code_challenge": "Xqtsk7YwIFbYBxttC3TZ5Ku1cE3YGSOHYpjgGhFvBJw", "nonce": "KK-W4OVCYJXWK1oG2CZZHLQhOntUSIoh", "scope": "openid profile email", "auth_time": "2026-12-18 19:49:17", "expires_at": "2026-12-19 12:21:16", "used_at": "2026-12-19 12:20:16"}
+    [5] {"code_hash": "5b7f3763cc5e4d53bca5b6aab53557fa3b694234f388c3cb87deddd56eb65d52", "client_id": "crewcenter", "pilot_id": 1592, "redirect_uri": "https://crew.qatarivirtual.com/auth/sso/callback", "code_challenge": "clRYXlxHRyDe3aUN7XYQLOTF3SJf1kqV1eAH8UJ6TrA", "nonce": "BTF4tR2oifBr7R4OcKrcw9gajI0WkHSg", "scope": "openid profile email", "auth_time": "2026-12-18 19:49:17", "expires_at": "2026-12-19 13:28:56", "used_at": "2026-12-19 13:27:56"}
+
+TABLE: auth_sessions
+  - session_hash: char(64) | NULL=NO | KEY=PRI | DEFAULT=None
+  - pilot_id: int | NULL=NO | KEY= | DEFAULT=None
+  - password_fingerprint: char(64) | NULL=NO | KEY= | DEFAULT=None
+  - auth_time: datetime | NULL=NO | KEY= | DEFAULT=None
+  - expires_at: datetime | NULL=NO | KEY=MUL | DEFAULT=None
+  SAMPLE ROWS (5):
+    [1] {"session_hash": "009cfde046838df4bb51e4ae793155ef2c1d675afdb76296e82a33c80293008c", "pilot_id": 1517, "password_fingerprint": "8969246ff4cb9737374e60591161a5e041c4346a615b57bada425d6ad5099c63", "auth_time": "2026-12-12 19:13:07", "expires_at": "2026-12-26 19:13:08"}
+    [2] {"session_hash": "0613623045621fcf8201c854f83f7f1e21991a578300f7fb63f3f4707a007303", "pilot_id": 1069, "password_fingerprint": "7427aec75c06183f0393788a61e88b84f96fefb1d5e79899e7c6a89e82941a9f", "auth_time": "2026-12-13 08:56:35", "expires_at": "2026-12-27 08:56:36"}
+    [3] {"session_hash": "08e4e070c1c2089479172cf0fbb800a59b6fbb27545d49ac731a27f2eb00ee33", "pilot_id": 735, "password_fingerprint": "8a65e528e1fde6dde67e90b2e0de98594afd35be3803af676be94c2f63cbb0a1", "auth_time": "2026-12-14 05:47:15", "expires_at": "2026-12-28 05:47:15"}
+    [4] {"session_hash": "0ae65d16f985b84488deef89a51fd1d2b998ef89d29786ff3685471fbc3a3610", "pilot_id": 546, "password_fingerprint": "96daa8db4e379176ecc17e6bbee5c2dceeb9930fa469b425ddde8fe3efa872a3", "auth_time": "2026-12-18 08:39:02", "expires_at": "2027-01-01 08:39:02"}
+    [5] {"session_hash": "0da70eae2e45be4366b295b7a16accf841c3b5d99f9febf93dbd0d6be4062d5f", "pilot_id": 1517, "password_fingerprint": "8969246ff4cb9737374e60591161a5e041c4346a615b57bada425d6ad5099c63", "auth_time": "2026-12-17 19:06:59", "expires_at": "2026-12-31 19:06:59"}
+
+TABLE: awards
+  - id: int | NULL=NO | KEY=PRI | DEFAULT=None
+  - name: text | NULL=NO | KEY= | DEFAULT=None
+  - description: text | NULL=NO | KEY= | DEFAULT=None
+  - imageurl: text | NULL=NO | KEY= | DEFAULT=None
+  SAMPLE ROWS (5):
+    [1] {"id": 1, "name": "Cargo Captain", "description": "", "imageurl": "https://imgur.com/ru7JHai.png"}
+    [2] {"id": 2, "name": "Staff", "description": "", "imageurl": "https://imgur.com/ru7JHai.png"}
+    [3] {"id": 3, "name": "IFATC", "description": "", "imageurl": "https://static-cdn.jtvnw.net/jtv_user_pictures/fa8ef89f-194f-459d-b249-a151c36a0307-profile_image-300x300.png"}
+    [4] {"id": 4, "name": "Flying Group", "description": "", "imageurl": "https://lh3.google.com/u/1/d/1nQoGgRlnm-QCBMexcTfh89lJ8njYRWhe=w1920-h877-iv1"}
+    [5] {"id": 5, "name": "Training", "description": "For people who are in training", "imageurl": "https://lh3.google.com/u/1/d/1nQoGgRlnm-QCBMexcTfh89lJ8njYRWhe=w1920-h877-iv1"}
+
+TABLE: awards_granted
+  - id: int | NULL=NO | KEY=PRI | DEFAULT=None
+  - awardid: int | NULL=NO | KEY= | DEFAULT=None
+  - pilotid: int | NULL=NO | KEY= | DEFAULT=None
+  - dateawarded: date | NULL=NO | KEY= | DEFAULT=None
+  SAMPLE ROWS (5):
+    [1] {"id": 3, "awardid": 2, "pilotid": 3, "dateawarded": "2023-04-21"}
+    [2] {"id": 9, "awardid": 2, "pilotid": 1, "dateawarded": "2023-05-18"}
+    [3] {"id": 12, "awardid": 3, "pilotid": 42, "dateawarded": "2023-06-13"}
+    [4] {"id": 13, "awardid": 3, "pilotid": 1, "dateawarded": "2023-06-20"}
+    [5] {"id": 14, "awardid": 3, "pilotid": 10, "dateawarded": "2023-06-26"}
+
+TABLE: cache
+  - name: varchar(120) | NULL=NO | KEY=PRI | DEFAULT=None
+  - value: text | NULL=NO | KEY= | DEFAULT=None
+  - expiry: datetime | NULL=YES | KEY= | DEFAULT=None
+  SAMPLE ROWS (5):
+    [1] {"name": "airport_AYPY", "value": "{\"id\":67,\"icaoCode\":\"AYPY\",\"type\":\"large_airport\",\"name\":\"Port Moresby Jacksons International Airport\",\"latitude\":-9.443380355834961,\"longitude\":147.22000122070312,\"elevation\":146,\"country\":\"PG\",\"city\":\"Port Moresby\",\"iataCode\":\"POM\",\"frequencies\":[{\"id\":56348,\"type\":\"APP\",\"description\":\"JACKSONS APP\",\"frequency\":125.8},{\"id\":56349,\"type\":\"ATIS\",\"description\":\"ATIS\",\"frequency\":117},{\"id\":56350,\"type\":\"GND\",\"description\":\"JACKSONS GND\",\"frequency\":121.7},{\"id\":56351,\"type\":\"TWR\",\"description\":\"JACKSONS TWR\",\"frequency\":118.1}],\"runways\":[{\"id\":238361,\"length\":6777,\"width\":148,\"closed\":false,\"identL\":\"14R\",\"latitudeL\":-9.43471,\"longitudeL\":147.213,\"elevationL\":104,\"headingL\":148.5,\"displacedThresholdL\":null,\"identH\":\"32L\",\"latitudeH\":-9.45063,\"longitudeH\":147.223,\"elevationH\":146,\"headingH\":328.5,\"displacedThresholdH\":null},{\"id\":238362,\"length\":9022,\"width\":148,\"closed\":false,\"identL\":\"14L\",\"latitudeL\":-9.43087,\"longitudeL\":147.214,\"elevationL\":103,\"headingL\":148.4,\"displacedThresholdL\":null,\"identH\":\"32R\",\"latitudeH\":-9.4521,\"longitudeH\":147.227,\"elevationH\":128,\"headingH\":328.4,\"displacedThresholdH\":null}]}", "expiry": "2025-07-11 06:57:42"}
+    [2] {"name": "airport_BIKF", "value": "{\"id\":123,\"icaoCode\":\"BIKF\",\"type\":\"large_airport\",\"name\":\"Keflavik International Airport\",\"latitude\":63.985001,\"longitude\":-22.6056,\"elevation\":171,\"country\":\"IS\",\"city\":\"Reykjav\\u00edk\",\"iataCode\":\"KEF\",\"frequencies\":[{\"id\":53561,\"type\":\"A\\/G\",\"description\":\"AIR GND\",\"frequency\":131.9},{\"id\":53562,\"type\":\"APP\",\"description\":\"APP\",\"frequency\":119.3},{\"id\":53563,\"type\":\"ATIS\",\"description\":\"ATIS\",\"frequency\":128.3},{\"id\":53564,\"type\":\"DEP\",\"description\":\"DEP\",\"frequency\":119.3},{\"id\":53565,\"type\":\"GND\",\"description\":\"GND\",\"frequency\":121.9},{\"id\":53566,\"type\":\"OPS\",\"description\":\"BASE OPS\",\"frequency\":129},{\"id\":53567,\"type\":\"PMSV\",\"description\":\"PMSV  METRO\",\"frequency\":125},{\"id\":53568,\"type\":\"TWR\",\"description\":\"TWR\",\"frequency\":118.3}],\"runways\":[{\"id\":236460,\"length\":10020,\"width\":197,\"closed\":false,\"identL\":\"01\",\"latitudeL\":63.9645,\"longitudeL\":-22.6055,\"elevationL\":135,\"headingL\":null,\"displacedThresholdL\":null,\"identH\":\"19\",\"latitudeH\":63.9919,\"longitudeH\":-22.6054,\"elevationH\":161,\"headingH\":180,\"displacedThresholdH\":null},{\"id\":236461,\"length\":10056,\"width\":197,\"closed\":false,\"identL\":\"10\",\"latitudeL\":63.985,\"longitudeL\":-22.655,\"elevationL\":109,\"headingL\":90,\"displacedThresholdL\":43,\"identH\":\"28\",\"latitudeH\":63.985,\"longitudeH\":-22.5924,\"elevationH\":168,\"headingH\":270,\"displacedThresholdH\":43}]}", "expiry": "2024-11-25 13:15:38"}
+    [3] {"name": "airport_CYEG", "value": "{\"id\":1717,\"icaoCode\":\"CYEG\",\"type\":\"large_airport\",\"name\":\"Edmonton International Airport\",\"latitude\":53.309700012200004,\"longitude\":-113.580001831,\"elevation\":2373,\"country\":\"CA\",\"city\":\"Edmonton\",\"iataCode\":\"YEG\",\"frequencies\":[{\"id\":50389,\"type\":\"AAS\",\"description\":\"TWR VFR ADVSY SVC\",\"frequency\":118.3},{\"id\":50390,\"type\":\"APP\",\"description\":\"APP\",\"frequency\":118.3},{\"id\":50391,\"type\":\"ARR\",\"description\":\"ARR\",\"frequency\":120.5},{\"id\":50392,\"type\":\"ATIS\",\"description\":\"ATIS\",\"frequency\":128},{\"id\":50393,\"type\":\"CLD\",\"description\":\"CLNC DEL\",\"frequency\":124.1},{\"id\":50394,\"type\":\"DEP\",\"description\":\"DEP\",\"frequency\":133.65},{\"id\":50395,\"type\":\"FSS\",\"description\":\"RDO\",\"frequency\":122.5},{\"id\":50396,\"type\":\"GND\",\"description\":\"GND\",\"frequency\":121.7},{\"id\":50397,\"type\":\"INFO\",\"description\":\"FLT TECH AVN INC\",\"frequency\":123},{\"id\":50398,\"type\":\"INFO\",\"description\":\"EXEC FLT CTR\",\"frequency\":122.95},{\"id\":50399,\"type\":\"TWR\",\"description\":\"TWR\",\"frequency\":118.3}],\"runways\":[{\"id\":234742,\"length\":11000,\"width\":200,\"closed\":false,\"identL\":\"02\",\"latitudeL\":53.3089,\"longitudeL\":-113.596,\"elevationL\":2322,\"headingL\":33.9,\"displacedThresholdL\":null,\"identH\":\"20\",\"latitudeH\":53.3342,\"longitudeH\":-113.568,\"elevationH\":2337,\"headingH\":213.9,\"displacedThresholdH\":null},{\"id\":234743,\"length\":10200,\"width\":200,\"closed\":false,\"identL\":\"12\",\"latitudeL\":53.3064,\"longitudeL\":-113.595,\"elevationL\":2325,\"headingL\":135.1,\"displacedThresholdL\":null,\"identH\":\"30\",\"latitudeH\":53.2867,\"longitudeH\":-113.562,\"elevationH\":2372,\"headingH\":315.1,\"displacedThresholdH\":null}]}", "expiry": "2025-02-06 20:49:59"}
+    [4] {"name": "airport_CYQT", "value": "{\"id\":1877,\"icaoCode\":\"CYQT\",\"type\":\"medium_airport\",\"name\":\"Thunder Bay Airport\",\"latitude\":48.37189865112305,\"longitude\":-89.32389831542969,\"elevation\":653,\"country\":\"CA\",\"city\":\"Thunder Bay\",\"iataCode\":\"YQT\",\"frequencies\":[{\"id\":50619,\"type\":\"A\\/D\",\"description\":\"APP\\/DEP\",\"frequency\":119.2},{\"id\":50620,\"type\":\"A\\/G\",\"description\":\"MF\",\"frequency\":118.1},{\"id\":50621,\"type\":\"ATIS\",\"description\":\"ATIS\",\"frequency\":128.8},{\"id\":50622,\"type\":\"CNTR\",\"description\":\"WINNIPEG CNTR\",\"frequency\":132.125},{\"id\":50623,\"type\":\"GND\",\"description\":\"GND\",\"frequency\":121.9},{\"id\":50624,\"type\":\"RCO\",\"description\":\"WINNIPEG RDO\",\"frequency\":122.5},{\"id\":50625,\"type\":\"TWR\",\"description\":\"TWR\",\"frequency\":118.1}],\"runways\":[{\"id\":234864,\"length\":7318,\"width\":7318,\"closed\":false,\"identL\":\"07\",\"latitudeL\":48.3701,\"longitudeL\":-89.3338,\"elevationL\":653,\"headingL\":70,\"displacedThresholdL\":null,\"identH\":\"25\",\"latitudeH\":48.3768,\"longitudeH\":-89.3053,\"elevationH\":635,\"headingH\":250,\"displacedThresholdH\":null},{\"id\":234865,\"length\":5297,\"width\":5297,\"closed\":false,\"identL\":\"12\",\"latitudeL\":48.3748,\"longitudeL\":-89.3381,\"elevationL\":652,\"headingL\":120,\"displacedThresholdL\":null,\"identH\":\"30\",\"latitudeH\":48.3672,\"longitudeH\":-89.3195,\"elevationH\":642,\"headingH\":300,\"displacedThresholdH\":null}]}", "expiry": "2025-02-07 18:55:11"}
+    [5] {"name": "airport_CYUL", "value": "{\"id\":1928,\"icaoCode\":\"CYUL\",\"type\":\"large_airport\",\"name\":\"Montreal \\/ Pierre Elliott Trudeau International Airport\",\"latitude\":45.4706001282,\"longitude\":-73.7407989502,\"elevation\":118,\"country\":\"CA\",\"city\":\"Montr\\u00e9al\",\"iataCode\":\"YUL\",\"frequencies\":[{\"id\":50924,\"type\":\"ARR\",\"description\":\"Montreal Terminal Arrivals\",\"frequency\":118.9},{\"id\":50925,\"type\":\"ATIS\",\"description\":\"English ATIS\",\"frequency\":133.7},{\"id\":50926,\"type\":\"CLNC DEL\",\"description\":\"Montreal Clearance\",\"frequency\":125.6},{\"id\":50927,\"type\":\"DEP\",\"description\":\"Montreal Terminal Departures\",\"frequency\":118.9},{\"id\":50928,\"type\":\"GND\",\"description\":\"Montreal Ground\",\"frequency\":121.9},{\"id\":50929,\"type\":\"ARR\",\"description\":\"Montreal Terminal\",\"frequency\":126.9},{\"id\":50930,\"type\":\"RCO\",\"description\":\"Quebec Radio\",\"frequency\":123.55},{\"id\":50931,\"type\":\"VFR ADV\",\"description\":\"Montreal Terminal\",\"frequency\":134.15},{\"id\":50932,\"type\":\"APRON\",\"description\":\"Montreal Apron\",\"frequency\":122.075},{\"id\":50933,\"type\":\"TWR\",\"description\":\"Montreal Tower\",\"frequency\":119.9},{\"id\":75188,\"type\":\"ATIS\",\"description\":\"French ATIS\",\"frequency\":127.5}],\"runways\":[{\"id\":235036,\"length\":9600,\"width\":200,\"closed\":false,\"identL\":\"06R\",\"latitudeL\":45.4577,\"longitudeL\":-73.7414,\"elevationL\":98,\"headingL\":41.3,\"displacedThresholdL\":null,\"identH\":\"24L\",\"latitudeH\":45.477,\"longitudeH\":-73.716,\"elevationH\":117,\"headingH\":221.3,\"displacedThresholdH\":null},{\"id\":235037,\"length\":11000,\"width\":200,\"closed\":false,\"identL\":\"06L\",\"latitudeL\":45.4611,\"longitudeL\":-73.765,\"elevationL\":96,\"headingL\":42.7,\"displacedThresholdL\":null,\"identH\":\"24R\",\"latitudeH\":45.4833,\"longitudeH\":-73.7359,\"elevationH\":106,\"headingH\":222.7,\"displacedThresholdH\":null},{\"id\":235038,\"length\":7000,\"width\":200,\"closed\":false,\"identL\":\"10\",\"latitudeL\":45.4625,\"longitudeL\":-73.765,\"elevationL\":96,\"headingL\":87.5,\"displacedThresholdL\":null,\"identH\":\"28\",\"latitudeH\":45.4633,\"longitudeH\":-73.7383,\"elevationH\":99,\"headingH\":267.5,\"displacedThresholdH\":null}]}", "expiry": "2025-10-15 15:11:03"}
+
+TABLE: cargo_aircraft
+  - id: int | NULL=NO | KEY=PRI | DEFAULT=None
+  - pilotid: int | NULL=NO | KEY= | DEFAULT=None
+  - current: varchar(4) | NULL=NO | KEY= | DEFAULT=None
+  - liveryname: text | NULL=NO | KEY= | DEFAULT=None
+  - aircraftid: int | NULL=NO | KEY= | DEFAULT=None
+  - challengeid: int | NULL=NO | KEY= | DEFAULT=None
+  - flights: int | NULL=NO | KEY= | DEFAULT=0
+  - pallets: int | NULL=NO | KEY= | DEFAULT=0
+  SAMPLE ROWS (5):
+    [1] {"id": 2, "pilotid": 1, "current": "EGLL", "liveryname": "B748 UPS", "aircraftid": 135, "challengeid": 116, "flights": 1, "pallets": 0}
+    [2] {"id": 3, "pilotid": 1, "current": "OTHH", "liveryname": "B77F Qatar Cargo", "aircraftid": 8, "challengeid": 116, "flights": 2, "pallets": 0}
+    [3] {"id": 5, "pilotid": 1, "current": "KSTL", "liveryname": "MD11 UPS", "aircraftid": 137, "challengeid": 116, "flights": 0, "pallets": 0}
+    [4] {"id": 6, "pilotid": 1, "current": "LFBO", "liveryname": "A332 UPS", "aircraftid": 136, "challengeid": 116, "flights": 0, "pallets": 0}
+    [5] {"id": 9, "pilotid": 204, "current": "OTHH", "liveryname": "B77F Qatar Cargo", "aircraftid": 8, "challengeid": 116, "flights": 0, "pallets": 0}
+
+TABLE: cargo_airports
+  - id: int | NULL=NO | KEY=PRI | DEFAULT=None
+  - airport: varchar(4) | NULL=NO | KEY= | DEFAULT=None
+  - pilotid: int | NULL=NO | KEY= | DEFAULT=None
+  - challengeid: int | NULL=NO | KEY= | DEFAULT=None
+  - sample: tinyint(1) | NULL=NO | KEY= | DEFAULT=0
+  SAMPLE ROWS (5):
+    [1] {"id": 31, "airport": "OTHH", "pilotid": 2, "challengeid": 5, "sample": 1}
+    [2] {"id": 32, "airport": "OMDB", "pilotid": 2, "challengeid": 5, "sample": 1}
+    [3] {"id": 33, "airport": "XXXX", "pilotid": 2, "challengeid": 5, "sample": 1}
+    [4] {"id": 34, "airport": "OMAA", "pilotid": 2, "challengeid": 5, "sample": 1}
+    [5] {"id": 42, "airport": "OTHH", "pilotid": 21, "challengeid": 7, "sample": 0}
+
+TABLE: cargo_challenges
+  - id: int | NULL=NO | KEY=PRI | DEFAULT=None
+  - pilotid: int | NULL=NO | KEY= | DEFAULT=None
+  - completed: int | NULL=NO | KEY= | DEFAULT=0
+  - type: int | NULL=NO | KEY= | DEFAULT=None
+  - sample: tinyint(1) | NULL=NO | KEY= | DEFAULT=0
+  - description: text | NULL=NO | KEY= | DEFAULT=None
+  - name: text | NULL=NO | KEY= | DEFAULT=None
+  - current: varchar(4) | NULL=NO | KEY= | DEFAULT=None
+  - flying: int | NULL=NO | KEY= | DEFAULT=0
+  - flights: int | NULL=NO | KEY= | DEFAULT=0
+  - duration: int | NULL=NO | KEY= | DEFAULT=0
+  - group: tinyint(1) | NULL=NO | KEY= | DEFAULT=0
+  SAMPLE ROWS (5):
+    [1] {"id": 5, "pilotid": 2, "completed": 0, "type": 5, "sample": 1, "description": "Education for Cargo", "name": "Tutorial Challenge", "current": "OTHH", "flying": 0, "flights": 0, "duration": 0, "group": 0}
+    [2] {"id": 7, "pilotid": 21, "completed": 0, "type": 5, "sample": 0, "description": "Education for Cargo", "name": "Tutorial Challenge", "current": "OTHH", "flying": 0, "flights": 0, "duration": 0, "group": 0}
+    [3] {"id": 8, "pilotid": 110, "completed": 1, "type": 5, "sample": 0, "description": "Education for Cargo", "name": "Tutorial Challenge", "current": "OMAA", "flying": 0, "flights": 0, "duration": 0, "group": 0}
+    [4] {"id": 9, "pilotid": 29, "completed": 1, "type": 5, "sample": 0, "description": "Education for Cargo", "name": "Tutorial Challenge", "current": "OMAA", "flying": 0, "flights": 0, "duration": 0, "group": 0}
+    [5] {"id": 10, "pilotid": 84, "completed": 0, "type": 5, "sample": 0, "description": "Education for Cargo", "name": "Tutorial Challenge", "current": "OTHH", "flying": 0, "flights": 0, "duration": 0, "group": 0}
+
+TABLE: cargo_items
+  - id: int | NULL=NO | KEY=PRI | DEFAULT=None
+  - airportid: int | NULL=NO | KEY= | DEFAULT=None
+  - name: text | NULL=NO | KEY= | DEFAULT=None
+  - quantity: int | NULL=NO | KEY= | DEFAULT=None
+  - dep: varchar(4) | NULL=NO | KEY= | DEFAULT=None
+  - arr: varchar(4) | NULL=NO | KEY= | DEFAULT=None
+  - sample: tinyint(1) | NULL=NO | KEY= | DEFAULT=0
+  - challengeid: int | NULL=YES | KEY= | DEFAULT=None
+  - aircraftid: int | NULL=NO | KEY= | DEFAULT=0
+  - hide: int | NULL=NO | KEY= | DEFAULT=0
+  - movedat: timestamp | NULL=NO | KEY= | DEFAULT=CURRENT_TIMESTAMP
+  SAMPLE ROWS (5):
+    [1] {"id": 122, "airportid": 31, "name": "Food", "quantity": 11, "dep": "OTHH", "arr": "OMDB", "sample": 1, "challengeid": 5, "aircraftid": 0, "hide": 0, "movedat": "2025-02-03 08:09:48"}
+    [2] {"id": 123, "airportid": 31, "name": "Textiles", "quantity": 13, "dep": "OTHH", "arr": "OMAA", "sample": 1, "challengeid": 5, "aircraftid": 0, "hide": 0, "movedat": "2025-02-03 08:09:48"}
+    [3] {"id": 124, "airportid": 32, "name": "Motors", "quantity": 20, "dep": "OMDB", "arr": "OMAA", "sample": 1, "challengeid": 5, "aircraftid": 0, "hide": 0, "movedat": "2025-02-03 08:09:48"}
+    [4] {"id": 128, "airportid": 42, "name": "Food", "quantity": 11, "dep": "OTHH", "arr": "OMDB", "sample": 0, "challengeid": 0, "aircraftid": 0, "hide": 0, "movedat": "2025-02-03 08:09:48"}
+    [5] {"id": 129, "airportid": 42, "name": "Textiles", "quantity": 13, "dep": "OTHH", "arr": "OMAA", "sample": 0, "challengeid": 0, "aircraftid": 0, "hide": 0, "movedat": "2025-02-03 08:09:48"}
+
+TABLE: christmas_dispatches
+  - id: bigint | NULL=NO | KEY=PRI | DEFAULT=None
+  - dispatch_code: varchar(24) | NULL=NO | KEY=MUL | DEFAULT=None
+  - event_name: varchar(50) | NULL=NO | KEY=MUL | DEFAULT=christmas_2026
+  - leg_number: tinyint | NULL=NO | KEY= | DEFAULT=None
+  - registration: varchar(32) | NULL=NO | KEY=MUL | DEFAULT=None
+  - origin_icao: varchar(8) | NULL=NO | KEY=MUL | DEFAULT=None
+  - destination_icao: varchar(8) | NULL=NO | KEY= | DEFAULT=None
+  - schedule_id: varchar(64) | NULL=NO | KEY=UNI | DEFAULT=None
+  - pilot_id: int | NULL=YES | KEY=MUL | DEFAULT=None
+  - copilot_id: int | NULL=YES | KEY=MUL | DEFAULT=None
+  - allocated_pax: int | NULL=NO | KEY= | DEFAULT=0
+  - status: varchar(24) | NULL=NO | KEY= | DEFAULT=DISPATCHED
+  - pax_credited: tinyint(1) | NULL=NO | KEY= | DEFAULT=0
+  - pirep_id: int | NULL=YES | KEY= | DEFAULT=None
+  - created_at: datetime | NULL=NO | KEY= | DEFAULT=CURRENT_TIMESTAMP
+  SAMPLE ROWS (5):
+    [1] {"id": 1, "dispatch_code": "XMAS-0001", "event_name": "christmas_2026_live", "leg_number": 1, "registration": "A7-BAA", "origin_icao": "OTHH", "destination_icao": "YMML", "schedule_id": "2fa2feeb-e9c9-4a06-9312-1771f8538ae9", "pilot_id": 1384, "copilot_id": null, "allocated_pax": 0, "status": "ARRIVED", "pax_credited": 1, "pirep_id": 38951, "created_at": "2026-12-15 11:20:05"}
+    [2] {"id": 2, "dispatch_code": "XMAS-0001", "event_name": "christmas_2026_live", "leg_number": 2, "registration": "A7-BAA", "origin_icao": "YMML", "destination_icao": "OTHH", "schedule_id": "f5003309-8014-4394-9c2b-2edc35503aaa", "pilot_id": 1384, "copilot_id": null, "allocated_pax": 412, "status": "ARRIVED", "pax_credited": 1, "pirep_id": 39003, "created_at": "2026-12-15 11:20:05"}
+    [3] {"id": 3, "dispatch_code": "XMAS-0002", "event_name": "christmas_2026_live", "leg_number": 1, "registration": "A7-AOC", "origin_icao": "OTHH", "destination_icao": "YSSY", "schedule_id": "3b1b2b78-72ae-4c94-a926-a5e9573b0c4c", "pilot_id": 1380, "copilot_id": null, "allocated_pax": 0, "status": "ARRIVED", "pax_credited": 1, "pirep_id": 38983, "created_at": "2026-12-15 12:23:59"}
+    [4] {"id": 4, "dispatch_code": "XMAS-0002", "event_name": "christmas_2026_live", "leg_number": 2, "registration": "A7-AOC", "origin_icao": "YSSY", "destination_icao": "OTHH", "schedule_id": "190257bc-064b-4309-b60a-614fc53c74c0", "pilot_id": 1380, "copilot_id": null, "allocated_pax": 395, "status": "DISPATCHED", "pax_credited": 0, "pirep_id": null, "created_at": "2026-12-15 12:23:59"}
+    [5] {"id": 5, "dispatch_code": "XMAS-0003", "event_name": "christmas_2026_live", "leg_number": 1, "registration": "A7BCB", "origin_icao": "OTHH", "destination_icao": "VIDP", "schedule_id": "47628f7e-ce35-4d3d-b9f7-5993f8d5df72", "pilot_id": 29, "copilot_id": null, "allocated_pax": 0, "status": "ARRIVED", "pax_credited": 1, "pirep_id": 38930, "created_at": "2026-12-15 15:10:40"}
+
+TABLE: codeshares
+  - id: int | NULL=NO | KEY=PRI | DEFAULT=None
+  - name: text | NULL=NO | KEY= | DEFAULT=None
+  - codeshare: int | NULL=NO | KEY= | DEFAULT=None
+  SAMPLE ROWS (1):
+    [1] {"id": 1, "name": "Finnair Virtual", "codeshare": 2}
+
+TABLE: department_staff
+  - id: bigint unsigned | NULL=NO | KEY=PRI | DEFAULT=None
+  - department_id: bigint unsigned | NULL=NO | KEY=MUL | DEFAULT=None
+  - pilot_id: int unsigned | NULL=NO | KEY=MUL | DEFAULT=None
+  - staff_role_id: bigint unsigned | NULL=YES | KEY=MUL | DEFAULT=None
+  - created_at: timestamp | NULL=YES | KEY= | DEFAULT=None
+  - updated_at: timestamp | NULL=YES | KEY= | DEFAULT=None
+  SAMPLE ROWS (0):
+
+TABLE: event_transactions
+  - id: int | NULL=NO | KEY=PRI | DEFAULT=None
+  - pilot_id: int | NULL=NO | KEY=MUL | DEFAULT=None
+  - event_name: varchar(50) | NULL=NO | KEY= | DEFAULT=None
+  - currency_name: varchar(50) | NULL=NO | KEY= | DEFAULT=None
+  - amount: int | NULL=NO | KEY= | DEFAULT=None
+  - reason: varchar(255) | NULL=NO | KEY= | DEFAULT=None
+  - transaction_date: timestamp | NULL=YES | KEY= | DEFAULT=CURRENT_TIMESTAMP
+  SAMPLE ROWS (5):
+    [1] {"id": 1, "pilot_id": 422, "event_name": "halloween_2025", "currency_name": "Candy", "amount": 100, "reason": "self", "transaction_date": "2025-10-22 11:54:01"}
+    [2] {"id": 2, "pilot_id": 422, "event_name": "halloween_2025", "currency_name": "Candy", "amount": 108, "reason": "Candy Drop Claim: #1430524702031482900", "transaction_date": "2025-10-22 11:54:39"}
+    [3] {"id": 3, "pilot_id": 422, "event_name": "halloween_2025", "currency_name": "Candy", "amount": 139, "reason": "Candy Drop Claim: #1430526177247760547", "transaction_date": "2025-10-22 12:01:38"}
+    [4] {"id": 4, "pilot_id": 422, "event_name": "halloween_2025", "currency_name": "Candy", "amount": 159, "reason": "Candy Drop Claim: #1430533972655345695", "transaction_date": "2025-10-22 12:32:02"}
+    [5] {"id": 5, "pilot_id": 422, "event_name": "halloween_2025", "currency_name": "Candy", "amount": 190, "reason": "Candy Drop Claim: #1430535084347232267", "transaction_date": "2025-10-22 12:36:36"}
+
+TABLE: events_blank_schedule_reminders
+  - week_id: varchar(10) | NULL=NO | KEY=PRI | DEFAULT=None
+  - week_start: date | NULL=NO | KEY= | DEFAULT=None
+  - status: varchar(16) | NULL=NO | KEY=MUL | DEFAULT=pending
+  - lease_token: char(32) | NULL=YES | KEY= | DEFAULT=None
+  - lease_until: datetime | NULL=YES | KEY= | DEFAULT=None
+  - message_id: varchar(32) | NULL=YES | KEY= | DEFAULT=None
+  - last_error: text | NULL=YES | KEY= | DEFAULT=None
+  - created_at: timestamp | NULL=NO | KEY= | DEFAULT=CURRENT_TIMESTAMP
+  - updated_at: timestamp | NULL=NO | KEY= | DEFAULT=CURRENT_TIMESTAMP
+  SAMPLE ROWS (3):
+    [1] {"week_id": "2026-W50", "week_start": "2026-12-07", "status": "sent", "lease_token": null, "lease_until": null, "message_id": "1578727654767599687", "last_error": null, "created_at": "2026-12-05 11:00:00", "updated_at": "2026-12-05 11:00:04"}
+    [2] {"week_id": "2026-W51", "week_start": "2026-12-14", "status": "sent", "lease_token": null, "lease_until": null, "message_id": "1581264362444955912", "last_error": null, "created_at": "2026-12-12 11:00:00", "updated_at": "2026-12-12 11:00:02"}
+    [3] {"week_id": "2026-W52", "week_start": "2026-12-21", "status": "not_needed", "lease_token": null, "lease_until": null, "message_id": null, "last_error": null, "created_at": "2026-12-19 11:00:00", "updated_at": "2026-12-19 11:00:01"}
+
+TABLE: events_coordinator_activity_checks
+  - id: bigint unsigned | NULL=NO | KEY=PRI | DEFAULT=None
+  - coordinator_id: varchar(32) | NULL=NO | KEY=MUL | DEFAULT=None
+  - week_id: varchar(10) | NULL=NO | KEY= | DEFAULT=None
+  - is_test: tinyint(1) | NULL=NO | KEY= | DEFAULT=0
+  - dm_delivery_status: varchar(24) | NULL=NO | KEY=MUL | DEFAULT=None
+  - dm_message_id: varchar(32) | NULL=YES | KEY= | DEFAULT=None
+  - dm_sent_at: datetime | NULL=YES | KEY= | DEFAULT=None
+  - staff_message_status: varchar(24) | NULL=NO | KEY= | DEFAULT=not_required
+  - staff_message_id: varchar(32) | NULL=YES | KEY= | DEFAULT=None
+  - response_text: text | NULL=YES | KEY= | DEFAULT=None
+  - response_received_at: datetime | NULL=YES | KEY= | DEFAULT=None
+  - response_notification_status: varchar(24) | NULL=NO | KEY= | DEFAULT=not_required
+  - response_notification_message_id: varchar(32) | NULL=YES | KEY= | DEFAULT=None
+  - timeout_notification_status: varchar(24) | NULL=NO | KEY= | DEFAULT=not_required
+  - timeout_notification_message_id: varchar(32) | NULL=YES | KEY= | DEFAULT=None
+  - timeout_notification_sent_at: datetime | NULL=YES | KEY= | DEFAULT=None
+  - had_opportunity: tinyint(1) | NULL=NO | KEY= | DEFAULT=0
+  - active_claim_count: tinyint unsigned | NULL=NO | KEY= | DEFAULT=0
+  - test_reset_token: varchar(128) | NULL=YES | KEY= | DEFAULT=None
+  - last_error: text | NULL=YES | KEY= | DEFAULT=None
+  - created_at: timestamp | NULL=NO | KEY= | DEFAULT=CURRENT_TIMESTAMP
+  - updated_at: timestamp | NULL=NO | KEY= | DEFAULT=CURRENT_TIMESTAMP
+  SAMPLE ROWS (5):
+    [1] {"id": 1, "coordinator_id": "1277609750191800334", "week_id": "TEST", "is_test": 1, "dm_delivery_status": "sent", "dm_message_id": "1576319748369547426", "dm_sent_at": "2026-11-28 19:31:55", "staff_message_status": "sent", "staff_message_id": "1576319760403013844", "response_text": "I was busy due to exams", "response_received_at": "2026-11-28 19:32:33", "response_notification_status": "sent", "response_notification_message_id": "1576319923288932482", "timeout_notification_status": "pending", "timeout_notification_message_id": null, "timeout_notification_sent_at": null, "had_opportunity": 1, "active_claim_count": 0, "test_reset_token": null, "last_error": null, "created_at": "2026-11-28 19:31:52", "updated_at": "2026-11-28 19:32:36"}
+    [2] {"id": 2, "coordinator_id": "1277609750191800334", "week_id": "2026-W49", "is_test": 0, "dm_delivery_status": "sent", "dm_message_id": "1579863233295028317", "dm_sent_at": "2026-12-08 14:12:27", "staff_message_status": "sent", "staff_message_id": "1579863234666696866", "response_text": null, "response_received_at": null, "response_notification_status": "not_required", "response_notification_message_id": null, "timeout_notification_status": "sent", "timeout_notification_message_id": "1582399986811801621", "timeout_notification_sent_at": "2026-12-15 14:12:36", "had_opportunity": 1, "active_claim_count": 0, "test_reset_token": null, "last_error": null, "created_at": "2026-12-08 14:12:26", "updated_at": "2026-12-15 14:12:36"}
+    [3] {"id": 3, "coordinator_id": "1362786222824620259", "week_id": "2026-W49", "is_test": 0, "dm_delivery_status": "sent", "dm_message_id": "1579863237338599587", "dm_sent_at": "2026-12-08 14:12:28", "staff_message_status": "sent", "staff_message_id": "1579863238525452351", "response_text": "Vro I claimed", "response_received_at": "2026-12-08 14:12:54", "response_notification_status": "sent", "response_notification_message_id": "1579863350962167828", "timeout_notification_status": "cancelled", "timeout_notification_message_id": null, "timeout_notification_sent_at": null, "had_opportunity": 1, "active_claim_count": 0, "test_reset_token": null, "last_error": null, "created_at": "2026-12-08 14:12:26", "updated_at": "2026-12-08 14:12:55"}
+    [4] {"id": 4, "coordinator_id": "445088281768493057", "week_id": "2026-W49", "is_test": 0, "dm_delivery_status": "sent", "dm_message_id": "1579863240685527053", "dm_sent_at": "2026-12-08 14:12:29", "staff_message_status": "sent", "staff_message_id": "1579863241721384974", "response_text": null, "response_received_at": null, "response_notification_status": "not_required", "response_notification_message_id": null, "timeout_notification_status": "sent", "timeout_notification_message_id": "1582399992704934039", "timeout_notification_sent_at": "2026-12-15 14:12:38", "had_opportunity": 1, "active_claim_count": 0, "test_reset_token": null, "last_error": null, "created_at": "2026-12-08 14:12:26", "updated_at": "2026-12-15 14:12:38"}
+    [5] {"id": 5, "coordinator_id": "710169554910707773", "week_id": "2026-W49", "is_test": 0, "dm_delivery_status": "sent", "dm_message_id": "1579863244707991583", "dm_sent_at": "2026-12-08 14:12:30", "staff_message_status": "sent", "staff_message_id": "1579863248709099653", "response_text": null, "response_received_at": null, "response_notification_status": "not_required", "response_notification_message_id": null, "timeout_notification_status": "sent", "timeout_notification_message_id": "1582399999545843813", "timeout_notification_sent_at": "2026-12-15 14:12:39", "had_opportunity": 1, "active_claim_count": 0, "test_reset_token": null, "last_error": null, "created_at": "2026-12-08 14:12:26", "updated_at": "2026-12-15 14:12:39"}
+
+TABLE: events_force_send_audit
+  - id: bigint unsigned | NULL=NO | KEY=PRI | DEFAULT=None
+  - week_id: varchar(10) | NULL=NO | KEY=MUL | DEFAULT=None
+  - initiated_by: varchar(32) | NULL=NO | KEY= | DEFAULT=None
+  - action: varchar(24) | NULL=NO | KEY= | DEFAULT=None
+  - initiated_at: datetime | NULL=NO | KEY= | DEFAULT=None
+  SAMPLE ROWS (5):
+    [1] {"id": 1, "week_id": "2026-W48", "initiated_by": "1277609750191800334", "action": "republish", "initiated_at": "2026-11-25 10:27:19"}
+    [2] {"id": 2, "week_id": "2026-W48", "initiated_by": "1277609750191800334", "action": "republish", "initiated_at": "2026-11-25 10:31:52"}
+    [3] {"id": 3, "week_id": "2026-W48", "initiated_by": "1277609750191800334", "action": "republish", "initiated_at": "2026-11-25 10:39:32"}
+    [4] {"id": 4, "week_id": "2026-W48", "initiated_by": "1277609750191800334", "action": "republish", "initiated_at": "2026-11-28 16:08:38"}
+    [5] {"id": 5, "week_id": "2026-W48", "initiated_by": "1277609750191800334", "action": "republish", "initiated_at": "2026-11-28 16:20:21"}
+
+TABLE: events_weekly_claim_sync
+  - week_id: varchar(10) | NULL=NO | KEY=PRI | DEFAULT=None
+  - event_id: char(64) | NULL=NO | KEY=PRI | DEFAULT=None
+  - status: varchar(16) | NULL=NO | KEY= | DEFAULT=pending
+  - last_error: text | NULL=YES | KEY= | DEFAULT=None
+  SAMPLE ROWS (5):
+    [1] {"week_id": "2026-W49", "event_id": "578e76117a4f1314156ecc5a60cbd25d95c7501e6479b98a5bc1e34364e636ae", "status": "complete", "last_error": null}
+    [2] {"week_id": "2026-W49", "event_id": "c185626eb00d741806d84aab4625baa40a304557061c79508d141743c435979b", "status": "complete", "last_error": null}
+    [3] {"week_id": "2026-W50", "event_id": "3f1d8b11b35a33811c28768743d33fe87b033fedc0d776f5c272131c39c49603", "status": "complete", "last_error": null}
+    [4] {"week_id": "2026-W50", "event_id": "6026a79f52129b9c10a9dc3f3a5503c7bd93df3c1f97f2cd37e37c0eeca4e253", "status": "complete", "last_error": null}
+    [5] {"week_id": "2026-W50", "event_id": "84c13dc532a477d960280129a158d25b6ef941379062b3d6aa1bb9dd0b1fbb61", "status": "complete", "last_error": null}
+
+TABLE: events_weekly_claims
+  - id: bigint unsigned | NULL=NO | KEY=PRI | DEFAULT=None
+  - week_id: varchar(10) | NULL=NO | KEY=MUL | DEFAULT=None
+  - event_id: char(64) | NULL=NO | KEY= | DEFAULT=None
+  - event_name: text | NULL=NO | KEY= | DEFAULT=None
+  - event_date: date | NULL=NO | KEY= | DEFAULT=None
+  - claimed_by: varchar(32) | NULL=NO | KEY= | DEFAULT=None
+  - selected_time: varchar(32) | NULL=YES | KEY= | DEFAULT=None
+  - claimed_at: datetime | NULL=NO | KEY= | DEFAULT=None
+  - thread_id: varchar(32) | NULL=NO | KEY= | DEFAULT=None
+  - claim_status: varchar(16) | NULL=NO | KEY= | DEFAULT=claimed
+  - active_claim: tinyint(1) | NULL=YES | KEY= | DEFAULT=1
+  - notification_status: varchar(16) | NULL=NO | KEY= | DEFAULT=pending
+  - notification_attempts: tinyint unsigned | NULL=NO | KEY= | DEFAULT=0
+  - notification_mention_message_id: varchar(32) | NULL=YES | KEY= | DEFAULT=None
+  - notification_message_id: varchar(32) | NULL=YES | KEY= | DEFAULT=None
+  - notification_error: text | NULL=YES | KEY= | DEFAULT=None
+  - reminder_at: datetime | NULL=YES | KEY= | DEFAULT=None
+  - reminder_status: varchar(16) | NULL=NO | KEY=MUL | DEFAULT=not_scheduled
+  - reminder_attempts: tinyint unsigned | NULL=NO | KEY= | DEFAULT=0
+  - reminder_message_id: varchar(32) | NULL=YES | KEY= | DEFAULT=None
+  - reminder_error: text | NULL=YES | KEY= | DEFAULT=None
+  - notification_time_request_message_id: varchar(32) | NULL=YES | KEY= | DEFAULT=None
+  - cancellation_status: varchar(16) | NULL=NO | KEY= | DEFAULT=not_required
+  - cancellation_message_id: varchar(32) | NULL=YES | KEY= | DEFAULT=None
+  - cancellation_attempts: tinyint unsigned | NULL=NO | KEY= | DEFAULT=0
+  - cancellation_error: text | NULL=YES | KEY= | DEFAULT=None
+  - cancelled_by: varchar(32) | NULL=YES | KEY= | DEFAULT=None
+  - cancelled_at: datetime | NULL=YES | KEY= | DEFAULT=None
+  - coordinator_claim_slot: tinyint unsigned | NULL=YES | KEY= | DEFAULT=None
+  SAMPLE ROWS (5):
+    [1] {"id": 1, "week_id": "2026-W48", "event_id": "b170e2d58861ebbafe84c8369f7863e8589d0e6fab62fd213c818771337e9434", "event_name": "test", "event_date": "2026-11-25", "claimed_by": "1277609750191800334", "selected_time": null, "claimed_at": "2026-11-24 16:57:42", "thread_id": "1574830954743205970", "claim_status": "cancelled", "active_claim": null, "notification_status": "sent", "notification_attempts": 6, "notification_mention_message_id": "1574831398643171442", "notification_message_id": "1574835692436193393", "notification_error": null, "reminder_at": null, "reminder_status": "not_scheduled", "reminder_attempts": 0, "reminder_message_id": null, "reminder_error": null, "notification_time_request_message_id": null, "cancellation_status": "not_required", "cancellation_message_id": null, "cancellation_attempts": 0, "cancellation_error": null, "cancelled_by": null, "cancelled_at": null, "coordinator_claim_slot": null}
+    [2] {"id": 2, "week_id": "2026-W48", "event_id": "b170e2d58861ebbafe84c8369f7863e8589d0e6fab62fd213c818771337e9434", "event_name": "test", "event_date": "2026-11-25", "claimed_by": "1277609750191800334", "selected_time": null, "claimed_at": "2026-11-24 17:16:50", "thread_id": "1574830954743205970", "claim_status": "cancelled", "active_claim": null, "notification_status": "sent", "notification_attempts": 1, "notification_mention_message_id": "1574836209442758718", "notification_message_id": "1574835692436193393", "notification_error": null, "reminder_at": null, "reminder_status": "cancelled", "reminder_attempts": 0, "reminder_message_id": null, "reminder_error": null, "notification_time_request_message_id": null, "cancellation_status": "sent", "cancellation_message_id": "1576275957486985219", "cancellation_attempts": 1, "cancellation_error": null, "cancelled_by": "1277609750191800334", "cancelled_at": "2026-11-28 16:37:51", "coordinator_claim_slot": null}
+    [3] {"id": 3, "week_id": "2026-W48", "event_id": "aa898892721e21db66800baeb4af9836e57162845f236e64f78cb5c89b81f3a0", "event_name": "yoo hamza nice bot ig", "event_date": "2026-11-28", "claimed_by": "1277609750191800334", "selected_time": "1745Z", "claimed_at": "2026-11-28 16:39:16", "thread_id": "1574830954743205970", "claim_status": "cancelled", "active_claim": null, "notification_status": "sent", "notification_attempts": 1, "notification_mention_message_id": "1576276319828971602", "notification_message_id": "1576276329060630769", "notification_error": null, "reminder_at": "2026-11-28 16:45:00", "reminder_status": "sent", "reminder_attempts": 1, "reminder_message_id": "1576277769677971530", "reminder_error": null, "notification_time_request_message_id": "1576276339126702274", "cancellation_status": "sent", "cancellation_message_id": "1576283572883554468", "cancellation_attempts": 1, "cancellation_error": null, "cancelled_by": "1277609750191800334", "cancelled_at": "2026-11-28 17:08:07", "coordinator_claim_slot": null}
+    [4] {"id": 4, "week_id": "2026-W48", "event_id": "b170e2d58861ebbafe84c8369f7863e8589d0e6fab62fd213c818771337e9434", "event_name": "test", "event_date": "2026-11-25", "claimed_by": "1277609750191800334", "selected_time": null, "claimed_at": "2026-11-28 17:09:28", "thread_id": "1574830954743205970", "claim_status": "cancelled", "active_claim": null, "notification_status": "sent", "notification_attempts": 1, "notification_mention_message_id": "1576283929130959003", "notification_message_id": "1576283929130959003", "notification_error": null, "reminder_at": null, "reminder_status": "cancelled", "reminder_attempts": 0, "reminder_message_id": null, "reminder_error": null, "notification_time_request_message_id": "1576283939704803391", "cancellation_status": "sent", "cancellation_message_id": "1576284185763520634", "cancellation_attempts": 1, "cancellation_error": null, "cancelled_by": "1277609750191800334", "cancelled_at": "2026-11-28 17:10:33", "coordinator_claim_slot": null}
+    [5] {"id": 5, "week_id": "2026-W48", "event_id": "aa898892721e21db66800baeb4af9836e57162845f236e64f78cb5c89b81f3a0", "event_name": "yoo hamza nice bot ig", "event_date": "2026-11-28", "claimed_by": "1277609750191800334", "selected_time": null, "claimed_at": "2026-11-28 17:13:58", "thread_id": "1574830954743205970", "claim_status": "cancelled", "active_claim": null, "notification_status": "sent", "notification_attempts": 1, "notification_mention_message_id": "1576285049026777193", "notification_message_id": "1576285049026777193", "notification_error": null, "reminder_at": null, "reminder_status": "cancelled", "reminder_attempts": 0, "reminder_message_id": null, "reminder_error": null, "notification_time_request_message_id": "1576285058774601869", "cancellation_status": "sent", "cancellation_message_id": "1576293091055370491", "cancellation_attempts": 1, "cancellation_error": null, "cancelled_by": "1277609750191800334", "cancelled_at": "2026-11-28 17:45:53", "coordinator_claim_slot": null}
+
+TABLE: events_weekly_events
+  - week_id: varchar(10) | NULL=NO | KEY=PRI | DEFAULT=None
+  - event_id: char(64) | NULL=NO | KEY=PRI | DEFAULT=None
+  - row_reference: varchar(128) | NULL=NO | KEY= | DEFAULT=None
+  - event_name: text | NULL=NO | KEY= | DEFAULT=None
+  - event_date: date | NULL=NO | KEY= | DEFAULT=None
+  - route: text | NULL=YES | KEY= | DEFAULT=None
+  - aircraft: text | NULL=YES | KEY= | DEFAULT=None
+  - event_time: varchar(255) | NULL=YES | KEY= | DEFAULT=None
+  - event_lead: text | NULL=YES | KEY= | DEFAULT=None
+  - description: text | NULL=YES | KEY= | DEFAULT=None
+  - is_active: tinyint(1) | NULL=NO | KEY= | DEFAULT=1
+  - updated_at: timestamp | NULL=NO | KEY= | DEFAULT=CURRENT_TIMESTAMP
+  SAMPLE ROWS (5):
+    [1] {"week_id": "2026-W48", "event_id": "aa898892721e21db66800baeb4af9836e57162845f236e64f78cb5c89b81f3a0", "row_reference": "November 2026!10", "event_name": "yoo hamza nice bot ig", "event_date": "2026-11-28", "route": "OTHH -> EGLL", "aircraft": "British A380-800", "event_time": null, "event_lead": null, "description": null, "is_active": 1, "updated_at": "2026-11-28 17:45:00"}
+    [2] {"week_id": "2026-W48", "event_id": "b170e2d58861ebbafe84c8369f7863e8589d0e6fab62fd213c818771337e9434", "row_reference": "November 2026!7", "event_name": "test", "event_date": "2026-11-25", "route": "othh-wmkk", "aircraft": "A388", "event_time": null, "event_lead": null, "description": null, "is_active": 1, "updated_at": "2026-11-28 17:44:59"}
+    [3] {"week_id": "2026-W48", "event_id": "dd677b0806c70c1be97255ed554df72137b70e47644c6b78fb85492bc2ddaa7e", "row_reference": "November 2026!8", "event_name": "DOHA TO BOHA", "event_date": "2026-11-26", "route": "OTHH-BTHH", "aircraft": "Batar B77W", "event_time": "1800Z", "event_lead": null, "description": null, "is_active": 1, "updated_at": "2026-11-28 17:45:00"}
+    [4] {"week_id": "2026-W48", "event_id": "e082b473f3e7f9454510a492c83a5f6f0885c1303adbb3652d718cff42392a39", "row_reference": "November 2026!11", "event_name": "rrrrrrr", "event_date": "2026-11-29", "route": "YSSY-ithh", "aircraft": "A399", "event_time": "1100Z", "event_lead": null, "description": null, "is_active": 1, "updated_at": "2026-11-28 17:45:01"}
+    [5] {"week_id": "2026-W49", "event_id": "578e76117a4f1314156ecc5a60cbd25d95c7501e6479b98a5bc1e34364e636ae", "row_reference": "December 2026!7", "event_name": "Manila Bay to English Bay", "event_date": "2026-12-01", "route": "RPLL-CYVR", "aircraft": "Philippines 85 Year A35K", "event_time": null, "event_lead": null, "description": null, "is_active": 1, "updated_at": "2026-12-02 10:59:04"}
+
+TABLE: events_weekly_publications
+  - week_id: varchar(10) | NULL=NO | KEY=PRI | DEFAULT=None
+  - week_start: date | NULL=NO | KEY= | DEFAULT=None
+  - week_end: date | NULL=NO | KEY= | DEFAULT=None
+  - status: varchar(16) | NULL=NO | KEY=MUL | DEFAULT=pending
+  - channel_id: varchar(32) | NULL=NO | KEY= | DEFAULT=None
+  - message_id: varchar(32) | NULL=YES | KEY= | DEFAULT=None
+  - thread_id: varchar(32) | NULL=YES | KEY= | DEFAULT=None
+  - thread_status: varchar(16) | NULL=NO | KEY= | DEFAULT=pending
+  - published_at: datetime | NULL=YES | KEY= | DEFAULT=None
+  - coordinator_pinged: tinyint(1) | NULL=NO | KEY= | DEFAULT=0
+  - leader_pinged: tinyint(1) | NULL=NO | KEY= | DEFAULT=0
+  - google_sync_at: datetime | NULL=YES | KEY= | DEFAULT=None
+  - event_count: int unsigned | NULL=NO | KEY= | DEFAULT=0
+  - last_error: text | NULL=YES | KEY= | DEFAULT=None
+  - updated_at: timestamp | NULL=NO | KEY= | DEFAULT=CURRENT_TIMESTAMP
+  SAMPLE ROWS (4):
+    [1] {"week_id": "2026-W48", "week_start": "2026-11-23", "week_end": "2026-11-29", "status": "published", "channel_id": "1411686719140659240", "message_id": "1576274097778991345", "thread_id": "1574830954743205970", "thread_status": "created", "published_at": "2026-11-28 16:30:31", "coordinator_pinged": 1, "leader_pinged": 0, "google_sync_at": "2026-11-28 17:44:59", "event_count": 4, "last_error": null, "updated_at": "2026-11-28 17:45:02"}
+    [2] {"week_id": "2026-W49", "week_start": "2026-11-30", "week_end": "2026-12-06", "status": "published", "channel_id": "1284917915371704512", "message_id": "1577311441080422411", "thread_id": "1576670722359824607", "thread_status": "created", "published_at": "2026-12-01 13:12:35", "coordinator_pinged": 1, "leader_pinged": 1, "google_sync_at": "2026-12-02 10:59:05", "event_count": 3, "last_error": null, "updated_at": "2026-12-02 10:59:04"}
+    [3] {"week_id": "2026-W50", "week_start": "2026-12-07", "week_end": "2026-12-13", "status": "published", "channel_id": "1284917915371704512", "message_id": "1579165542303141961", "thread_id": "1579165542303141961", "thread_status": "created", "published_at": "2026-12-06 16:00:05", "coordinator_pinged": 1, "leader_pinged": 1, "google_sync_at": "2026-12-07 13:34:27", "event_count": 4, "last_error": null, "updated_at": "2026-12-07 13:34:27"}
+    [4] {"week_id": "2026-W51", "week_start": "2026-12-14", "week_end": "2026-12-20", "status": "published", "channel_id": "1284917915371704512", "message_id": "1581702252685435062", "thread_id": "1581702252685435062", "thread_status": "created", "published_at": "2026-12-13 16:00:04", "coordinator_pinged": 1, "leader_pinged": 1, "google_sync_at": "2026-12-14 16:48:03", "event_count": 3, "last_error": null, "updated_at": "2026-12-14 16:48:02"}
+
+TABLE: featured_routes
+  - id: int | NULL=NO | KEY=PRI | DEFAULT=None
+  - airport: varchar(4) | NULL=NO | KEY= | DEFAULT=None
+  - date: date | NULL=NO | KEY= | DEFAULT=None
+  - notes: text | NULL=YES | KEY= | DEFAULT=None
+  - aircraft: text | NULL=YES | KEY= | DEFAULT=None
+  SAMPLE ROWS (5):
+    [1] {"id": 5, "airport": "LGAV", "date": "2023-05-11", "notes": null, "aircraft": null}
+    [2] {"id": 19, "airport": "OMDB", "date": "2023-05-05", "notes": null, "aircraft": null}
+    [3] {"id": 22, "airport": "LHBP", "date": "2023-05-13", "notes": null, "aircraft": null}
+    [4] {"id": 23, "airport": "OMDB", "date": "2023-05-13", "notes": null, "aircraft": null}
+    [5] {"id": 24, "airport": "LBSF", "date": "2023-05-14", "notes": null, "aircraft": null}
+
+TABLE: flight_board
+  - id: int | NULL=NO | KEY=PRI | DEFAULT=None
+  - flight_num: varchar(20) | NULL=YES | KEY= | DEFAULT=None
+  - pilot_id: int | NULL=YES | KEY= | DEFAULT=None
+  - aircraft_id: int | NULL=YES | KEY= | DEFAULT=None
+  - discord_message_id: bigint | NULL=YES | KEY=UNI | DEFAULT=None
+  - discord_thread_id: bigint | NULL=YES | KEY= | DEFAULT=None
+  - thumbnail_name: varchar(50) | NULL=YES | KEY= | DEFAULT=None
+  - route_map_url: varchar(500) | NULL=YES | KEY= | DEFAULT=None
+  - created_at: datetime | NULL=YES | KEY= | DEFAULT=CURRENT_TIMESTAMP
+  SAMPLE ROWS (5):
+    [1] {"id": 1, "flight_num": "qr3", "pilot_id": 422, "aircraft_id": 5, "discord_message_id": 1479159559598899202, "discord_thread_id": 1479159559598899202, "thumbnail_name": "regular", "route_map_url": "https://cdn.discordapp.com/attachments/1402291473302421555/1479159560114540596/route_map.png?ex=69ab0630&is=69a9b4b0&hm=eb3fddf1a7a1a634a879800a0cffbec99d8aa13760e9eee2a62182a2867f257f&", "created_at": "2026-03-05 16:52:02"}
+    [2] {"id": 2, "flight_num": "qr2", "pilot_id": 422, "aircraft_id": 5, "discord_message_id": 1479162840769368137, "discord_thread_id": 1479162840769368137, "thumbnail_name": "regular", "route_map_url": "https://cdn.discordapp.com/attachments/1402291473302421555/1479162841205313827/route_map.png?ex=69ab093e&is=69a9b7be&hm=d5c341da165e2bbf853d20e3013b93551c7e5f06acd2e532db880349f7474ff1&", "created_at": "2026-03-05 17:05:05"}
+    [3] {"id": 3, "flight_num": "qr8", "pilot_id": 422, "aircraft_id": 10, "discord_message_id": 1479169708464013514, "discord_thread_id": 1479169708464013514, "thumbnail_name": "regular", "route_map_url": "https://cdn.discordapp.com/attachments/1402291473302421555/1479169708962877591/route_map.png?ex=69ab0fa4&is=69a9be24&hm=ccee922c2c23361533aeb241fd40829baba0be32fa4427d5ea2e23f7bcb8ef7d&", "created_at": "2026-03-05 17:32:24"}
+    [4] {"id": 4, "flight_num": "qr3", "pilot_id": 422, "aircraft_id": 5, "discord_message_id": 1479188456151453769, "discord_thread_id": 1479188456151453769, "thumbnail_name": "regular", "route_map_url": "https://cdn.discordapp.com/attachments/1402291473302421555/1479188456591724748/route_map.png?ex=69ab211a&is=69a9cf9a&hm=019f5c572d72782bd1fc51a0aa5ef56c5eb0f9de79c17496198b3ed7c70f9b55&", "created_at": "2026-03-05 18:46:52"}
+    [5] {"id": 5, "flight_num": "ai180", "pilot_id": 422, "aircraft_id": 7, "discord_message_id": 1479192812439212185, "discord_thread_id": 1479192812439212185, "thumbnail_name": "regular", "route_map_url": "https://cdn.discordapp.com/attachments/1402291473302421555/1479192812649058547/route_map.png?ex=69ab2528&is=69a9d3a8&hm=e1344c865891d391d017db15d4b8ff30c65e983d5d3474bc99c14b149eb536b2&", "created_at": "2026-03-05 19:04:11"}
+
+TABLE: flying_group
+  - id: int | NULL=NO | KEY=PRI | DEFAULT=None
+  - aircraft_id: int | NULL=NO | KEY= | DEFAULT=None
+  - name: varchar(64) | NULL=NO | KEY= | DEFAULT=None
+  - airport: varchar(4) | NULL=NO | KEY= | DEFAULT=OTHH
+  SAMPLE ROWS (3):
+    [1] {"id": 1, "aircraft_id": 3, "name": "Alfa", "airport": "OTHH"}
+    [2] {"id": 2, "aircraft_id": 0, "name": "Bravo", "airport": "OMDB"}
+    [3] {"id": 3, "aircraft_id": 2, "name": "Charlie", "airport": "OTHH"}
+
+TABLE: group_cargo
+  - id: int | NULL=NO | KEY=PRI | DEFAULT=None
+  - challengeid: int | NULL=NO | KEY= | DEFAULT=116
+  - pilotid: int | NULL=NO | KEY= | DEFAULT=None
+  - current: varchar(4) | NULL=NO | KEY= | DEFAULT=None
+  - flying: int | NULL=NO | KEY= | DEFAULT=None
+  - flights: int | NULL=NO | KEY= | DEFAULT=None
+  SAMPLE ROWS (5):
+    [1] {"id": 4, "challengeid": 116, "pilotid": 204, "current": "OTHH", "flying": 0, "flights": 0}
+    [2] {"id": 5, "challengeid": 116, "pilotid": 29, "current": "YMML", "flying": 0, "flights": 16}
+    [3] {"id": 6, "challengeid": 116, "pilotid": 42, "current": "OTHH", "flying": 0, "flights": 0}
+    [4] {"id": 7, "challengeid": 116, "pilotid": 218, "current": "EGSS", "flying": 0, "flights": 0}
+    [5] {"id": 8, "challengeid": 116, "pilotid": 222, "current": "SCEL", "flying": 0, "flights": 19}
+
+TABLE: hub_changes
+  - id: int | NULL=NO | KEY=PRI | DEFAULT=None
+  - pilotId: int | NULL=NO | KEY= | DEFAULT=None
+  - before: varchar(4) | NULL=NO | KEY= | DEFAULT=None
+  - after: varchar(4) | NULL=NO | KEY= | DEFAULT=None
+  - status: int | NULL=NO | KEY= | DEFAULT=0
+  SAMPLE ROWS (0):
+
+TABLE: if_aircraft_reengagement_logs
+  - id: bigint unsigned | NULL=NO | KEY=PRI | DEFAULT=None
+  - pilot_id: int unsigned | NULL=YES | KEY= | DEFAULT=None
+  - discord_user_id: varchar(32) | NULL=NO | KEY=MUL | DEFAULT=None
+  - if_user_id: varchar(64) | NULL=YES | KEY=MUL | DEFAULT=None
+  - aircraft_id: varchar(64) | NULL=NO | KEY= | DEFAULT=None
+  - registration: varchar(32) | NULL=NO | KEY=MUL | DEFAULT=None
+  - aircraft_model: varchar(64) | NULL=YES | KEY= | DEFAULT=None
+  - origin_icao: varchar(8) | NULL=NO | KEY= | DEFAULT=None
+  - destination_icao: varchar(8) | NULL=NO | KEY= | DEFAULT=None
+  - channel_id: varchar(32) | NULL=YES | KEY= | DEFAULT=None
+  - message_id: varchar(32) | NULL=YES | KEY= | DEFAULT=None
+  - delivery_status: varchar(16) | NULL=NO | KEY= | DEFAULT=delivered
+  - sent_at: timestamp | NULL=NO | KEY= | DEFAULT=CURRENT_TIMESTAMP
+  SAMPLE ROWS (5):
+    [1] {"id": 1, "pilot_id": 1474, "discord_user_id": "837951543859740682", "if_user_id": "40a3821d-b44b-4c5a-845f-43ff7e21a7d3", "aircraft_id": "0fc2e8da-c72c-4b5e-a6d4-2169c332bc2d", "registration": "A7-BCA", "aircraft_model": "Aircraft", "origin_icao": "OTHH", "destination_icao": "UUEE", "channel_id": "1566276555213377587", "message_id": "1566347054241021987", "delivery_status": "expired", "sent_at": "2026-11-01 07:03:59"}
+    [2] {"id": 2, "pilot_id": 1385, "discord_user_id": "1197768934758301788", "if_user_id": "ffa97fab-0726-43d9-b6fe-40fb98c20f66", "aircraft_id": "e38c82e9-ef53-49bf-ad5b-cdb68926f9f6", "registration": "A7BCB", "aircraft_model": "Aircraft", "origin_icao": "OTHH", "destination_icao": "VTSP", "channel_id": "1566347055620694017", "message_id": "1566347060624629870", "delivery_status": "expired", "sent_at": "2026-11-01 07:04:03"}
+    [3] {"id": 3, "pilot_id": 1448, "discord_user_id": "1256397578031988779", "if_user_id": "e026d22b-3707-4aa2-8733-cc167a9f6e20", "aircraft_id": "b45b24ce-93cf-4b7e-829d-3e545dae3fae", "registration": "G-ZBKC", "aircraft_model": "Aircraft", "origin_icao": "EGLL", "destination_icao": "WMKK", "channel_id": "1566233248231591946", "message_id": "1566347075267072093", "delivery_status": "wave_1", "sent_at": "2026-11-01 07:04:04"}
+    [4] {"id": 4, "pilot_id": 1334, "discord_user_id": "1464945920398327982", "if_user_id": "8e318666-1cd3-4713-be4e-590db2a2aec5", "aircraft_id": "15fdcbe5-dace-4c75-a903-7d7cb7ff399d", "registration": "VH-ZNF", "aircraft_model": "Aircraft", "origin_icao": "YSSY", "destination_icao": "YMML", "channel_id": "1566128012703834221", "message_id": "1566347077116498091", "delivery_status": "wave_1", "sent_at": "2026-11-01 07:04:04"}
+    [5] {"id": 5, "pilot_id": 1, "discord_user_id": "241807991748296714", "if_user_id": "6f747720-12ca-4a80-b699-80aca07b7159", "aircraft_id": "0fc2e8da-c72c-4b5e-a6d4-2169c332bc2d", "registration": "A7-BCA", "aircraft_model": "Aircraft", "origin_icao": "OTHH", "destination_icao": "UUEE", "channel_id": "1562441670937542736", "message_id": "1566363418477330552", "delivery_status": "expired", "sent_at": "2026-11-01 08:09:00"}
+
+TABLE: if_aircraft_route_availability
+  - aircraft_id: varchar(64) | NULL=NO | KEY=PRI | DEFAULT=None
+  - registration: varchar(32) | NULL=NO | KEY= | DEFAULT=None
+  - has_active_routes: tinyint(1) | NULL=NO | KEY= | DEFAULT=0
+  - alert_sent: tinyint(1) | NULL=NO | KEY= | DEFAULT=1
+  - updated_at: timestamp | NULL=NO | KEY= | DEFAULT=CURRENT_TIMESTAMP
+  SAMPLE ROWS (5):
+    [1] {"aircraft_id": "04095455-3bda-4b97-839b-673ce36d0ffe", "registration": "PT-LBN", "has_active_routes": 0, "alert_sent": 1, "updated_at": "2026-11-04 02:59:30"}
+    [2] {"aircraft_id": "07d7e0cc-7a1b-449f-96fe-0cd89137c400", "registration": "A7BFC", "has_active_routes": 1, "alert_sent": 1, "updated_at": "2026-10-21 10:54:21"}
+    [3] {"aircraft_id": "085543e2-0af5-4621-99e0-215dfb9512d3", "registration": "A7-ANN", "has_active_routes": 1, "alert_sent": 1, "updated_at": "2026-11-19 11:58:05"}
+    [4] {"aircraft_id": "0fc2e8da-c72c-4b5e-a6d4-2169c332bc2d", "registration": "A7-BCA", "has_active_routes": 1, "alert_sent": 1, "updated_at": "2026-10-21 10:54:21"}
+    [5] {"aircraft_id": "106fedef-35e7-488c-aa7f-75b825624607", "registration": "A7-BBB", "has_active_routes": 1, "alert_sent": 1, "updated_at": "2026-11-27 13:40:04"}
+
+TABLE: if_aircraft_status_logs
+  - aircraft_id: varchar(64) | NULL=NO | KEY=PRI | DEFAULT=None
+  - registration: varchar(32) | NULL=NO | KEY= | DEFAULT=None
+  - status_text: varchar(128) | NULL=NO | KEY= | DEFAULT=None
+  - updated_at: timestamp | NULL=NO | KEY= | DEFAULT=CURRENT_TIMESTAMP
+  SAMPLE ROWS (5):
+    [1] {"aircraft_id": "04095455-3bda-4b97-839b-673ce36d0ffe", "registration": "PT-LBN", "status_text": "PARKED AT DNMM", "updated_at": "2026-11-04 02:55:31"}
+    [2] {"aircraft_id": "085543e2-0af5-4621-99e0-215dfb9512d3", "registration": "A7-ANN", "status_text": "PARKED AT OTHH", "updated_at": "2026-12-08 05:26:04"}
+    [3] {"aircraft_id": "0fc2e8da-c72c-4b5e-a6d4-2169c332bc2d", "registration": "A7-BCA", "status_text": "ENROUTE OTHH \u2192 HUEN by QR1383", "updated_at": "2026-12-08 13:28:07"}
+    [4] {"aircraft_id": "106fedef-35e7-488c-aa7f-75b825624607", "registration": "A7-BBB", "status_text": "PARKED AT SBGR", "updated_at": "2026-12-08 09:50:06"}
+    [5] {"aircraft_id": "106fffa7-f1c5-4e2c-8faf-24148957146a", "registration": "A7-BAH", "status_text": "PARKED AT OTHH", "updated_at": "2026-12-08 11:28:05"}
+
+TABLE: if_ground_takeoff_monitor_state
+  - schedule_id: varchar(64) | NULL=NO | KEY=PRI | DEFAULT=None
+  - aircraft_id: varchar(64) | NULL=NO | KEY=MUL | DEFAULT=None
+  - registration: varchar(32) | NULL=NO | KEY= | DEFAULT=None
+  - callsign: varchar(64) | NULL=NO | KEY= | DEFAULT=None
+  - origin_icao: varchar(8) | NULL=NO | KEY= | DEFAULT=None
+  - destination_icao: varchar(8) | NULL=NO | KEY= | DEFAULT=None
+  - parked_icao: varchar(8) | NULL=NO | KEY= | DEFAULT=None
+  - crew_json: text | NULL=NO | KEY= | DEFAULT=None
+  - assigned_since: datetime | NULL=NO | KEY= | DEFAULT=None
+  - takeoff_limit_hours: int | NULL=NO | KEY= | DEFAULT=None
+  - warning_sent: tinyint(1) | NULL=NO | KEY= | DEFAULT=0
+  - warning_sent_at: datetime | NULL=YES | KEY= | DEFAULT=None
+  - unassigned: tinyint(1) | NULL=NO | KEY= | DEFAULT=0
+  - unassigned_at: datetime | NULL=YES | KEY= | DEFAULT=None
+  - updated_at: timestamp | NULL=NO | KEY= | DEFAULT=CURRENT_TIMESTAMP
+  SAMPLE ROWS (5):
+    [1] {"schedule_id": "048c6a41-5b12-494b-bfd1-59834d81febd", "aircraft_id": "f8a9da1e-d947-4017-8d45-603ca8634f15", "registration": "A7-BAA", "callsign": "QR701", "origin_icao": "OTHH", "destination_icao": "KJFK", "parked_icao": "OTHH", "crew_json": "[\"b8df2564-28ad-4450-8f44-ca75dbb7ea8b\"]", "assigned_since": "2026-12-19 12:37:08", "takeoff_limit_hours": 6, "warning_sent": 0, "warning_sent_at": null, "unassigned": 0, "unassigned_at": null, "updated_at": "2026-12-19 12:37:07"}
+    [2] {"schedule_id": "23dc79ed-068c-4635-ad63-a7d8358cd73e", "aircraft_id": "ee31a83a-64f4-4128-9298-b7a530b5208d", "registration": "A7-HHM", "callsign": "QR1000", "origin_icao": "PHNL", "destination_icao": "PANC", "parked_icao": "PHNL", "crew_json": "[\"21fa8f60-45c4-448c-b13e-852189f0cb3d\"]", "assigned_since": "2026-12-19 07:41:07", "takeoff_limit_hours": 12, "warning_sent": 0, "warning_sent_at": null, "unassigned": 0, "unassigned_at": null, "updated_at": "2026-12-19 07:41:06"}
+    [3] {"schedule_id": "270ca62f-aa8a-4ea1-861b-1d0c14cd80b4", "aircraft_id": "8cef677d-3431-4466-a766-cd1825485b3a", "registration": "A7BCC", "callsign": "QR570", "origin_icao": "OTHH", "destination_icao": "VIDP", "parked_icao": "OTHH", "crew_json": "[\"42686926-2deb-412b-9676-15cd40b74a75\"]", "assigned_since": "2026-12-19 13:37:08", "takeoff_limit_hours": 6, "warning_sent": 0, "warning_sent_at": null, "unassigned": 0, "unassigned_at": null, "updated_at": "2026-12-19 13:37:07"}
+    [4] {"schedule_id": "667f677a-f8c4-402d-894f-c097d996035d", "aircraft_id": "1888a443-9fae-4a8c-80a5-dc86fd3e623d", "registration": "A7AED", "callsign": "QR38", "origin_icao": "LFPG", "destination_icao": "OTHH", "parked_icao": "LFPG", "crew_json": "[\"3ac11bec-53f3-4097-911b-3b5cde5b188d\"]", "assigned_since": "2026-12-19 06:51:07", "takeoff_limit_hours": 12, "warning_sent": 0, "warning_sent_at": null, "unassigned": 0, "unassigned_at": null, "updated_at": "2026-12-19 06:51:06"}
+    [5] {"schedule_id": "8d8ef6f7-cdb5-46b8-8f32-523930d3b97d", "aircraft_id": "29d53950-f236-4e57-95bc-67da5885f65b", "registration": "A7-DAC", "callsign": "QR701", "origin_icao": "OTHH", "destination_icao": "KJFK", "parked_icao": "OTHH", "crew_json": "[\"533c93f4-a759-4535-897f-b21f4c39343b\"]", "assigned_since": "2026-12-19 13:35:08", "takeoff_limit_hours": 6, "warning_sent": 0, "warning_sent_at": null, "unassigned": 0, "unassigned_at": null, "updated_at": "2026-12-19 13:35:07"}
+
+TABLE: if_live_flight_dm_trackers
+  - schedule_id: varchar(64) | NULL=NO | KEY=PRI | DEFAULT=None
+  - aircraft_id: varchar(64) | NULL=NO | KEY=MUL | DEFAULT=None
+  - registration: varchar(32) | NULL=NO | KEY= | DEFAULT=None
+  - discord_user_id: varchar(32) | NULL=NO | KEY= | DEFAULT=None
+  - channel_id: varchar(32) | NULL=NO | KEY= | DEFAULT=None
+  - message_id: varchar(32) | NULL=NO | KEY= | DEFAULT=None
+  - origin_icao: varchar(8) | NULL=NO | KEY= | DEFAULT=None
+  - destination_icao: varchar(8) | NULL=NO | KEY= | DEFAULT=None
+  - callsign: varchar(64) | NULL=NO | KEY= | DEFAULT=None
+  - status: varchar(32) | NULL=NO | KEY=MUL | DEFAULT=enroute
+  - created_at: timestamp | NULL=NO | KEY= | DEFAULT=CURRENT_TIMESTAMP
+  - updated_at: timestamp | NULL=NO | KEY= | DEFAULT=CURRENT_TIMESTAMP
+  SAMPLE ROWS (5):
+    [1] {"schedule_id": "00c0dfeb-b911-4ed1-b8e7-da10048b9eec", "aircraft_id": "95e86868-e694-45f2-87f8-1e02dd98f47f", "registration": "A7BAF", "discord_user_id": "1398118797352898692", "channel_id": "1564527427323953153", "message_id": "1571253678864736387", "origin_icao": "LEMD", "destination_icao": "OTHH", "callsign": "QR148", "status": "completed", "created_at": "2026-11-13 15:08:12", "updated_at": "2026-11-14 20:53:17"}
+    [2] {"schedule_id": "00f54c43-3700-44c4-9e51-03b7319fac0d", "aircraft_id": "5f9857b5-e364-41e3-a4b6-e79c5e9830c8", "registration": "A7-AOH", "discord_user_id": "984016489008988230", "channel_id": "1562525596108455998", "message_id": "1570153158846578851", "origin_icao": "OTHH", "destination_icao": "ZBAD", "callsign": "QR892", "status": "completed", "created_at": "2026-11-11 18:52:04", "updated_at": "2026-11-12 06:53:25"}
+    [3] {"schedule_id": "01d676f0-94b6-4e22-8d8c-ce2a6c90010f", "aircraft_id": "89725f19-8312-474c-a386-beb13173ea85", "registration": "A7BAG", "discord_user_id": "1154398695366856714", "channel_id": "1568141252023554150", "message_id": "1579775573759102976", "origin_icao": "RJTT", "destination_icao": "OTHH", "callsign": "QR813", "status": "enroute", "created_at": "2026-12-08 08:24:08", "updated_at": "2026-12-08 08:24:08"}
+    [4] {"schedule_id": "025d0430-9c52-4a69-9533-f9d5d0eecbc9", "aircraft_id": "1676fb85-f25d-41c1-9647-45839444a323", "registration": "A7-APE", "discord_user_id": "1386032452488663151", "channel_id": "1567375775596937287", "message_id": "1573045770800861185", "origin_icao": "OTHH", "destination_icao": "WSSS", "callsign": "QRV105", "status": "completed", "created_at": "2026-11-19 18:42:17", "updated_at": "2026-11-20 00:19:09"}
+    [5] {"schedule_id": "026e9b3c-d1fe-431d-b412-00d5b346b0ff", "aircraft_id": "f8a9da1e-d947-4017-8d45-603ca8634f15", "registration": "A7-BAA", "discord_user_id": "1362786222824620259", "channel_id": "1562632439300620363", "message_id": "1568538375617777685", "origin_icao": "GMMN", "destination_icao": "OTHH", "callsign": "QR1396B", "status": "completed", "created_at": "2026-11-07 08:11:31", "updated_at": "2026-11-07 14:39:25"}
+
+TABLE: if_route_ready_dm_events
+  - event_key: char(64) | NULL=NO | KEY=PRI | DEFAULT=None
+  - arrival_schedule_id: varchar(64) | NULL=NO | KEY=MUL | DEFAULT=None
+  - next_schedule_id: varchar(64) | NULL=NO | KEY=MUL | DEFAULT=None
+  - if_user_id: varchar(64) | NULL=NO | KEY= | DEFAULT=None
+  - discord_user_id: varchar(32) | NULL=NO | KEY= | DEFAULT=None
+  - delivery_status: varchar(16) | NULL=NO | KEY= | DEFAULT=None
+  - created_at: timestamp | NULL=NO | KEY= | DEFAULT=CURRENT_TIMESTAMP
+  SAMPLE ROWS (0):
+
+TABLE: if_route_ready_schedule_state
+  - schedule_id: varchar(64) | NULL=NO | KEY=PRI | DEFAULT=None
+  - last_status: int | NULL=NO | KEY= | DEFAULT=None
+  - updated_at: timestamp | NULL=NO | KEY= | DEFAULT=CURRENT_TIMESTAMP
+  SAMPLE ROWS (5):
+    [1] {"schedule_id": "003d10de-ccf6-4c5f-b095-592049c91d8a", "last_status": 6, "updated_at": "2026-10-31 23:11:23"}
+    [2] {"schedule_id": "003f2f52-3431-42ea-8341-105804a85378", "last_status": 1, "updated_at": "2026-11-28 11:15:08"}
+    [3] {"schedule_id": "006492e5-7025-49c1-ab83-848f1f32c791", "last_status": 1, "updated_at": "2026-10-23 11:19:50"}
+    [4] {"schedule_id": "007cbce7-ef5f-4a6d-b286-38ea53d57e65", "last_status": 1, "updated_at": "2026-12-17 10:04:02"}
+    [5] {"schedule_id": "008999c0-4568-4732-a98b-e76948d24f76", "last_status": 6, "updated_at": "2026-10-28 06:45:20"}
+
+TABLE: if_stopped_flight_dm_events
+  - schedule_id: varchar(64) | NULL=NO | KEY=PRI | DEFAULT=None
+  - if_user_id: varchar(64) | NULL=NO | KEY=PRI | DEFAULT=None
+  - discord_user_id: varchar(32) | NULL=NO | KEY= | DEFAULT=None
+  - wave: tinyint unsigned | NULL=NO | KEY= | DEFAULT=None
+  - flight_count_7d: int unsigned | NULL=NO | KEY= | DEFAULT=0
+  - channel_id: varchar(32) | NULL=YES | KEY= | DEFAULT=None
+  - message_id: varchar(32) | NULL=YES | KEY= | DEFAULT=None
+  - delivery_status: varchar(16) | NULL=NO | KEY= | DEFAULT=None
+  - created_at: timestamp | NULL=NO | KEY= | DEFAULT=CURRENT_TIMESTAMP
+  SAMPLE ROWS (5):
+    [1] {"schedule_id": "04b670c4-db04-4a42-a22c-e34fd9c8f5d8", "if_user_id": "cbbd4630-5b79-4a84-913a-c4d50001ab54", "discord_user_id": "1277609750191800334", "wave": 2, "flight_count_7d": 0, "channel_id": "1517460573493788782", "message_id": "1570296024088707183", "delivery_status": "delivered", "created_at": "2026-11-12 04:35:46"}
+    [2] {"schedule_id": "0678b31d-45d2-46c8-8992-aa9fb069d46d", "if_user_id": "b8df2564-28ad-4450-8f44-ca75dbb7ea8b", "discord_user_id": "710169554910707773", "wave": 0, "flight_count_7d": 0, "channel_id": "1562546236752404660", "message_id": "1567853609016762369", "delivery_status": "delivered", "created_at": "2026-11-05 10:50:29"}
+    [3] {"schedule_id": "07b9f5fd-7afb-417d-a282-94b40c1f3c0c", "if_user_id": "b8df2564-28ad-4450-8f44-ca75dbb7ea8b", "discord_user_id": "710169554910707773", "wave": 0, "flight_count_7d": 0, "channel_id": "1562546236752404660", "message_id": "1567839011505049662", "delivery_status": "delivered", "created_at": "2026-11-05 09:52:29"}
+    [4] {"schedule_id": "09995dab-4f71-4957-a049-e932d6814938", "if_user_id": "14f05c6c-94f8-4e76-9784-1496249634dd", "discord_user_id": "1362786222824620259", "wave": 0, "flight_count_7d": 0, "channel_id": "1562632439300620363", "message_id": "1567694832346857473", "delivery_status": "delivered", "created_at": "2026-11-05 00:19:34"}
+    [5] {"schedule_id": "09fdb4d8-baa7-43ac-a3ff-f8ef6f845514", "if_user_id": "1ad83fe8-4263-40a9-ab5b-6b0b126dfee1", "discord_user_id": "1308797674463690834", "wave": 0, "flight_count_7d": 0, "channel_id": "1563625838941970482", "message_id": "1566107731352494152", "delivery_status": "delivered", "created_at": "2026-10-31 15:13:00"}
+
+TABLE: if_stopped_flight_incidents
+  - schedule_id: varchar(64) | NULL=NO | KEY=PRI | DEFAULT=None
+  - aircraft_id: varchar(64) | NULL=NO | KEY= | DEFAULT=None
+  - registration: varchar(32) | NULL=NO | KEY= | DEFAULT=None
+  - callsign: varchar(64) | NULL=NO | KEY= | DEFAULT=None
+  - origin_icao: varchar(8) | NULL=NO | KEY= | DEFAULT=None
+  - destination_icao: varchar(8) | NULL=NO | KEY= | DEFAULT=None
+  - original_crew_json: text | NULL=NO | KEY= | DEFAULT=None
+  - stopped_since: datetime | NULL=YES | KEY= | DEFAULT=None
+  - lifecycle: varchar(16) | NULL=NO | KEY=MUL | DEFAULT=monitoring
+  - eta_warning_sent: tinyint(1) | NULL=NO | KEY= | DEFAULT=0
+  - one_hour_sent: tinyint(1) | NULL=NO | KEY= | DEFAULT=0
+  - two_hour_sent: tinyint(1) | NULL=NO | KEY= | DEFAULT=0
+  - three_hour_sent: tinyint(1) | NULL=NO | KEY= | DEFAULT=0
+  - four_hour_sent: tinyint(1) | NULL=NO | KEY= | DEFAULT=0
+  - claim_user_id: varchar(64) | NULL=YES | KEY= | DEFAULT=None
+  - alert_channel_id: varchar(32) | NULL=YES | KEY= | DEFAULT=None
+  - alert_message_id: varchar(32) | NULL=YES | KEY= | DEFAULT=None
+  - updated_at: timestamp | NULL=NO | KEY= | DEFAULT=CURRENT_TIMESTAMP
+  - eta_warning_attempts: tinyint unsigned | NULL=NO | KEY= | DEFAULT=0
+  - eta_warning_last_attempt_at: datetime | NULL=YES | KEY= | DEFAULT=None
+  SAMPLE ROWS (5):
+    [1] {"schedule_id": "003d10de-ccf6-4c5f-b095-592049c91d8a", "aircraft_id": "1888a443-9fae-4a8c-80a5-dc86fd3e623d", "registration": "A7AED", "callsign": "QR551 HISTORIC", "origin_icao": "DTTA", "destination_icao": "OTHH", "original_crew_json": "[\"b8df2564-28ad-4450-8f44-ca75dbb7ea8b\"]", "stopped_since": null, "lifecycle": "completed", "eta_warning_sent": 0, "one_hour_sent": 0, "two_hour_sent": 0, "three_hour_sent": 0, "four_hour_sent": 0, "claim_user_id": null, "alert_channel_id": null, "alert_message_id": null, "updated_at": "2026-11-01 03:37:26", "eta_warning_attempts": 0, "eta_warning_last_attempt_at": null}
+    [2] {"schedule_id": "008999c0-4568-4732-a98b-e76948d24f76", "aircraft_id": "27e602ad-663a-47b0-878b-4f8122651bf8", "registration": "A7-AOA", "callsign": "QR755", "origin_icao": "OTHH", "destination_icao": "KATL", "original_crew_json": "[\"9cbc2070-44dc-4407-a6e0-7617da4d6a57\"]", "stopped_since": null, "lifecycle": "completed", "eta_warning_sent": 0, "one_hour_sent": 0, "two_hour_sent": 0, "three_hour_sent": 0, "four_hour_sent": 0, "claim_user_id": null, "alert_channel_id": null, "alert_message_id": null, "updated_at": "2026-10-28 17:59:13", "eta_warning_attempts": 0, "eta_warning_last_attempt_at": null}
+    [3] {"schedule_id": "00c0dfeb-b911-4ed1-b8e7-da10048b9eec", "aircraft_id": "95e86868-e694-45f2-87f8-1e02dd98f47f", "registration": "A7BAF", "callsign": "QR148", "origin_icao": "LEMD", "destination_icao": "OTHH", "original_crew_json": "[\"a6ed51a0-fe94-4a4b-99db-5aa0fb6962ce\"]", "stopped_since": "2026-11-13 15:12:05", "lifecycle": "claimed", "eta_warning_sent": 0, "one_hour_sent": 1, "two_hour_sent": 0, "three_hour_sent": 0, "four_hour_sent": 0, "claim_user_id": "561899892004618249", "alert_channel_id": "1563838342431514755", "alert_message_id": "1570834151240900699", "updated_at": "2026-11-13 16:14:18", "eta_warning_attempts": 0, "eta_warning_last_attempt_at": null}
+    [4] {"schedule_id": "00f54c43-3700-44c4-9e51-03b7319fac0d", "aircraft_id": "5f9857b5-e364-41e3-a4b6-e79c5e9830c8", "registration": "A7-AOH", "callsign": "QR892", "origin_icao": "OTHH", "destination_icao": "ZBAD", "original_crew_json": "[\"9df59fe1-d92b-4f4a-b1ea-9c82bea46ce9\"]", "stopped_since": null, "lifecycle": "completed", "eta_warning_sent": 0, "one_hour_sent": 0, "two_hour_sent": 0, "three_hour_sent": 0, "four_hour_sent": 0, "claim_user_id": null, "alert_channel_id": "1563838342431514755", "alert_message_id": "1570259257650053191", "updated_at": "2026-11-12 06:53:23", "eta_warning_attempts": 0, "eta_warning_last_attempt_at": null}
+    [5] {"schedule_id": "0104c0e6-e5d3-4696-a4bd-461441611c7b", "aircraft_id": "e7edf6f4-e46e-4bd0-8da6-67a258629063", "registration": "A7-BAB", "callsign": "QF3A", "origin_icao": "YSSY", "destination_icao": "NZAA", "original_crew_json": "[\"506f33f0-4bd2-42c4-be18-0f500b2fc321\"]", "stopped_since": null, "lifecycle": "completed", "eta_warning_sent": 0, "one_hour_sent": 0, "two_hour_sent": 0, "three_hour_sent": 0, "four_hour_sent": 0, "claim_user_id": null, "alert_channel_id": null, "alert_message_id": null, "updated_at": "2026-11-02 09:14:19", "eta_warning_attempts": 0, "eta_warning_last_attempt_at": null}
+
+TABLE: leave_absence
+  - id: int | NULL=NO | KEY=PRI | DEFAULT=None
+  - pilotid: int | NULL=NO | KEY= | DEFAULT=None
+  - fromdate: date | NULL=NO | KEY= | DEFAULT=None
+  - todate: date | NULL=NO | KEY= | DEFAULT=None
+  - reason: text | NULL=NO | KEY= | DEFAULT=None
+  - status: int | NULL=YES | KEY= | DEFAULT=0
+  SAMPLE ROWS (0):
+
+TABLE: live_aircraft
+  - id: int | NULL=NO | KEY=PRI | DEFAULT=None
+  - aircraft_type_id: int | NULL=NO | KEY=MUL | DEFAULT=None
+  - registration: varchar(10) | NULL=NO | KEY=UNI | DEFAULT=None
+  - if_aircraft_id: varchar(36) | NULL=YES | KEY= | DEFAULT=None
+  - current_airport: varchar(4) | NULL=NO | KEY=MUL | DEFAULT=OTHH
+  - current_parking_id: int | NULL=YES | KEY=MUL | DEFAULT=None
+  - status: enum('parked','flying','maintenance','in_hangar') | NULL=NO | KEY=MUL | DEFAULT=parked
+  - current_pilot_id: int | NULL=YES | KEY=MUL | DEFAULT=None
+  - current_pirep_id: int | NULL=YES | KEY=MUL | DEFAULT=None
+  - last_pilot_id: int | NULL=YES | KEY=MUL | DEFAULT=None
+  - last_airport: varchar(4) | NULL=YES | KEY= | DEFAULT=None
+  - last_flight_at: datetime | NULL=YES | KEY= | DEFAULT=None
+  - total_flight_hours: int | NULL=NO | KEY= | DEFAULT=0
+  - total_flights: int | NULL=NO | KEY= | DEFAULT=0
+  - delivered_at: datetime | NULL=NO | KEY= | DEFAULT=CURRENT_TIMESTAMP
+  - home_base: varchar(4) | NULL=NO | KEY= | DEFAULT=OTHH
+  - if_organization_aircraft_id: varchar(36) | NULL=YES | KEY= | DEFAULT=None
+  - assigned_captain_id: int | NULL=YES | KEY=MUL | DEFAULT=None
+  - assigned_fo_id: int | NULL=YES | KEY=MUL | DEFAULT=None
+  SAMPLE ROWS (5):
+    [1] {"id": 1, "aircraft_type_id": 2, "registration": "TEST1", "if_aircraft_id": null, "current_airport": "OTHH", "current_parking_id": null, "status": "parked", "current_pilot_id": null, "current_pirep_id": null, "last_pilot_id": null, "last_airport": null, "last_flight_at": null, "total_flight_hours": 0, "total_flights": 0, "delivered_at": "2026-06-13 20:08:55", "home_base": "OTHH", "if_organization_aircraft_id": null, "assigned_captain_id": null, "assigned_fo_id": null}
+    [2] {"id": 2, "aircraft_type_id": 6, "registration": "A7BAB", "if_aircraft_id": "aefab92c-abcd-448e-8fdf-ab423daca5b8", "current_airport": "OTHH", "current_parking_id": null, "status": "flying", "current_pilot_id": null, "current_pirep_id": null, "last_pilot_id": 967, "last_airport": "VRMM", "last_flight_at": "2026-10-04 20:18:47", "total_flight_hours": 0, "total_flights": 0, "delivered_at": "2026-06-14 07:09:38", "home_base": "OTHH", "if_organization_aircraft_id": "64c5857a-ec91-4c43-9e8f-a389518ce740", "assigned_captain_id": null, "assigned_fo_id": null}
+    [3] {"id": 3, "aircraft_type_id": 5, "registration": "TEST2", "if_aircraft_id": null, "current_airport": "OTHH", "current_parking_id": null, "status": "parked", "current_pilot_id": null, "current_pirep_id": null, "last_pilot_id": null, "last_airport": null, "last_flight_at": null, "total_flight_hours": 0, "total_flights": 0, "delivered_at": "2026-06-14 08:38:31", "home_base": "OTHH", "if_organization_aircraft_id": null, "assigned_captain_id": null, "assigned_fo_id": null}
+    [4] {"id": 4, "aircraft_type_id": 5, "registration": "A7-DAC", "if_aircraft_id": "2417ef4b-f78a-4dae-898e-101f7297027b", "current_airport": "OTHH", "current_parking_id": null, "status": "flying", "current_pilot_id": null, "current_pirep_id": null, "last_pilot_id": 1, "last_airport": "VECC", "last_flight_at": "2026-10-05 07:31:08", "total_flight_hours": 0, "total_flights": 0, "delivered_at": "2026-06-17 14:58:37", "home_base": "OTHH", "if_organization_aircraft_id": "29d53950-f236-4e57-95bc-67da5885f65b", "assigned_captain_id": null, "assigned_fo_id": null}
+    [5] {"id": 5, "aircraft_type_id": 6, "registration": "A7-BAE", "if_aircraft_id": "d08b0e6e-6bdd-4257-bf4d-9dd5c8f4f7b7", "current_airport": "OTHH", "current_parking_id": null, "status": "flying", "current_pilot_id": null, "current_pirep_id": null, "last_pilot_id": 29, "last_airport": "OEDR", "last_flight_at": "2026-10-04 18:47:39", "total_flight_hours": 0, "total_flights": 0, "delivered_at": "2026-06-17 14:58:37", "home_base": "OTHH", "if_organization_aircraft_id": "ec6f4ecf-618f-463d-be26-e1fa6bc56ca9", "assigned_captain_id": null, "assigned_fo_id": null}
+
+TABLE: live_bidding_applicants
+  - id: int | NULL=NO | KEY=PRI | DEFAULT=None
+  - session_id: int | NULL=NO | KEY=MUL | DEFAULT=None
+  - pilot_id: int | NULL=NO | KEY=MUL | DEFAULT=None
+  - path_switch_required: tinyint(1) | NULL=NO | KEY= | DEFAULT=0
+  - bidding_fee_paid: int | NULL=NO | KEY= | DEFAULT=3000
+  - path_switch_fee_paid: int | NULL=NO | KEY= | DEFAULT=0
+  - status: enum('submitted','awarded','rejected','withdrawn') | NULL=NO | KEY= | DEFAULT=submitted
+  - applied_at: datetime | NULL=NO | KEY= | DEFAULT=CURRENT_TIMESTAMP
+  - reviewed_at: datetime | NULL=YES | KEY= | DEFAULT=None
+  - reviewed_by: int | NULL=YES | KEY=MUL | DEFAULT=None
+  - admin_notes: varchar(255) | NULL=YES | KEY= | DEFAULT=None
+  SAMPLE ROWS (0):
+
+TABLE: live_bidding_sessions
+  - id: int | NULL=NO | KEY=PRI | DEFAULT=None
+  - group_id: int | NULL=NO | KEY=MUL | DEFAULT=None
+  - slots_offered: int | NULL=NO | KEY= | DEFAULT=1
+  - bidding_fee_qar: int | NULL=NO | KEY= | DEFAULT=3000
+  - path_switch_fee_qar: int | NULL=NO | KEY= | DEFAULT=40000
+  - status: enum('open','under_review','closed','cancelled') | NULL=NO | KEY=MUL | DEFAULT=open
+  - opens_at: datetime | NULL=NO | KEY= | DEFAULT=CURRENT_TIMESTAMP
+  - closes_at: datetime | NULL=NO | KEY= | DEFAULT=None
+  - created_by: int | NULL=NO | KEY=MUL | DEFAULT=None
+  - notes: text | NULL=YES | KEY= | DEFAULT=None
+  - created_at: datetime | NULL=NO | KEY= | DEFAULT=CURRENT_TIMESTAMP
+  - updated_at: datetime | NULL=NO | KEY= | DEFAULT=CURRENT_TIMESTAMP
+  SAMPLE ROWS (4):
+    [1] {"id": 1, "group_id": 1, "slots_offered": 2, "bidding_fee_qar": 3000, "path_switch_fee_qar": 40000, "status": "cancelled", "opens_at": "2026-08-05 18:24:18", "closes_at": "2026-08-09 18:24:18", "created_by": 422, "notes": null, "created_at": "2026-08-05 18:24:18", "updated_at": "2026-08-06 08:10:45"}
+    [2] {"id": 2, "group_id": 1, "slots_offered": 2, "bidding_fee_qar": 3000, "path_switch_fee_qar": 40000, "status": "cancelled", "opens_at": "2026-08-05 18:24:52", "closes_at": "2026-08-09 18:24:52", "created_by": 422, "notes": null, "created_at": "2026-08-05 18:24:52", "updated_at": "2026-08-06 08:10:30"}
+    [3] {"id": 3, "group_id": 1, "slots_offered": 2, "bidding_fee_qar": 3000, "path_switch_fee_qar": 40000, "status": "cancelled", "opens_at": "2026-08-05 18:26:38", "closes_at": "2026-08-09 18:26:38", "created_by": 422, "notes": null, "created_at": "2026-08-05 18:26:38", "updated_at": "2026-08-06 08:09:16"}
+    [4] {"id": 4, "group_id": 1, "slots_offered": 2, "bidding_fee_qar": 3000, "path_switch_fee_qar": 40000, "status": "cancelled", "opens_at": "2026-08-05 18:28:09", "closes_at": "2026-08-09 18:28:09", "created_by": 422, "notes": null, "created_at": "2026-08-05 18:28:09", "updated_at": "2026-08-06 08:08:56"}
+
+TABLE: live_career_paths
+  - id: int | NULL=NO | KEY=PRI | DEFAULT=None
+  - name: varchar(50) | NULL=NO | KEY= | DEFAULT=None
+  - description: text | NULL=YES | KEY= | DEFAULT=None
+  - is_active: tinyint | NULL=NO | KEY= | DEFAULT=1
+  SAMPLE ROWS (2):
+    [1] {"id": 1, "name": "Airbus Career Path", "description": "Test", "is_active": 1}
+    [2] {"id": 2, "name": "Boeing Career Path", "description": "Boeing Rank Track", "is_active": 1}
+
+TABLE: live_career_rank_aircraft
+  - id: int | NULL=NO | KEY=PRI | DEFAULT=None
+  - career_rank_id: int | NULL=NO | KEY=MUL | DEFAULT=None
+  - aircraft_type_id: int | NULL=NO | KEY=MUL | DEFAULT=None
+  - count: int | NULL=NO | KEY= | DEFAULT=1
+  SAMPLE ROWS (5):
+    [1] {"id": 1, "career_rank_id": 1, "aircraft_type_id": 2, "count": 1}
+    [2] {"id": 2, "career_rank_id": 2, "aircraft_type_id": 309, "count": 1}
+    [3] {"id": 3, "career_rank_id": 3, "aircraft_type_id": 5, "count": 1}
+    [4] {"id": 4, "career_rank_id": 4, "aircraft_type_id": 10, "count": 1}
+    [5] {"id": 5, "career_rank_id": 5, "aircraft_type_id": 3, "count": 1}
+
+TABLE: live_career_ranks
+  - id: int | NULL=NO | KEY=PRI | DEFAULT=None
+  - career_path_id: int | NULL=NO | KEY=MUL | DEFAULT=None
+  - name: varchar(50) | NULL=NO | KEY= | DEFAULT=None
+  - sort_order: int | NULL=NO | KEY= | DEFAULT=None
+  - required_route_pct: decimal(5,2) | NULL=NO | KEY= | DEFAULT=0.00
+  - required_takeoffs: int | NULL=NO | KEY= | DEFAULT=0
+  - required_landings: int | NULL=NO | KEY= | DEFAULT=0
+  - weekly_proposal_limit: int | NULL=NO | KEY= | DEFAULT=3
+  SAMPLE ROWS (5):
+    [1] {"id": 1, "career_path_id": 1, "name": "Airbus First Officer", "sort_order": 1, "required_route_pct": "50.00", "required_takeoffs": 30, "required_landings": 30, "weekly_proposal_limit": 3}
+    [2] {"id": 2, "career_path_id": 1, "name": "Airbus Captain", "sort_order": 2, "required_route_pct": "50.00", "required_takeoffs": 50, "required_landings": 50, "weekly_proposal_limit": 7}
+    [3] {"id": 3, "career_path_id": 1, "name": "Airbus Senior Captain", "sort_order": 3, "required_route_pct": "50.00", "required_takeoffs": 80, "required_landings": 80, "weekly_proposal_limit": 7}
+    [4] {"id": 4, "career_path_id": 1, "name": "Airbus Fleet Commander", "sort_order": 4, "required_route_pct": "50.00", "required_takeoffs": 100, "required_landings": 100, "weekly_proposal_limit": 3}
+    [5] {"id": 5, "career_path_id": 2, "name": "Boeing First Officer", "sort_order": 1, "required_route_pct": "50.00", "required_takeoffs": 30, "required_landings": 30, "weekly_proposal_limit": 3}
+
+TABLE: live_currency
+  - id: int | NULL=NO | KEY=PRI | DEFAULT=None
+  - pilot_id: int | NULL=NO | KEY=UNI | DEFAULT=None
+  - balance: int | NULL=NO | KEY= | DEFAULT=0
+  - total_earned: int | NULL=NO | KEY= | DEFAULT=0
+  - total_spent: int | NULL=NO | KEY= | DEFAULT=0
+  SAMPLE ROWS (5):
+    [1] {"id": 1, "pilot_id": 1, "balance": 19093, "total_earned": 20095, "total_spent": 1002}
+    [2] {"id": 3, "pilot_id": 422, "balance": 4098908, "total_earned": 4115908, "total_spent": 17000}
+    [3] {"id": 4, "pilot_id": 424, "balance": 0, "total_earned": 0, "total_spent": 0}
+    [4] {"id": 5, "pilot_id": 741, "balance": 0, "total_earned": 0, "total_spent": 0}
+    [5] {"id": 6, "pilot_id": 735, "balance": 0, "total_earned": 0, "total_spent": 0}
+
+TABLE: live_currency_transactions
+  - id: int | NULL=NO | KEY=PRI | DEFAULT=None
+  - pilot_id: int | NULL=NO | KEY=MUL | DEFAULT=None
+  - amount: int | NULL=NO | KEY= | DEFAULT=None
+  - transaction_type: enum('flight_completed','takeoff','landing','lift_boost','admin_grant','admin_remove','booking_spend','no_show_penalty','extra_proposal_slot','path_switch_fee','aircraft_switch_fee','bidding_fee','bidding_fee_refund','path_switch_fee_refund') | NULL=NO | KEY= | DEFAULT=None
+  - reference_id: int | NULL=YES | KEY= | DEFAULT=None
+  - description: varchar(255) | NULL=YES | KEY= | DEFAULT=None
+  - created_at: datetime | NULL=NO | KEY= | DEFAULT=CURRENT_TIMESTAMP
+  SAMPLE ROWS (5):
+    [1] {"id": 1, "pilot_id": 1, "amount": 100, "transaction_type": "admin_grant", "reference_id": null, "description": "", "created_at": "2026-06-18 08:21:14"}
+    [2] {"id": 2, "pilot_id": 1, "amount": -1, "transaction_type": "booking_spend", "reference_id": 16, "description": "Booking for schedule #16 (departure)", "created_at": "2026-06-18 08:21:34"}
+    [3] {"id": 3, "pilot_id": 1, "amount": -1, "transaction_type": "booking_spend", "reference_id": 17, "description": "Booking for schedule #16 (arrival)", "created_at": "2026-06-18 08:21:37"}
+    [4] {"id": 4, "pilot_id": 422, "amount": 274170, "transaction_type": "admin_grant", "reference_id": 2, "description": "Flight revenue (Approved - 100% solo)", "created_at": "2026-07-13 07:09:01"}
+    [5] {"id": 5, "pilot_id": 422, "amount": -62834, "transaction_type": "admin_remove", "reference_id": 2, "description": "Operational expenses (Approved - 100% solo)", "created_at": "2026-07-13 07:09:01"}
+
+TABLE: live_flight_bookings
+  - id: int | NULL=NO | KEY=PRI | DEFAULT=None
+  - schedule_id: int | NULL=NO | KEY=MUL | DEFAULT=None
+  - departure_pilot_id: int | NULL=YES | KEY=MUL | DEFAULT=None
+  - arrival_pilot_id: int | NULL=YES | KEY=MUL | DEFAULT=None
+  - departure_pirep_id: int | NULL=YES | KEY=MUL | DEFAULT=None
+  - arrival_pirep_id: int | NULL=YES | KEY=MUL | DEFAULT=None
+  - booked_at: datetime | NULL=NO | KEY= | DEFAULT=CURRENT_TIMESTAMP
+  - dispatched_at: datetime | NULL=YES | KEY= | DEFAULT=None
+  - pax_count: int | NULL=YES | KEY= | DEFAULT=None
+  - landing_fpm: int | NULL=YES | KEY= | DEFAULT=None
+  - reputation_score: double | NULL=YES | KEY= | DEFAULT=None
+  - earnings: double | NULL=YES | KEY= | DEFAULT=None
+  - expenses: double | NULL=YES | KEY= | DEFAULT=None
+  - status: varchar(20) | NULL=NO | KEY= | DEFAULT=booked
+  - released_at: datetime | NULL=YES | KEY= | DEFAULT=None
+  - released_by: int | NULL=YES | KEY= | DEFAULT=None
+  - if_flight_id: varchar(36) | NULL=YES | KEY= | DEFAULT=None
+  SAMPLE ROWS (5):
+    [1] {"id": 1, "schedule_id": 65, "departure_pilot_id": 422, "arrival_pilot_id": 422, "departure_pirep_id": null, "arrival_pirep_id": 31872, "booked_at": "2026-07-11 05:09:50", "dispatched_at": "2026-07-13 18:05:33", "pax_count": 129, "landing_fpm": 4000, "reputation_score": 4.0, "earnings": 464400.0, "expenses": 398034.0, "status": "completed", "released_at": null, "released_by": null, "if_flight_id": null}
+    [2] {"id": 2, "schedule_id": 65, "departure_pilot_id": 422, "arrival_pilot_id": 422, "departure_pirep_id": null, "arrival_pirep_id": 31811, "booked_at": "2026-07-12 06:50:45", "dispatched_at": "2026-07-12 07:51:26", "pax_count": 247, "landing_fpm": 400, "reputation_score": 3.0, "earnings": 711360.0, "expenses": 550450.0, "status": "completed", "released_at": null, "released_by": null, "if_flight_id": null}
+    [3] {"id": 3, "schedule_id": 67, "departure_pilot_id": 422, "arrival_pilot_id": 422, "departure_pirep_id": null, "arrival_pirep_id": 31846, "booked_at": "2026-07-13 18:02:54", "dispatched_at": "2026-07-12 18:06:56", "pax_count": 128, "landing_fpm": 600, "reputation_score": 4.1, "earnings": 460800.0, "expenses": 382488.0, "status": "completed", "released_at": null, "released_by": null, "if_flight_id": null}
+    [4] {"id": 4, "schedule_id": 69, "departure_pilot_id": 422, "arrival_pilot_id": 422, "departure_pirep_id": null, "arrival_pirep_id": 31920, "booked_at": "2026-07-14 17:46:15", "dispatched_at": "2026-07-14 18:18:54", "pax_count": 207, "landing_fpm": 22, "reputation_score": 4.8, "earnings": 474444.0, "expenses": 360956.0, "status": "completed", "released_at": null, "released_by": null, "if_flight_id": null}
+    [5] {"id": 5, "schedule_id": 70, "departure_pilot_id": 422, "arrival_pilot_id": 422, "departure_pirep_id": null, "arrival_pirep_id": 32009, "booked_at": "2026-07-15 07:15:23", "dispatched_at": "2026-07-15 12:28:16", "pax_count": 196, "landing_fpm": 325, "reputation_score": 1.09, "earnings": 914928.0, "expenses": 853111.2, "status": "completed", "released_at": null, "released_by": null, "if_flight_id": null}
+
+TABLE: live_flight_schedule
+  - id: int | NULL=NO | KEY=PRI | DEFAULT=None
+  - group_id: int | NULL=NO | KEY=MUL | DEFAULT=None
+  - aircraft_id: int | NULL=NO | KEY=MUL | DEFAULT=None
+  - route_id: int | NULL=YES | KEY=MUL | DEFAULT=None
+  - departure: varchar(4) | NULL=NO | KEY= | DEFAULT=None
+  - arrival: varchar(4) | NULL=NO | KEY= | DEFAULT=None
+  - flight_number: varchar(10) | NULL=YES | KEY= | DEFAULT=None
+  - scheduled_departure: datetime | NULL=NO | KEY= | DEFAULT=None
+  - scheduled_arrival: datetime | NULL=NO | KEY= | DEFAULT=None
+  - wave_id: int | NULL=YES | KEY=MUL | DEFAULT=None
+  - ground_time_minutes: int | NULL=YES | KEY= | DEFAULT=60
+  - status: enum('draft','proposed','approved','cancelled') | NULL=NO | KEY= | DEFAULT=draft
+  - created_by: int | NULL=NO | KEY=MUL | DEFAULT=None
+  - approved_by: int | NULL=YES | KEY=MUL | DEFAULT=None
+  - week_start: date | NULL=NO | KEY= | DEFAULT=None
+  - created_at: datetime | NULL=NO | KEY= | DEFAULT=CURRENT_TIMESTAMP
+  - if_schedule_id: varchar(36) | NULL=YES | KEY= | DEFAULT=None
+  - proposal_cost_qar: int | NULL=NO | KEY= | DEFAULT=0
+  - actual_departure: datetime | NULL=YES | KEY= | DEFAULT=None
+  - actual_arrival: datetime | NULL=YES | KEY= | DEFAULT=None
+  - if_session_id: varchar(36) | NULL=YES | KEY= | DEFAULT=None
+  SAMPLE ROWS (5):
+    [1] {"id": 1, "group_id": 3, "aircraft_id": 1, "route_id": null, "departure": "OTHH", "arrival": "EGLL", "flight_number": null, "scheduled_departure": "2026-06-15 09:06:00", "scheduled_arrival": "2026-06-15 09:06:00", "wave_id": null, "ground_time_minutes": 60, "status": "cancelled", "created_by": 1, "approved_by": 1, "week_start": "2026-06-15", "created_at": "2026-06-14 07:06:11", "if_schedule_id": null, "proposal_cost_qar": 0, "actual_departure": null, "actual_arrival": null, "if_session_id": null}
+    [2] {"id": 2, "group_id": 3, "aircraft_id": 1, "route_id": 427, "departure": "LTAI", "arrival": "OTHH", "flight_number": "QR316", "scheduled_departure": "2026-06-15 07:00:00", "scheduled_arrival": "2026-06-15 10:45:00", "wave_id": null, "ground_time_minutes": 60, "status": "cancelled", "created_by": 1, "approved_by": null, "week_start": "2026-06-15", "created_at": "2026-06-14 07:21:17", "if_schedule_id": null, "proposal_cost_qar": 0, "actual_departure": null, "actual_arrival": null, "if_session_id": null}
+    [3] {"id": 3, "group_id": 3, "aircraft_id": 2, "route_id": 424, "departure": "OTHH", "arrival": "LTFE", "flight_number": "QR317", "scheduled_departure": "2026-06-15 09:00:00", "scheduled_arrival": "2026-06-15 13:15:00", "wave_id": null, "ground_time_minutes": 60, "status": "draft", "created_by": 1, "approved_by": null, "week_start": "2026-06-15", "created_at": "2026-06-14 07:21:33", "if_schedule_id": null, "proposal_cost_qar": 0, "actual_departure": null, "actual_arrival": null, "if_session_id": null}
+    [4] {"id": 4, "group_id": 3, "aircraft_id": 2, "route_id": 425, "departure": "LTFE", "arrival": "OTHH", "flight_number": "QR318", "scheduled_departure": "2026-06-15 12:30:00", "scheduled_arrival": "2026-06-15 16:30:00", "wave_id": null, "ground_time_minutes": 60, "status": "cancelled", "created_by": 1, "approved_by": null, "week_start": "2026-06-15", "created_at": "2026-06-14 08:19:37", "if_schedule_id": null, "proposal_cost_qar": 0, "actual_departure": null, "actual_arrival": null, "if_session_id": null}
+    [5] {"id": 5, "group_id": 3, "aircraft_id": 2, "route_id": 425, "departure": "LTFE", "arrival": "OTHH", "flight_number": "QR318", "scheduled_departure": "2026-06-15 13:00:00", "scheduled_arrival": "2026-06-15 17:00:00", "wave_id": null, "ground_time_minutes": 60, "status": "cancelled", "created_by": 1, "approved_by": null, "week_start": "2026-06-15", "created_at": "2026-06-14 08:19:58", "if_schedule_id": null, "proposal_cost_qar": 0, "actual_departure": null, "actual_arrival": null, "if_session_id": null}
+
+TABLE: live_flying_groups
+  - id: int | NULL=NO | KEY=PRI | DEFAULT=None
+  - name: varchar(64) | NULL=NO | KEY= | DEFAULT=None
+  - discord_channel_id: varchar(30) | NULL=YES | KEY= | DEFAULT=None
+  - is_active: tinyint | NULL=NO | KEY= | DEFAULT=1
+  - period_start: date | NULL=NO | KEY= | DEFAULT=None
+  - period_end: date | NULL=NO | KEY= | DEFAULT=None
+  - created_at: datetime | NULL=NO | KEY= | DEFAULT=CURRENT_TIMESTAMP
+  SAMPLE ROWS (5):
+    [1] {"id": 1, "name": "Alpha", "discord_channel_id": "test", "is_active": 0, "period_start": "2026-06-15", "period_end": "2026-06-21", "created_at": "2026-06-13 20:07:54"}
+    [2] {"id": 2, "name": "Alpha (New)", "discord_channel_id": "test", "is_active": 0, "period_start": "2026-06-01", "period_end": "2026-07-01", "created_at": "2026-06-13 20:24:40"}
+    [3] {"id": 3, "name": "Alpha", "discord_channel_id": "test", "is_active": 0, "period_start": "2026-06-01", "period_end": "2026-07-01", "created_at": "2026-06-13 20:24:44"}
+    [4] {"id": 4, "name": "Alpha (New)", "discord_channel_id": "test", "is_active": 0, "period_start": "2026-06-01", "period_end": "2026-07-01", "created_at": "2026-06-14 17:38:28"}
+    [5] {"id": 5, "name": "Oryx Regional", "discord_channel_id": null, "is_active": 0, "period_start": "2026-06-01", "period_end": "2026-07-01", "created_at": "2026-06-17 15:11:47"}
+
+TABLE: live_group_aircraft
+  - id: int | NULL=NO | KEY=PRI | DEFAULT=None
+  - group_id: int | NULL=NO | KEY=MUL | DEFAULT=None
+  - aircraft_id: int | NULL=NO | KEY=MUL | DEFAULT=None
+  - assigned_at: datetime | NULL=NO | KEY= | DEFAULT=CURRENT_TIMESTAMP
+  - removed_at: datetime | NULL=YES | KEY= | DEFAULT=None
+  SAMPLE ROWS (5):
+    [1] {"id": 1, "group_id": 3, "aircraft_id": 1, "assigned_at": "2026-06-13 20:28:35", "removed_at": "2026-06-01 00:00:00"}
+    [2] {"id": 2, "group_id": 3, "aircraft_id": 2, "assigned_at": "2026-06-14 07:10:02", "removed_at": "2026-06-17 15:12:00"}
+    [3] {"id": 3, "group_id": 3, "aircraft_id": 3, "assigned_at": "2026-06-14 08:38:39", "removed_at": "2026-06-01 00:00:00"}
+    [4] {"id": 4, "group_id": 4, "aircraft_id": 1, "assigned_at": "2026-06-14 17:38:29", "removed_at": "2026-06-01 00:00:00"}
+    [5] {"id": 5, "group_id": 4, "aircraft_id": 2, "assigned_at": "2026-06-14 17:38:29", "removed_at": "2026-06-17 15:12:00"}
+
+TABLE: live_group_pilots
+  - id: int | NULL=NO | KEY=PRI | DEFAULT=None
+  - group_id: int | NULL=NO | KEY=MUL | DEFAULT=None
+  - pilot_id: int | NULL=NO | KEY=MUL | DEFAULT=None
+  - is_group_admin: tinyint | NULL=NO | KEY= | DEFAULT=0
+  - assigned_at: datetime | NULL=NO | KEY= | DEFAULT=CURRENT_TIMESTAMP
+  - removed_at: datetime | NULL=YES | KEY= | DEFAULT=None
+  SAMPLE ROWS (5):
+    [1] {"id": 1, "group_id": 3, "pilot_id": 1, "is_group_admin": 0, "assigned_at": "2026-06-13 20:28:30", "removed_at": "2026-06-01 00:00:00"}
+    [2] {"id": 2, "group_id": 4, "pilot_id": 1, "is_group_admin": 0, "assigned_at": "2026-06-14 17:38:28", "removed_at": "2026-06-01 00:00:00"}
+    [3] {"id": 3, "group_id": 3, "pilot_id": 422, "is_group_admin": 1, "assigned_at": "2026-06-17 12:21:01", "removed_at": "2026-06-01 00:00:00"}
+    [4] {"id": 4, "group_id": 3, "pilot_id": 446, "is_group_admin": 0, "assigned_at": "2026-06-17 12:21:11", "removed_at": "2026-06-17 12:21:17"}
+    [5] {"id": 5, "group_id": 10, "pilot_id": 1, "is_group_admin": 0, "assigned_at": "2026-06-29 10:44:13", "removed_at": "2026-06-01 00:00:00"}
+
+TABLE: live_if_oauth_tokens
+  - id: int | NULL=NO | KEY=PRI | DEFAULT=None
+  - pilot_id: int | NULL=NO | KEY=UNI | DEFAULT=None
+  - access_token: text | NULL=NO | KEY= | DEFAULT=None
+  - refresh_token: text | NULL=NO | KEY= | DEFAULT=None
+  - expires_at: datetime | NULL=NO | KEY= | DEFAULT=None
+  - scope: varchar(500) | NULL=YES | KEY= | DEFAULT=None
+  - if_user_id: varchar(36) | NULL=YES | KEY= | DEFAULT=None
+  - created_at: datetime | NULL=NO | KEY= | DEFAULT=CURRENT_TIMESTAMP
+  - updated_at: datetime | NULL=NO | KEY= | DEFAULT=CURRENT_TIMESTAMP
+  - is_valid: tinyint(1) | NULL=NO | KEY= | DEFAULT=1
+  - invalid_reason: varchar(255) | NULL=YES | KEY= | DEFAULT=None
+  SAMPLE ROWS (5):
+    [1] {"id": 5, "pilot_id": 1, "access_token": "eyJhbGciOiJSUzI1NiIsImtpZCI6IjQzNzQzMkYwREExQkE0MDg5RkRDNDNBQjNCQ0M1REU0NTU2NkZCMTEiLCJ4NXQiOiJRM1F5OE5vYnBBaWYzRU9yTzh4ZDVGVm0teEUiLCJ0eXAiOiJhdCtqd3QifQ.eyJpc3MiOiJodHRwczovL2F1dGguaW5maW5pdGVmbGlnaHQuY29tLyIsImV4cCI6MTc5NzY4ODk4NCwiaWF0IjoxNzk3Njg3MTg0LCJhdWQiOiJwdWJsaWMtYXBpLXYzIiwic2NvcGUiOiJvcGVuaWQgcHJvZmlsZSBvZmZsaW5lX2FjY2VzcyBsaXZlOm9yZ2FuaXphdGlvbnMucmVhZCBsaXZlOmFpcmNyYWZ0LnJlYWQgbGl2ZTpzY2hlZHVsZXMucmVhZCBsaXZlOnNjaGVkdWxlcy53cml0ZSBsaXZlOm1lbWJlcnMucmVhZCIsImp0aSI6IjQwMmE1YjgyLTgzNTQtNDA5Zi1iZjczLWRkM2M1Y2MyMGIxOCIsInN1YiI6IjZmNzQ3NzIwLTEyY2EtNGE4MC1iNjk5LTgwYWNhMDdiNzE1OSIsIm9pX3Byc3QiOiJpZmNfQ0dyUU5RMFl4aTJkWlNvNDFWYkU0Zjh1Z2VOUTlZT18iLCJvaV9hdV9pZCI6IjAxOWYzYzI2LWFmMDktN2M1Yy1hN2JkLTBhNWRkMDRkMDFkMSIsImNsaWVudF9pZCI6ImlmY19DR3JRTlEwWXhpMmRaU280MVZiRTRmOHVnZU5ROVlPXyIsIm9pX3Rrbl9pZCI6IjAxYTI4ZTgxLThjMDYtN2I4NC1hYmY3LTkyNmIwOWUxM2EyMCJ9.lKs4rGKLaUf0CJNH3vWzo3RlFRKqnWQUiAwLdKWIXZLAIsg_98O6XEVtNr_y5a_U8taXdxlleSA03ouOub7zjeot3murivEpNq2ubYmZbexJWhojDbwIt9M1C8G6wodJaR9dTcfi0MMnyotuMOt41my1OnjNfoLxcgsjrBmzP_YdPDmTfYkBvW7petrxJRpjq3LX8BpgKbYkAk9uVBi96xxwn5zM9BRySZlcxdGwGP2dSlymA4JR9hhShjCaHwVJXdCVyGduOOhjF2TzMQbTAc6eirFVcGLaLG1cYH8sqBrDiZ7xT_EbXuALW8_uKffzfww3nTfR4eyV0AbR0t85wumSj1IqkQ6bSWqXI6s9qjFaMjm-jzm5ASCk6RyucQbdyjvYSOy40MKCjHW9lb0XiKCjLE2zcYuwLh3KVq-YHITPOym6fp4aUO1nZhOMdUx7zvqqOTD3Fy6_75toYBLAgQ3es2aZ6QDtiZLIYcxfE_t6AIeoBRpoP-ybmnrnNeUsASIhyn_-pceKkrT5ic7hHiEntpKC4eusybGi5yxscJID1X-p2QGIQkjUTEqrR-SpnuQcoI4npH0N4QlGpzfd1Q8a9MntY0Ct57JtB3Jo_3e_1EpEWo5H-dRJuKedf4tqzI_5-br_ilzUMUnurWJcEO5YLg1VXWLTEeR-dWwdN9s", "refresh_token": "eyJhbGciOiJBMjU2S1ciLCJlbmMiOiJBMjU2Q0JDLUhTNTEyIiwidHlwIjoib2lfcmVmdCtqd3QiLCJjdHkiOiJKV1QifQ.oxQNBolgnZkZ-B4QnccdDSFSEidiCvuyKsL0GvRfXVGzZVPxD2Eu2rxbuHnyzFrvkwjP546oMeGvvl7HhimSRcrlt6BFRLEJ.tcqoVNuYIzEdM96cYjK7Kw.KvaDq4K7WJ0nq_uSFJuC0YhULxNwzprH9_iw9D2VZsJJdaRlpjH0ODuMccdrOIcNQh3dwQE67V7mNEoTpf7viNchgUURoYssHQScor4O_XvsG5kdg5HHigN9fEO8CfEeRja1gdxoeY3mrk_kZhuOONNZ4hYceGONblwdLjho48qSOMmIY0N8aQHm7cl1HLdJFXjGCyTSe4-44JWZ5rdSUuXM_Fdtd2JzTqBu2rOWCQUD7Kfpezf5b3oKqO0kzW5mlL-NEr430UpLCZZp86Chjz80xlRQoWCiF96ECl83o8sqkE-4-dAJuovS8kMwtTsdCe2EcI-UpBFWjvxFjpbnsSXsS5AFgv5bETCixmr1sAlMspxlrLiaPS5kFw6bN2Q4en8lz5ZwY_27ZXFdHTD_cgXVsY_S9i0d5XA9rgkoXOyaThU88pIS0A6VUsx_H5qgS1p-Ghve49UqVcqY8hlMSxWCJeWJ8_KFzqqQ49j1VseC9BrD1ZUM_f_BNhvwKUuRJnHEh4qqIMbhdlp1-464oonMbR_XNXasZT0EoVTPtsJKNTfONR41dfkt2ggwHcPa8EkmjdjzEipionwpUwxA7LvOfL9umC6GBx_D4v03gqt4SKySbgTtmXIqudmqBPa_ZXoLuC2w_OjAspEmqZLr6iN3alI95SD_nIKFP-eumXpcDFirHZDvHCwULz5JfI_n2ToZoMGKvh75XBldMD3OP4Nu7RsXCiacEm1OsgLtQPEzjTCYLnlX-5VXXUQIHYXAMNe8Zlunaf9M519yCrbBNu2wbboi-KHnSRtKh1XqX9yqks30CNCQTgRtw6Hnw2DXa9PkkRs6x1slyWSLV6dmnIo5gJGUVKnrm9jonYAXaXcHVFKAswiXRVLQe1mAGPW46N5kpynfdz9gn_4DmCpBr16OjZoTKbhJjZU7rzIpoglcXPno-a9b9AK1OwvupoDCQyqpGNHg6pE7A7LuyI1HTp-zusBQ0L_5c0aZNUDz6HG5kvyYTN-p7tSwavmJHjg-EtFtUZmlM_XmLjIBNpSf-hSiC3gb93yblu9kuVPTd2Eag1mChUjuAUYY5CZYGtIZpNJxkq39mVzCdyXLwTBElbVizoTAeVYNGRHBuNpC5K9Xdwm9fwc-7_pGFf8j-mhG2V2gzOAva-2Cys_E0PTVyG4bAYglZqT3jwTAfYEFKxb5Wb2jfqYR2Puj-VX-IK-8QDKwYXLG0XpBqMI0tf6zZjNDHjkin3Bnb8wJ8OlZjjjcP0RypFJM73oG5J8w85I7IbZrXunDN13_ZalLRySUhBWoJSk0_EkvJ10d5_02yrkPSiMJn1iv1nQo9jUXRWsg3XXt8iO8TGVn-pmlfaTjemGSnEowFQACSFlNzxMJbjpsFdeyGh10i4VjpgZM147Vv1l5OckLK-x10L96Z2nN87ugQPeFvl8nbih8rPOw9WK5PFR9QdTsFXR8WQ0vQBONRwMqs7G_JssIamZ-CLclpF2vLsNC33GptjfuYYfVSfeA54ubvKInbHsOEj9V9mDwFcJ9fCk3rulxY3nnagnSXDDOesGNcLOnSRr8DxMpo-iKeW6RkxE2kP_xGL_NpwcMGaox55VIycHz_-k1OYk2EmHokX_bCnX4amOaPtef2J7F-kGLLWorK2ht8D4Sa7-TsIDHG-iMjNvHe_6Eo2DOMWu78hdWV_samvfd4UkIflaOZ9W9UV4bNfoVpzlykVTjt1hm7t1VhnSVO22OhVQsfT4CPsyZ26lPR7fMrDBqw327xcQlvCu1l_kE5PUHTYRNom9gxzETuRoWGq0LZYQBUkE03LUFAYzgar_eYQHgCxjwlTZ75q4u-WUbCOGQY5yYQ5UKFglkBmWUSr42ZjnR60BdQnsNe0KYOlB5GRq4ZR0S9tzGmWS7ExGB4sUBa8gQ1QAQHNiqB62eXE0y3lFyGPO--FHuqqIsHukcdK8byJrxn5ebOw2STeEpbTIAMhOzO6gv2pRX_reGgsDAX6CrXRPZ-nET0FOW0DpLbLl1oGfILiM0SzLwpXgl8hTRgzxD4FzgWHCifqo7t47F_QfgEo6Vbw6CYtqRlvBXw6RTkLh10YoyXboU1IplH63PEt1oSBKegZWFOxEwukUA1I4f4fYi90Vip6wx17oSlLDiAuUb2F_N889QOxulSg8ZGHygAH9hNjKhbC0ydg5gsuOHBBaBrU673itvt3j7JM-nadKcedT1ovIETGShOSeIC2g0qnGxQIgfBzA4NHIJrscLzhHuHJK6I8kszJyf03342i0ia-Gqod9jyeIpXjUoveoWZwRtertSWfVR1i36AZ3BkWP9zVYh6FwK8xBw4wHVLPHizR8uiHz5K30sHv2cF8mlULZR6d-3I_ljwU5w3ZGJTir4cACTxjt5wQAvoKU3zVHLDu8J3PIIHtJJ1OAsDoc83MDKOJmDbYxbiW_5IWiSEAEpUC5jLlg2a2Xle-6VfaXazI9kg-tC2aTeI7zKWglBna8HH734-3VwGMMUV-l7N-x2IjEk9JChxDH8AzJhDItdaluE9h6C-llRdRDOEW47vP_Av55TEDrB78dLGmPZDSlCA-Vi0sSyb39uUTfT3EQLGQE9HCmL9PWoShuB2O8wt_ltEgLr7a-oF_LDqUbxy8iZxzwQZJtUW8UitzaW66innTJL1HHp_pxTEhf-eXyU3KINSp0-txDo3pu2zJquMXPzeowKfal4Dzx2R4t6HvYB2vZD1L4DQyzZr7mtP3Jw0biN1ORoUcHVIhDSP1UtPscpeW0Xtug8ZvVFeL6Si5AhcSHj0Tcn-igNWgCbsXMeS7cGZF9Ua1g9n58oah5INg.yjpEsMRfq4nWggbYdifM5mYFB9hAH1lJJ2Tb2cM64OY", "expires_at": "2026-12-19 14:03:04", "scope": "openid profile offline_access live:organizations.read live:aircraft.read live:schedules.read live:schedules.write live:members.read", "if_user_id": null, "created_at": "2026-12-03 16:11:44", "updated_at": "2026-12-19 13:33:04", "is_valid": 1, "invalid_reason": null}
+    [2] {"id": 6, "pilot_id": 422, "access_token": "eyJhbGciOiJSUzI1NiIsImtpZCI6IjQzNzQzMkYwREExQkE0MDg5RkRDNDNBQjNCQ0M1REU0NTU2NkZCMTEiLCJ4NXQiOiJRM1F5OE5vYnBBaWYzRU9yTzh4ZDVGVm0teEUiLCJ0eXAiOiJhdCtqd3QifQ.eyJpc3MiOiJodHRwczovL2F1dGguaW5maW5pdGVmbGlnaHQuY29tLyIsImV4cCI6MTc5NzY4OTE1NiwiaWF0IjoxNzk3Njg3MzU2LCJhdWQiOiJwdWJsaWMtYXBpLXYzIiwic2NvcGUiOiJvcGVuaWQgcHJvZmlsZSBvZmZsaW5lX2FjY2VzcyBsaXZlOm9yZ2FuaXphdGlvbnMucmVhZCBsaXZlOmFpcmNyYWZ0LnJlYWQgbGl2ZTpzY2hlZHVsZXMucmVhZCBsaXZlOnNjaGVkdWxlcy53cml0ZSBsaXZlOm1lbWJlcnMucmVhZCIsImp0aSI6IjA3ZjAzZDRjLWZjZmYtNDcxZS1iMWRmLTViOThlZTY5OWMzZSIsInN1YiI6IjMzZjUyY2VhLTQwYjAtNGMzMC05ODY5LWY0NTdlYjQ2YWY0NyIsIm9pX3Byc3QiOiJpZmNfQ0dyUU5RMFl4aTJkWlNvNDFWYkU0Zjh1Z2VOUTlZT18iLCJvaV9hdV9pZCI6IjAxOWY5MDYyLTI0NzUtN2QxYy05NDE3LWM2YWQwODBlYzMwMyIsImNsaWVudF9pZCI6ImlmY19DR3JRTlEwWXhpMmRaU280MVZiRTRmOHVnZU5ROVlPXyIsIm9pX3Rrbl9pZCI6IjAxYTI4ZTg0LTJiOTQtNzRlNC1iYzA3LTE3NmY4NDdkM2RkMyJ9.fgPQUkgkBo8xbx9zO5SUluiy9p-9TePRIP5yhNlIWzLZzFyym8kBMhwApeBcRHSok1sopWxqcA6xDEomG8nngXThF3-GB-0mBlyuN8vDOikQ1rl3fj7tfidw7CQTA890QU3cD9BHaXKbvN5buELd1jeGLPzMrTXDIUXOpA3l3G-2cGfKExP5sE17jO-grkJNM__DmUs2VYImOqdTjqByVnpO3M9TfQR_V5KYbu22Vwxi7zIcVUBGbUwj8jFPRJlCB-vu92PnEBY6ZnCh8TbNn-MndEuqoD07CR2crS9GtfkMp04Xv8Hlk38vcRLAbEBnjuLhWACaxXCtz5hwOikbbEezWpLctYoJCOPBWaGhnmt0-H7FP6CUhJHkaLX1zN37WTXc5qVaueM4HnqZJTxbZl9VzF17gAmNniGT8vCQWUc9hqjJRswCxK4E_Dba0PeTplBr1v8k9qekpod9lALbfffbrW1m56yz5PUmZvh-08EgfIKAvgsxiUDKiwWWW-YQ_EG4ZoJNkilZXIk4BuWZCv-25mxwDtlP4D74s8Pqssn5O0PW6Kv55dzSRWVuHyehG3Z3_wedht6gRkE0DsPohO7KHHIxU7Uee3seMByPG9ygDhS5Z5lcnbzcmPzBXhRLAh7sUAOXF2fAapnnit43M6onxCG-TvkVqcTnNtVQ9MM", "refresh_token": "eyJhbGciOiJBMjU2S1ciLCJlbmMiOiJBMjU2Q0JDLUhTNTEyIiwidHlwIjoib2lfcmVmdCtqd3QiLCJjdHkiOiJKV1QifQ.6MMQv8DoFFtVgK_kBSHckfw8dLYGzW5B-8ztkHVaQm5QgC28FN-r_bd7bgX9DygBhbya1mnKQ7ADZ2qb59SEFjTf6lVZ__cy.XSbZRF0KjubtzYutkICQVg.UfxZzHwB9GSIPC5SLGsYEQDcDxvqyIn39J7wTfMJ_51ridZhe-fjvXnjnDS5guyeNQUkxzWW7cyart8L7ZpdoyzAfXKyb-bv993mBAcUsRRS7vHnP46es9IPek3WfAqJPNXBNLKB19qPM-Hj4zxWrt1Kpv4rtpS3xMJnXQrEQI1VLai5eNqNGNPfAsp11PHdilMOFXyVXuDP2JIOZo4KnH58d4pqJ7PMzW-6ANSdH0HVJlEInBqvwr70VY625LDBvG-KDF4JdVNw7R9c6j44-HAqjZQu0wd2pN9rJirZGk4TYawMVSpFdMoVS4KU-X03OyM0647i9TyIVnhuWlq-qbLADgjSl--Oov5z6KGxHlDraK1bQwmUNb8pNnvNxp9MKyMbf7WqN3CK8d07Exg1F8SXOKIpM-U4TIPV-5JID4bfvWhqWxHjToX39PBPVhaD_HayZSiha4CwxWX5ry7lqjwOgRBqkTti-ujrK1YPOI1ymeR_sGfFyWdPZ2mxzaIV0qFNaFKW5D_pRSqZsUMaNH5cPXF3UdlzOxQAhH6qr0kB0XROd4YVHkri6xYBnsWSf2VfXgXCSnOxgElLuMn0vrs2en6tLpYS6f7tD_d4IU_xpiB-9p5Cjhw9v2FsNzmO4k0LNH-HtH_-J9vAM3_ql4folWjDVFg74TPrjpvPtL8PEUj8QpBhjygT9__sp9V-HhbwBVMXAsLYJFDys4mxk5fek8LhYHteBZggpPfGNkAhqoHY7FvdINFWDsNEBNnB8MkXwWPFIMSBD4YGoFkJWToDmbYh4ZA4aDOzcnFyq98vkyBN_TLz3gU_Dhz9-jFGV6XKIR-R7FMulAmOmlaXds_ZsCtZOKMuSCwVas0r1Exb7lSrFdCXjXh35EpOxnSyTq5pDFfN7oCKXUO9bU_kyCAmmwo4EYsrZZiQWJVC7q26aK11sLFTJ8qtp4tPg034XCgWlNLHeuKYBrzWt3dsLvAcfFfELSDDN3NYUF64xvp7yHj_Gp0BeOpZbQlNwQNDUxcRiGF6nYwu17LUf2R0BIDOeDto326n1DlvV1NmniJQ-_Fpl_hnZbcyKGleGGgdTI79JkgkVV8MyzrkmbwR4jezguCAViyNzjREVEASwFYdqXJ_8Ubtmn0mRQw_8g0rUd8EBTf-fstfoz8EpXPZ5huvG2P5E1XKS_2svwmiLVM-khfA_16Z5Aeqd3Y29ravimLc4y6DK8IBxsmSN0uchTaK32SIVxZ8wuAnNIexThLPNsfb7kNztEeBxMLpJIdu4AZvemYrV5rzfiK2JanVibRqEHTl0hahU_qLH1YXlVHMFsdGSmdsRY6wft4v0l9aMek2-vE0SIaFKF3LLr2e9A8y0fFwERF_WtgS1-_b4WShqA1aattefy48w23_KaXjndctXTIt1QHHcJlOHoJwypXXW5AbJ7H5vJQhSTEus70caeFq3F-a12PzdF04vZMEL7AE8F2rGyYLeFlIGMCdma6WK2XXDUus0Khh-tgL494rI4S4AZqh5NCqJXN34gotC7PkqnlaNAUaIHd6PfCksRzADB4Oa81y1jB-t4vfKL4anmPj7C4Ot8CYB4mtw6EPItaFJ8YZGaJNeX_9CAMW_oPUXKBeDuwlEs3X9SkA6mRRV7lV495KVdi5YYhjTE1VLY69v5Ko5KTMtr5PbihzDX8REv0jpXnqM2FZBwdMS91TgNAybL_JOnnodeSGSCbU3lRZEjVMT0_AcAnf7EFZwWrgQvqLhvPU_i-0FlJMmUzvpKTuiTiYmqcxF7hoGkpXevPk1-whvk1U2aGcImT9gxSfa8fESa6FNCQQluHaqEYS10VXILskQZN16lsiSK21_obFKGGrV6-pDe1-ZQc4wmE-pFfeEZbNgMJIWJb_N-BIOSvFNU3NgQ-Ntd8ti22BOOrMNPBn1cdWyUUWmjToOqHIwYeHUDARByx7KP7OTKGXlttyezuuFb-oUxVoABxIGHVkmlvxAUnLHEHmAT5UBfsSHTJRrRRfwTrACWaZjJ04CWFswgItuFddnZQYhjdteJCDTAOyTuZfHzGQVeK3AYXhRIiJqDamLjbZKn2B4cRgOrLGFY6qHgVrSRjBDkxiWNOu22kjdQWUtKR9JdupdFNGGt3s60vmouM-_xpyGuvfDeebw1jZXDT8To9DPS_pxo_33YG_ZHjZ2lMRPOv2lEoY-woHGvFrgL9njtyZj5_1gyLqm2iZLR0y1fr5MB7E8IjO9QJmq4dGO9qRCE-PMJTzIWL6GyoY6hv184SRm1CIeYhkdnhzkH_VqSbSuiquMVA3yrz0iKmpJMHPXU-mb5MbxeAzeI8dBAzFMPqPhke4P5X62hzRZOIm5xZXZp5BKjIFd1vtqc8mmzop01gwcsM706HORGK4i6nUBbU0yoICRcPyUUdNp9ABIdIiiO8a8yvIcQZAmZk2_Xt_I4NaNqa9BEDfQJYF6tdU47BTU6d5Pr0SWqS9krHL4OShikovdfelWK_4FhFSXp7uj9XN083YQXYpS4knC_DTbO38jjK1VLhzD1uRdzNk1TjYfq_Q0KQjNKPPrYw7wazrkvtusC-3XBGpm2G51Y0-XG9kdCulEZSvGBf12ZUN_4R7LSLjbA0aT0wBsF4qSWCbUJmh2FGUc5agZAww23jmXJUO8VHFRRU6TzHkKjAR8MUzVj4pplAEKipXm--8FQNft1clnOMQgq90XtgKHSxH5bfnjyEId0Vk_8X1A3tb7KJ-YNWSGg_LfG8rwRx-KJ3T2gUWb74FPhsqUHQCKht5G9dhGDH7UcMIH---okQ6_bIuWmvYe47UXrLYTuyIeSuz7Q6H3bNBo8Ugbyz_v7RM4hN6bKg.YpvsVb8Z83ZAR7Nsv-WhfoAp_kv51ARm7tWbmJSAId0", "expires_at": "2026-12-19 14:05:56", "scope": "openid profile offline_access live:organizations.read live:aircraft.read live:schedules.read live:schedules.write live:members.read", "if_user_id": null, "created_at": "2026-12-03 16:24:05", "updated_at": "2026-12-19 13:35:56", "is_valid": 1, "invalid_reason": null}
+    [3] {"id": 8, "pilot_id": 967, "access_token": "eyJhbGciOiJSUzI1NiIsImtpZCI6IjQzNzQzMkYwREExQkE0MDg5RkRDNDNBQjNCQ0M1REU0NTU2NkZCMTEiLCJ4NXQiOiJRM1F5OE5vYnBBaWYzRU9yTzh4ZDVGVm0teEUiLCJ0eXAiOiJhdCtqd3QifQ.eyJpc3MiOiJodHRwczovL2F1dGguaW5maW5pdGVmbGlnaHQuY29tLyIsImV4cCI6MTc5NzY4ODk2NSwiaWF0IjoxNzk3Njg3MTY1LCJhdWQiOiJwdWJsaWMtYXBpLXYzIiwic2NvcGUiOiJvcGVuaWQgcHJvZmlsZSBvZmZsaW5lX2FjY2VzcyBsaXZlOm9yZ2FuaXphdGlvbnMucmVhZCBsaXZlOmFpcmNyYWZ0LnJlYWQgbGl2ZTpzY2hlZHVsZXMucmVhZCBsaXZlOnNjaGVkdWxlcy53cml0ZSBsaXZlOm1lbWJlcnMucmVhZCIsImp0aSI6ImZkM2QwNGVjLTQ2YjYtNDA1Mi1iZTVlLTdlYjhmYWFmMmUxYiIsInN1YiI6ImNiYmQ0NjMwLTViNzktNGE4NC05MTNhLWM0ZDUwMDAxYWI1NCIsIm9pX3Byc3QiOiJpZmNfQ0dyUU5RMFl4aTJkWlNvNDFWYkU0Zjh1Z2VOUTlZT18iLCJvaV9hdV9pZCI6IjAxYTIzY2NkLTBiZDYtN2FkNy04ZWY5LWFiNDhlNzgzMjNhZCIsImNsaWVudF9pZCI6ImlmY19DR3JRTlEwWXhpMmRaU280MVZiRTRmOHVnZU5ROVlPXyIsIm9pX3Rrbl9pZCI6IjAxYTI4ZTgxLTQxYmQtN2MwNy1iMTg1LTk3YWE2YjMxZGUwZiJ9.D4ZjLVmqrbF00jySK195NdBNJ5cV1dxThGQpLqb7-AokGIngjrH_wzzp644GinMZ-UN0-YIPBKToI8ZkFoTDhMOWiVaxLa5BR6N5qkE2EGmH8MSBxQfcWeo83Y_QYJjAK6gPKfqfxv5vMxkFTZXddD9BU4bO2Jfq6dL4xOEpXjx5nBL87tStYAkTywbpjYv8ehbSwui4b3vykUUhfLuWx7cSJLdujADlBobWmIjVjtVaX49PKIIswT-oZOBHoYbfFWARw7oyAiZWqCYOdNU54f6xWHC6n6vmr3CEw_3gmNb9Q_NzDPRuxi8TQvCYwht2yriE6hhCWKo3xl0x4PvBw04tRg3oAWl1b8gueyRp8MpuVIWFvPeFAj0aRFQbZ6oxhb_cyzotEV-kPtPtQfaqSNC2cU6WE-qPE-QqLl6llP9RXzO5qo1KFemfidokoTD6rQ3LAM4p-OHhE7nWVUEDVgbOU4FSabRABwlGbV3ifRlYMWjBpbHZZfj_kYo7mggeKw7nheyHyLxlERpJVFoU6mwxOTyYkzh5yHSZEcffEt3d97U_rF4fq8whv_YlLBeM9JyKo2D63LSQjy5ZtwaAZZdMVoo6rXfQt0T1wNzi2sBKdVUjLfMz_yk3UwH-s5nIC3J8XIEcL-vdlb_u61i61QUcjQjEk7-LqFCavOnWzmo", "refresh_token": "eyJhbGciOiJBMjU2S1ciLCJlbmMiOiJBMjU2Q0JDLUhTNTEyIiwidHlwIjoib2lfcmVmdCtqd3QiLCJjdHkiOiJKV1QifQ.SIVfyAIC2aMT4niNwxIxbmQC07_eJTjQlOC8ikHoCijma5VoFwu52v7RmEV0I4GzZzlxtxIgxPXYaszpwZHAuffhDgUbrgVv.O2onjGvppUTPmGT7mYvj4g.c0JjnbyyZsQuiijXKm79fHWBWqmOahNQJNH-BV5QEA42XHP5sLAhoyrkxaCNgdYuzgrTao9O7he5_VeXJfrBl_NwwkGUUVr2OZrmWPW32PDs-qTM-m2aZo5oTjvxP4l0SQurQCGsJgyEa46xhnbLNYy_ebn9JnEarW8bkt_otiMWGv63ocz_s7OU86BtDaKyT4MhQTdU5uuEM2xuLODX5dqRKFwXjsfwKrzScDP8AC2MfNDf9wPwAC2zvhz75NTx6ZnVPnAaALvLIg30G2YG0Me10jJJIwXTrRsfFlKj8TpfydGt7-BtEs2voafuU9ojgIIsM-XCLKfVZ-vLYWhgy6GFISNeumttVevVhr1sP8l9Qjc1am0Tbe-gibiwX_XKjyFK1HB8Q1ZHVFPZ0lqtbMX__zdWnxqA23BE34wzH8ZRBQbNuX890UzkIRUopG6bEv6hlYfRE2B1orc-VjQUYzbIEQmJyOkuJfet5wxg3X0U85Re-j6M7JqshszY9Fy6crE0qi5qkQDh85BM8BerM_EUsaW9cHApV8QyJUpYpdLXPm2DTB5lRwsRF3RxNjEqoxDZ5oCJKixRfGrZ_PI39-QwlzhIysY7s7UfaqlVRMhFtFhJaAG0N72oCZsDt66Pu55In9zB89GHlOOo1tuOqP2rdajzXtxaAjAoF-RT1UEeEpNf0ZxXVGVsVnLmZ_476Pl9ihCoqvLTdIitxK7UWgVm4Am05KndEtdfncPA3Le6h8zNmxJjrNdbltdDbQvCOL93q-jBmrX6zgaPmkL7vY_xvrY8e3cRZsmaO2GcpWXbsnn8Fcubilch3fZuXNAVA3P9o63PSk-mMPmYApW5rUpM__0kfK9ECIoITQJ6gljN_B6bmJfswien-Vhxl8GankQAdpApHfDQFqy4KT88RAHJfLqcgc47DSAMr_Morp4jnp4xKR1ScF9y28KtDstLdKlzUE5gn_vQA7MrKBaTjOtMG9vAlWxNGzxWOr76_Bivg7I1HZfBGni5N6-pnT4vGGYViSST4GVOPub7bXxr1innysnOhlVNmsVIq3iVOxXf3JKtaKDjKxVzgftiflcQNJ_loeHEvjIGEndGpM7vDEbO1waT5ML-wvllOdD6hI95pg2OO1Gk-vQHMJ4584OUcBiihmkLirUtK-G39ZPY3nF56eS41NAEpkQkLQc7udDypwgMgsP_m8M5a25hjAYsMT6vHTzvxyYkFUaRUg9X7-dFxh2wKKS004PlnlaIQgVZ0cWbDG0FR75hj_uq9wzsy_Pm4BUEJ0ez0IA0p0LrSFQLO_Dyu0ljnmngS-KsVIpiPr5kVUFi4E06SQAotjaVB5iJWDKqXQcu6Nd8pH6wTsam7g05-Vu4XQR3eRN1EtzamCAgIHIHUVtK7werldeMQs3_niXjCh9PVFmxaSMCNOXBtc63XKt879mJMhnoKNbAnFfhlJc9bLDkaaNrlcPG2LKGgJnIMdS5iaoAqyVJwEm3B0Vi4-UMOPUM1K77WRuheW91gZ08mAN-4FgxQ2Ss6lz89yXswusQOhnF_T5bnisKOAS88WOUdSS4rNPTk7Me4VSi4bVzsDLJGbDfaI3FHz60AhrD4Ar2pln94i1wfisNXQ3yB9WkmWas2snsNXiBBr6a5WyT42GJYbgiPMXsaseoIkCNSDW6tvFfIrC-iFhHC7U9Qp2XYqSjNuETBBHy65H_2fsTmMfr2iZ1_ePNuoaRdN08bvfp9COXTJIk6W6Q2gjXnmLTt8ikYoCReI8PMG5DqAHYIxvuQRUtVOR7oi0lZaRS5vKnzEtV1WVo1oXj1K52lcY9OMpj_dynFlY98rdpRmR8SADF7bEE7S8MpIiHuKLSfDGJfECnTXtGg9btUtH__o7G7E2rbJaWrs4FgNVFWNwpklCn7NDpX7V2i4o-Foj5TBOZNBFsFrUj5NPA8EjPgrquiCURSVxoJHRe6Hj0lt-jxgcgNry-2o5fawelVCC5H7FZff3GnUP_6DuMfJDxHHPpFuiSsiiPciySXGE3qvNSuiJU4nxVQysVBrh5ytWEok9Pr5XLeLQ0fQO2tKq9SEwvWDtVfyllytz97M09gYXSREED0Okd8QKSIR_dGM9AtJu5TRS2yFASWY1WAu6MQnI1_TAMbQp2LOQ-R8ov0a4VVDNhJZFZz-XmbG8pSLSPtuE1HyApHVTLPzHNVLkjaDN5uDr376QM-1ygdeikFu8FJIZ5poJoJSnQ-TCP-qtjG9SV2KGfqM_5cWFWpPjZGrd79-heF4Vjn2HgzC22qIngDGsGSSPjYWFZqHay4TGqBwmzgnltIGvXOtO3ntO367HTDh9Fs4PkAUltadmsjGLGJKcNwNnSeGYcYBMhV20_xP0d-8whAxTMW5o3a4kWNm-CJW2HjUAfPUNDDFZM5Hk56ynwVPuE69LfECsCB9SdTE_2BBzoQCzFOTC1K3oHTI_9vNIx5vIVX7sQG23WvvS5bYBqiqrTHJRu9DhVALJUsSipdG8m8e-uZgHAdEJGL5f56h6XC0qooVlaooF3uTDJmntVqA6K2mHRkl1AM1ZvTVT8W47Vw5e-aWzaUrde-COAM_iR4TKs4I9CI04IjIrRyIi31tpRBAxdhldWJ_JSs3Pk0-AxUMyhwZph4yFZnPvcMmybCunewin-FC4NFQASWKPkIR4zYmLN-ssxfP49ESXrNdzZu_z9W6KBz3vcdet2g4Lx24K74RfJPOLRxOjvCCuF_Ok_XIEV2gEYHVEZS43TpwFvHzSRzvq7aV-idOkWXgq4JGuuAnjQ4pXH-l_eQHbjLjgu1RHYbmAg2cuSx81mrNOY5lROZg.-jimmPLAQ4F139lIu958R2hXknRoHNAPczw5xJ0HzhM", "expires_at": "2026-12-19 14:02:45", "scope": "openid profile offline_access live:organizations.read live:aircraft.read live:schedules.read live:schedules.write live:members.read", "if_user_id": null, "created_at": "2026-12-03 16:46:36", "updated_at": "2026-12-19 13:32:45", "is_valid": 1, "invalid_reason": null}
+    [4] {"id": 11, "pilot_id": 29, "access_token": "eyJhbGciOiJSUzI1NiIsImtpZCI6IjQzNzQzMkYwREExQkE0MDg5RkRDNDNBQjNCQ0M1REU0NTU2NkZCMTEiLCJ4NXQiOiJRM1F5OE5vYnBBaWYzRU9yTzh4ZDVGVm0teEUiLCJ0eXAiOiJhdCtqd3QifQ.eyJpc3MiOiJodHRwczovL2F1dGguaW5maW5pdGVmbGlnaHQuY29tLyIsImV4cCI6MTc5NzY4ODgzMCwiaWF0IjoxNzk3Njg3MDMwLCJhdWQiOiJwdWJsaWMtYXBpLXYzIiwic2NvcGUiOiJvcGVuaWQgcHJvZmlsZSBvZmZsaW5lX2FjY2VzcyBsaXZlOm9yZ2FuaXphdGlvbnMucmVhZCBsaXZlOmFpcmNyYWZ0LnJlYWQgbGl2ZTpzY2hlZHVsZXMucmVhZCBsaXZlOnNjaGVkdWxlcy53cml0ZSBsaXZlOm1lbWJlcnMucmVhZCIsImp0aSI6IjJhOGZkNWM4LTY4OTctNGUyZi1iNDY2LTg3NTMyMTdlMTUwNiIsInN1YiI6ImE0MjcxMmUwLWMxOWItNGQ3OC1hYWFmLTI5ZGI5NzFkYjY5YiIsIm9pX3Byc3QiOiJpZmNfQ0dyUU5RMFl4aTJkWlNvNDFWYkU0Zjh1Z2VOUTlZT18iLCJvaV9hdV9pZCI6IjAxYTI0MmE1LTU0NGEtNzFhOS04OTQ4LTJkNjg3NjUwYjYyNCIsImNsaWVudF9pZCI6ImlmY19DR3JRTlEwWXhpMmRaU280MVZiRTRmOHVnZU5ROVlPXyIsIm9pX3Rrbl9pZCI6IjAxYTI4ZTdmLTMxMjctN2VhOS05ZGNlLTRkMjI4N2VmODc3YSJ9.uCd6FHpiasSLPcCdutIvlVjZeXQAt12XSzC5ASupfPMMj4THHG2Tb6ewmSuAb4Nxa-WXT3MjO7RvDzL8XB-c6x9xns6lotS-o9F-_sz0CZTxuX1wUrWZZ5derNYf_5WHslO1TOfBTwaA8Jtf_CLheMrI77eZe1HBWS5j6oDdi1sIKnXVVYPbjfjP0H4dQF1g9hGsc1Cpg36lv3_jBojNaDUtV3KBWYCFCWL_kLHwzjDrxgYEMdeny8T7VgF6rbjObxWAvxeEi02fbuzxAcTy8JrbS--C4CYVONNSri_xfqVpQqW98NkPx5iBbSGtBmuHclwZyELTOauTR6hprGNc7_9YuQ__Sl2ocxEff1gXTou7xSAbJbbUVw6c8p5dItaYfstfTNUJ44yKlpp4yKIEke75F_fBYeZClhXYo0BwT8DwEvlMIYZNxMoA1g9hbaOcViU1Ne43PcExsaYGVYOl8ML6aYjNj0oX-6BYcJZsNrbQDFY97pnLtXF9t_iw2hO-ZdHPDAUjrAcM60VXT5KTFg2i39I0Es04XgDciXhbBFs7x7AXZFRayx1iVpRIgyiyPC8cCwPNigbRs0o3jObVnutMzt5pqV1ziawkLePUr0tEyOVRALLCmFdBZwfYnjADw34cgxbukEZfxzvsCVFl4N5AWUSBtOPHKTWqq-l4oX0", "refresh_token": "eyJhbGciOiJBMjU2S1ciLCJlbmMiOiJBMjU2Q0JDLUhTNTEyIiwidHlwIjoib2lfcmVmdCtqd3QiLCJjdHkiOiJKV1QifQ.hQQscbr8hJlTMrGSY-cFgLceYd8t5j3E4lxcO2iLBiLJoEB1zp6MXzlFfipJxlHLS5oaZUZkzRM9sWvtlgkBzXmf_uE3PIXw.hqFhF8Jbnjy7WUrGewUetg.Wmq1I7bghyN_882xGxkTJ7tnu4PkJhJtaaa59irbErZRprTo11cBjecjb-2zHhefM4rRlCQW7kxw8i3VVOGPKTcFWK3hebUWYsolYHMJzRLdhJYItje3F-KaqsSrWHy0VlQV6zMFkKznUi5MJTye5M5nCWFAP7UbO7ik5J-DoSTibMXrkXnBBBGEF5mVMHX6ybbSGk3SoIqb_YAm3e29GiJ4h9N8LZyUYmTnQ8dcfQ_274oh9rf1U1V7qCs3hwtHs5laQstfbLp7XuLe-I9rJunQkGT2nbe-OX656PcznbdNyCH3ICbRBMdvTpvKqwj3oQznSI4_IXfGV4ozkIsRt0-lKr7L5GAByjg_2SC4JWTResyZKhRxAidNIYzg4rLlLsxF9G6SPZPJ964PFch9GoaosRPkvrHAAk2oW-v46McUN0l8F9jZ_6JIDacxL3HMiAffxdQyuH82NyTMgV92jCIXRaB-7zSkEJVn3_b1VeXYQF6TJflUryu1RywGdcQDZLboaM3yS5tDU1m3om-xHkmO7v-mcZ0-QZA-5boJIuAzOEE7ELPSiPNZYIO1C18bz0u0TW9Y-cEnCgEN24Mkh9wpgf_I6uFxCqkSWi1fQmVLt2HjeDhxKZRRFiTZpBjzO33odo-zvKGUGfuxEKYVMMjuG_Ufbych9tumyF06f5nI5GefxFzRWEeDjpNtPyxvld1LYsZayjpSs5UefYF-2Fij_Lr575Yk8FvITckxMVO4Sz0KWt8kwmTErcXN7WFQy-PIXv4M7h48sf4zvESHM-G8rdFpP4W1YTn_AGxGUrBWIVOzGm7rJ95gM1GLyHREDDtjrqjPrNrn23aWt5Ht22My7BY4Hb-oLpvMeDD3gUMFohA1pIOfgn2bcgHIfcuCvfL5qGMEokXqL8CjgGMH8Z7-uK3p9UEPv2hZXg9H4C86JCu9pdMf-a3dikjyBejMllJzEJmXmQQYP2HAzajehWbYpkP9X_T2urxtzxE9pP-cvqQwc7WnAaagA3Zofh4Z655Z-UhTz4NE7TUOMmRyAj4FuLx5hcYEThFaXR1yY4CqLMgEJbZ8a56IjOV2dBUE3rPmdWl5ZUL4vGxftGZkAubF9DdjTLlCdEpYG-j0emf1cZNzM_Bi3Uld6xEkLn1Vo1j0v8Dj_IDNA0Mn0G3u3hIGCd5L0AKX2OLeoKpCoqUHGrLoY7A5W1uIW0k8iHrgNR3aJhLvWrfZBg-vmOt9lGGRW2-OdNpuSlzz3qr0036Qr_aRXjnLDy7eoj4nsEoAlN3XN7pN5UB1Ra9zSO5dzGd92eM8DpDZ3XlCps5swAfnc0RCu2CNJdgwnZPFMk9DV6hv5hIwFMANnmt1zeMaBD-Z-20wKtN377Fh_w2crVETgFDhhJ6B5KPZmS4axsdAq3p1SOKNRuJ7YxYkGAIS_L2WNms6_rq_tpzXyKDxpBRl5jVvIDBYOVj5pml0txVCVEi5bCh5S9JLcncMLxE7NPyoHk-tJJAWmiqvx5uEC-aHg0M-rFayTcSv5OU9ts_qguU-P972oh6MVaAHZkgI6FB6m6UW2JxXc6NG4F6DsJhU4InPb_aYSKOrKSaqpN1US091ugopH-Bxq3I-gN9NXTov4xz7a3T_AtKdifzJJEPM5dXOYMLKMzE_0ab_e7hDGRX4u-hVgtcmH1nOCNszqUmGz3_xlqgMb495sHq8dBl6B6tTTZ2PfZBuNc-_jdvUzTH42OkniXpmUNc2QKBxQNfNdLA--AQqw6TIy4UWzClDliu-x4lGOUjYs2-FTfFQwOsgtcuZZFoa7nNmwk4YI87t6YXmu95XZxNb7LTkpCwbMEAVbh1UVsjSAKWZR6yAeW7Gs61V4UTan2ct8O-b1VDhR1k-iVnRz6TeRM0fF_O6ohLqg-IZdfPTdsNSSq8--leoUp1JJFoazMtBwBxE2WnRdMIREzRbu-P4yHiJ5RIOhy_TV1zfkSYy2wTpFz48kdxcSS2zWZQ6CPaKtItfAjXEQTNGEsgMsO_ICXQ1AD0cXbB4d-TvumsvoSHIKAkIdYYmCVkCIGn6OlfnGgvVmkb1_12RhdcOq_wisG2cPIk_HWeOPiHbL9VPPvvKmwOmnaYxjN0SnH4eL3w9lCLd98c7yHKCf6SVsr0BquPeZb5LtrITPcpFpvapCKa5jB7veEcrQAuQjwsUgC64IvZRJhhbZ7uYFuvuUkiNmacA1vcf_PFHyli7GYVBzp6EApBHyhcuQMVJEVwvbI0ADvPDzfYtRKaemmkDAgDfEDo9hgKe9OGskilwLv6t_bB6r5y5_MIpNCd0mIZ_e2WQ2ogc7Wr_LFUha7wdUnrdCWhz3EBXt2Vkpuca5xn9FAn98oc29yKMsfO7LizQkykYkoVeG4jtZKRKA2ud-UgCLDcT5ghgp3MeLBT1n4LTp7jalgJ3dDJunekolEDhDyJ4HjksMoZPmlXJ7SxpAVW2sPzaemb1VCt_CG0PXxJRLJ8lwafUkrqCOGc45vksFqE2CZ_8fx6QhQPGJ9gtyfyC32J9PXMW8Gx-xN21fn6oZfd1saBg7SoTBoAlmenDJgorDRKo5_SyuGK-QrzmWyavzJfySJa1nCg__SVyS4jcYkpcDl6PYV2JLD3Q06twWqgXrxj1ShmVzwxF7QtfKz1NfoQMbFPjTCZSSFVCAa0qWv3YZ_zv9YEfy7-ljNVrySb1SD6GXVcRh-chqEZVMl-pdK7V9Ad5MPFPB4bH0DqKpdTfgZYxrTHUNt7GQ6ohD3yn8pnMK9G5cBVCte5nbmVo_qdKU5G4juCc_bw8aYFK8vfsMmjHZgZ0Q_pKsf3lVaxTY7afog.h6UbJYtgtSX7ZLXOStYKVBlrzgbrtPpkvtnMuKB-SaU", "expires_at": "2026-12-19 14:00:30", "scope": "openid profile offline_access live:organizations.read live:aircraft.read live:schedules.read live:schedules.write live:members.read", "if_user_id": null, "created_at": "2026-12-04 20:00:51", "updated_at": "2026-12-19 13:30:30", "is_valid": 1, "invalid_reason": null}
+    [5] {"id": 13, "pilot_id": 735, "access_token": "eyJhbGciOiJSUzI1NiIsImtpZCI6IjQzNzQzMkYwREExQkE0MDg5RkRDNDNBQjNCQ0M1REU0NTU2NkZCMTEiLCJ4NXQiOiJRM1F5OE5vYnBBaWYzRU9yTzh4ZDVGVm0teEUiLCJ0eXAiOiJhdCtqd3QifQ.eyJpc3MiOiJodHRwczovL2F1dGguaW5maW5pdGVmbGlnaHQuY29tLyIsImV4cCI6MTc5NzY4ODUyNiwiaWF0IjoxNzk3Njg2NzI2LCJhdWQiOiJwdWJsaWMtYXBpLXYzIiwic2NvcGUiOiJvcGVuaWQgcHJvZmlsZSBvZmZsaW5lX2FjY2VzcyBsaXZlOm9yZ2FuaXphdGlvbnMucmVhZCBsaXZlOmFpcmNyYWZ0LnJlYWQgbGl2ZTpzY2hlZHVsZXMucmVhZCBsaXZlOnNjaGVkdWxlcy53cml0ZSBsaXZlOm1lbWJlcnMucmVhZCIsImp0aSI6IjIxMmM4OWRkLWRkNTQtNDA1YS1iNzFlLTU3ZDE0MjQ1MTc2ZSIsInN1YiI6ImIwZDhhM2U4LWU4Y2YtNDcyYy1hMDkyLThlYzQ2NDU3NDFlMiIsIm9pX3Byc3QiOiJpZmNfQ0dyUU5RMFl4aTJkWlNvNDFWYkU0Zjh1Z2VOUTlZT18iLCJvaV9hdV9pZCI6IjAxYTI0MmFlLTE0ZTEtN2MzNy1iMjAzLTQzMTYxYjAwYjdlMSIsImNsaWVudF9pZCI6ImlmY19DR3JRTlEwWXhpMmRaU280MVZiRTRmOHVnZU5ROVlPXyIsIm9pX3Rrbl9pZCI6IjAxYTI4ZTdhLThkOWQtNzBjOS1iMjA3LTk3Y2Y4MzEzYjcyMSJ9.uaM4RWgnkcMqXqaPIpi-4XjjJ4xU-Ko6tkuBBHRAJnk9lvfc5B_B6h5CYfVtezxIr5WR4nfZgd2okvM4T9vWYafg1cVwhW7GEZANhWa83bfXB0t89eqQlVw4RCDdQZferrWIdu_z8o3pK2cfdcNqijbHZhYLk8lh_eRyFLbZle-op9RznTlPKhDfqRwghvrEmy3wikV_xPkOtO0OxOnMQvV1TkUMt5XeY_1OimfKFzJK7BnNHPMRBOXCuC4Vre66TDbZvJ0hKdmxR7hdxcJ9IEDiyuS_-uFR6JKH1qPuygKs0hz-nkrrtozLJvzSCr3-ld2UYVJKVHAYeHXMRkXyrtuVXc-qDjM2kdtjwOQcCWKhT1zg3oqByJHjd_6BOaerq-O6C9W2X1xd5SJjRxCNlGiMHxA2jU93ytg0Za8Nycz1RQSiuz6qLumTilyFYQ4xLr01DNwkzZC1HE44wgyxMMUMEYmhHBC67ouTQqFPZ8m6JE1gRE1BBAwojSs-xEwecH8a8T8D9ZkyrfIuJCzjJY-aOKrk6CEJ77MWpPgq7-nsKGxkD1-FwC6cgaPLb9pgFJ9t5_QFs9pFSU_oPt4hUNCV8h9ZLiR8VT1dQIIeOKjHBxrhd_RqsCPlUoMA11xb5i_02INj_u-nvTy1McVmfSAimBhOkGy__kXmIuv_6Rg", "refresh_token": "eyJhbGciOiJBMjU2S1ciLCJlbmMiOiJBMjU2Q0JDLUhTNTEyIiwidHlwIjoib2lfcmVmdCtqd3QiLCJjdHkiOiJKV1QifQ.DNkN1VjgdIeF1ERhA0ddapUo1If8_ox71TpVTHpBIFZ29o4IjgdDUopDNT6oVPNqLKwDRkQEh1zAFrcWx-kQHZd5QLgTpZw-.RB76bwCFw2IZyxZYxqLlNw.fFZpfi5ewS317U6cdlmpzdz4wGA1Y6yJuoYX1FvD9O4NtsH9tCouw_qLdxAU_WIhudqW1PGODBaSpRVddVwOHtcyaHcK6B_obDfVYyB_hbnjdCqHruVI2ISQO0_1n-8ZzLRaPvtn6_FqoF6YJO0Xexic-rwpPsusP1I-PWf6gYB5z78ZV9pt80WUwyW_XcW0kWsBxSVFki0_EQRgd9uYQZG-pxFgUVSVl1k2sqKxKaBA3qCgmFApSSy4KXTebGZDCRWr2dGHutmlrD6LAChfkSCZHzKGUrUNzSHcaZ-mbDfWFXI4y4ivFgGKhd5ABMYCaGBK_HGO2_Lyc_BS6_FRHeM2aKP__2V0mp6Ags4vrYHF-BnBV-78Yxd7k9depJ0_hmOOtHRL528rzHyUuFaKtkQNJBLDq8PGZAa1LBLaK3b-fU5sd4-5A29tU25xFlEUpKyXag5O0Ntc6EXqygTdC93n9PDVcZYPGEMEFr4RQsG1kpuiAhQjJn9qWcoH49NwVsg6rigEd8IQW0X1425rDpYQG_rAJQP9__ZXnoRiYOfpTRngPm-EOwUbl5lC1c6vsPr8DyqAb3oZii-rf-FQGIj0ATO3I_It2b8LeSNax4lCLnZlNbFCpvMUjghU4l_Z73rW8p6xypYY2Up3rA-39rEkzJVceqwdmNq6ivAzIGoJ_hGV-2yljixtfuCyXunB3x0uCfNhCAl9UZqTCvfA_2xDaD_2EHNNiChFPbw4SKxOxIgRvq_j1J0PCEkUgwKXp5Zi22_ZnxBv0OKSxHZfWOld6zB8euyNCAj2NB0oXJ3wup-Z5_OCCdce82Wh-NJXNeYFDRoAhsW5wOaYSMp57N8w-yY_okXMcXQZ5gnaUXem9HNW1l3CTkvm98YcqdxI2US4XvB5Ok2QVacYua4Y69g_v98PQ8Xl3VzIK2_qtohGMzhFCKPAgsTSeCBSerpgHVEEeTw88CSKanGena8yqcIbNIX6R4bl31zem2aXM6BGvjlv1XlQluvHyGHnOSAfybZs4iPxpXo3CPeDLo-moZ1KMu_cFolHgWofuyKOr8IBKMOK675jveMraLiOYuejdVz8CS5zyN-FYNq1_5MJo1uGMP7k7EVSFEA6sYldQUNuJjuLJYCm9KEszYj_cNk91NHXSKnRj285g6OYrbnQoXFRh5UEbTUlL6HlQK7WZXFs1KpS3RnNsp63eFEVaJLh734GeYG9w1WUpNereA-Nwl576LDRTG9VVtWSWvlfvsldcCMI51j5CyiA-AGthSa8eimUVvaPgx4ei_cKrtrWcF72bvOMNMHDgzAkPzwB-Rx3dQp4_RYbtJ45IfEJe9intgzo0VNx3mD4X3GGvdnEgAXaREvp8MIAWZZ5_WmY2eg8wf5UurKx71iJu8C2eg6v04_jygGxaDg2Sh6N-iJzEWYH_a2N3iZ3aTU8Z50TvaRmalDxKPaxjaLCiM9vFgfi-rTnCOYOWNlx4S6Che2Y6U5h1Z1cL0LocBA7lZc4gp-EhDG9c_BN-YQRfcJl53c04izjUsI08tL6s_M1kwNeod8H1fI-YaabYFzeC1wo08RksIApt90LIXCqyGZOkoqYwSqEl1Dl3cJqueO46vF1iVWgZExsv43p-dXsTUGNZ8swHSij891JSo0lyEWgsvKQ5bxRNoujhLjIiArWR9ZjOn9-gYE40w_tP8UrKsF6TEORQrbUdzX3bu0Tg5ZQB0pYE6_SvJw0NUl2NOX275rjhm00dec9P6WZIgrJAAZCq2oycsv3LDcj68QxsF0NVrxE7WHPA5PKMmaD32VaYMia6Szi45Dk_eex2LmgxdqunCdy0f2wfMc2HJUM_bN_msghQtBoExhSeATrsEDfAJSFt6h8PyJdcNkArfQdver8zyU8GfJade7y5g6Pizbh5Bg3r509FvWkoLmo7jKZZYQJW5Top100hByhQSAOFiNLVYm3gdky3uFxwLgUxaedyA1LzojY1e0VBA6Xodlw3-V1CmqTEhARGx6Njyji544-UOSpSZtH8H89Dlp1DErPTvCCs9eSxMlUF4j0zoDi4unRjAEEvg_ziK-e6DxVLn6HQIqpwjC1b3vUoLSqEhVjEZ4SnaJrqtkljxXWkntv3HwRDSd90wIuCWm2kTvPiMNhrVvXP3x2j7YlwdEr1pMCvzZE_PhMHtQz46FbLl8MJWyqju99HRUEMS0O7BHBV-tCHLZyf3DIhPG977uqDWq-SVjeYCgzGPbO5ua2qkyCmQlWS0jq6r67hJsrAB-VNi_0Dmllwqs0NpTYgN3kNd7Zz--Knr283b-pQvWeLAkB69lwLxdsmPhjKWdqa37bW5-pVJk9RBoWmPum4Jj34VRI94e4iwfHcuJF_l6EKNv6bDqx7v8YTYyYI7iN7lIi3J8XVUDuwJMj7YN9yotoJJf4Mt43kzQWbD8TpxR2Rev4EjEJo_CUhBHvBLv7biLYv96XWDZxpEuMExCosrAhGKwI1SXmag09gxlAJXUMYZ4DIo9jUIHf-HM4KbHo5agxOGb8L68L8jnVMRM-MO7XwTmM72HlX4ELXTHbBU61Ix8x8xvkZSeQ_N5iwQUDs2ZcL9aO5tcPes6hQvlRCpVPTrWRVwaMwb_v1d2Oa86BCulPGfxsnE_vilmf2_J8BovNmltFXHLUnwKdeIXKhJDJaQntdmgVfo-sKOEqO0TMWKu3NWTgLq6brJzh-3-5w0AHDMZ-1nkfy7mJJVpwTrRZytW5bBw2rm2-gGw94DmsXfSRPd9MFvuxF57EpcVNHgDPs3RzJOrJJf99f_f6Nve3zviwn4Ib9sqhX5iO8LLjPPi4C1UsiI0OwE3tgDBtTSqI5AJLcfA.4upM5sXEoby5RgT3_tiNmh1ISTLsLlT9qxCpTZfGVL4", "expires_at": "2026-12-19 13:55:26", "scope": "openid profile offline_access live:organizations.read live:aircraft.read live:schedules.read live:schedules.write live:members.read", "if_user_id": null, "created_at": "2026-12-04 20:10:27", "updated_at": "2026-12-19 13:25:26", "is_valid": 1, "invalid_reason": null}
+
+TABLE: live_pilot_careers
+  - id: int | NULL=NO | KEY=PRI | DEFAULT=None
+  - pilot_id: int | NULL=NO | KEY=MUL | DEFAULT=None
+  - career_path_id: int | NULL=NO | KEY=MUL | DEFAULT=None
+  - current_rank_id: int | NULL=NO | KEY=MUL | DEFAULT=None
+  - started_at: datetime | NULL=NO | KEY= | DEFAULT=CURRENT_TIMESTAMP
+  - promoted_at: datetime | NULL=YES | KEY= | DEFAULT=None
+  - previous_rank_id: int | NULL=YES | KEY=MUL | DEFAULT=None
+  - selected_aircraft_ids: varchar(255) | NULL=YES | KEY= | DEFAULT=None
+  SAMPLE ROWS (5):
+    [1] {"id": 1, "pilot_id": 1, "career_path_id": 1, "current_rank_id": 4, "started_at": "2026-06-13 20:23:04", "promoted_at": null, "previous_rank_id": null, "selected_aircraft_ids": "3,5"}
+    [2] {"id": 2, "pilot_id": 422, "career_path_id": 1, "current_rank_id": 1, "started_at": "2026-06-14 17:35:35", "promoted_at": null, "previous_rank_id": null, "selected_aircraft_ids": "323,10"}
+    [3] {"id": 4, "pilot_id": 424, "career_path_id": 1, "current_rank_id": 1, "started_at": "2026-06-14 17:35:39", "promoted_at": null, "previous_rank_id": null, "selected_aircraft_ids": null}
+    [4] {"id": 5, "pilot_id": 446, "career_path_id": 1, "current_rank_id": 2, "started_at": "2026-06-17 14:01:11", "promoted_at": null, "previous_rank_id": null, "selected_aircraft_ids": "309,5"}
+    [5] {"id": 9, "pilot_id": 5, "career_path_id": 1, "current_rank_id": 1, "started_at": "2026-07-18 07:17:50", "promoted_at": null, "previous_rank_id": null, "selected_aircraft_ids": null}
+
+TABLE: live_route_discovery
+  - id: int | NULL=NO | KEY=PRI | DEFAULT=None
+  - pilot_id: int | NULL=NO | KEY=MUL | DEFAULT=None
+  - aircraft_type_id: int | NULL=NO | KEY=MUL | DEFAULT=None
+  - route_id: int | NULL=YES | KEY=MUL | DEFAULT=None
+  - departure: varchar(4) | NULL=NO | KEY= | DEFAULT=None
+  - arrival: varchar(4) | NULL=NO | KEY= | DEFAULT=None
+  - flown_at: datetime | NULL=NO | KEY= | DEFAULT=CURRENT_TIMESTAMP
+  - pirep_id: int | NULL=YES | KEY=MUL | DEFAULT=None
+  SAMPLE ROWS (0):
+
+TABLE: live_schedule_waves
+  - id: int | NULL=NO | KEY=PRI | DEFAULT=None
+  - group_id: int | NULL=YES | KEY=MUL | DEFAULT=None
+  - name: varchar(50) | NULL=NO | KEY= | DEFAULT=None
+  - wave_type: enum('departure','arrival') | NULL=NO | KEY= | DEFAULT=departure
+  - departure_window_start: time | NULL=NO | KEY= | DEFAULT=None
+  - departure_window_end: time | NULL=NO | KEY= | DEFAULT=None
+  - week_start: date | NULL=NO | KEY= | DEFAULT=None
+  SAMPLE ROWS (5):
+    [1] {"id": 1, "group_id": null, "name": "Morning Arrivals", "wave_type": "arrival", "departure_window_start": "1:00:00", "departure_window_end": "4:00:00", "week_start": "2026-07-06"}
+    [2] {"id": 2, "group_id": null, "name": "Afternoon Arrivals", "wave_type": "arrival", "departure_window_start": "13:00:00", "departure_window_end": "15:30:00", "week_start": "2026-07-06"}
+    [3] {"id": 3, "group_id": null, "name": "Evening Arrivals", "wave_type": "arrival", "departure_window_start": "18:00:00", "departure_window_end": "21:00:00", "week_start": "2026-07-06"}
+    [4] {"id": 4, "group_id": null, "name": "Morning Departures", "wave_type": "departure", "departure_window_start": "4:00:00", "departure_window_end": "7:00:00", "week_start": "2026-07-06"}
+    [5] {"id": 5, "group_id": null, "name": "Afternoon Departures", "wave_type": "departure", "departure_window_start": "15:00:00", "departure_window_end": "18:00:00", "week_start": "2026-07-06"}
+
+TABLE: live_settings
+  - id: int | NULL=NO | KEY=PRI | DEFAULT=None
+  - setting_key: varchar(50) | NULL=NO | KEY=UNI | DEFAULT=None
+  - setting_value: varchar(255) | NULL=NO | KEY= | DEFAULT=None
+  - description: text | NULL=YES | KEY= | DEFAULT=None
+  SAMPLE ROWS (5):
+    [1] {"id": 1, "setting_key": "discord_webhook_url", "setting_value": "https://discord.com/api/webhooks/1531201695793811577/YJBMSR1wVxL5ddJy5sWyzGmbukrRn-VCbZmL3FZhuVGeUSNxvsV4ux_ZAND5qBMIc25f", "description": "Discord webhook URL for career mode flight completions"}
+    [2] {"id": 2, "setting_key": "airline_balance", "setting_value": "86628463", "description": "Global airline treasury balance in QAR"}
+    [3] {"id": 3, "setting_key": "econ_fuel_price_rate", "setting_value": "2.4", "description": "Fuel price per kilogram in QAR"}
+    [4] {"id": 4, "setting_key": "econ_ticket_base_price", "setting_value": "6", "description": "Base ticket price/passenger revenue per seat in QAR"}
+    [5] {"id": 5, "setting_key": "econ_ticket_duration_rate", "setting_value": "1.20", "description": "Ticket passenger revenue duration rate bonus per minute in QAR"}
+
+TABLE: live_transfers
+  - id: int | NULL=NO | KEY=PRI | DEFAULT=None
+  - pilot_id: int | NULL=NO | KEY=MUL | DEFAULT=None
+  - transfer_type: enum('group_switch','career_path_switch','path_switch','aircraft_switch') | NULL=NO | KEY= | DEFAULT=None
+  - from_value: varchar(100) | NULL=YES | KEY= | DEFAULT=None
+  - to_value: varchar(100) | NULL=NO | KEY= | DEFAULT=None
+  - reason: text | NULL=YES | KEY= | DEFAULT=None
+  - status: enum('pending','approved','denied') | NULL=NO | KEY= | DEFAULT=pending
+  - requested_at: datetime | NULL=NO | KEY= | DEFAULT=CURRENT_TIMESTAMP
+  - reviewed_by: int | NULL=YES | KEY=MUL | DEFAULT=None
+  - reviewed_at: datetime | NULL=YES | KEY= | DEFAULT=None
+  - fee_paid_qar: int | NULL=NO | KEY= | DEFAULT=0
+  SAMPLE ROWS (0):
+
+TABLE: multipliers
+  - id: int | NULL=NO | KEY=PRI | DEFAULT=None
+  - code: int | NULL=NO | KEY= | DEFAULT=None
+  - multiplier: double | NULL=NO | KEY= | DEFAULT=None
+  - name: varchar(120) | NULL=NO | KEY= | DEFAULT=None
+  - minrankid: int | NULL=YES | KEY= | DEFAULT=None
+  SAMPLE ROWS (5):
+    [1] {"id": 11, "code": 110000, "multiplier": 1.1, "name": "1.1", "minrankid": 1}
+    [2] {"id": 12, "code": 120000, "multiplier": 1.2, "name": "1.2", "minrankid": 1}
+    [3] {"id": 13, "code": 130000, "multiplier": 1.3, "name": "1.3", "minrankid": 1}
+    [4] {"id": 14, "code": 140000, "multiplier": 1.4, "name": "1.4", "minrankid": 1}
+    [5] {"id": 15, "code": 150000, "multiplier": 1.5, "name": "1.5", "minrankid": 1}
+
+TABLE: news
+  - id: int | NULL=NO | KEY=PRI | DEFAULT=None
+  - subject: text | NULL=NO | KEY= | DEFAULT=None
+  - content: text | NULL=NO | KEY= | DEFAULT=None
+  - author: text | NULL=NO | KEY= | DEFAULT=None
+  - dateposted: datetime | NULL=NO | KEY= | DEFAULT=CURRENT_TIMESTAMP
+  - status: int | NULL=NO | KEY= | DEFAULT=1
+  SAMPLE ROWS (5):
+    [1] {"id": 1, "subject": "Welcome to Flare!", "content": "Thank You for installing Flare, the Crew Center made for Infinite Flight and integrated with VANet. Before you get your pilots set up with Flare, here are some things to keep in mind.\r\n\r\nFirst of all, if it's you're not a fan of the orange (kudos if you get the reference), you can change the color theme in site settings.\r\nNext, it's worth keeping in mind you can add transfer hours and transfer flights to your pilots. This means you can bring over hours and the number of PIREPs a pilot has filed from another Crew Center. This can be done in the admin panel.\r\nFinally, if you're confused with Flare at all check out the tutorials available at https://vanet.app/tutorials.\r\n\r\nEnjoy!", "author": "Flare Installer", "dateposted": "2023-04-16 09:46:11", "status": 2}
+    [2] {"id": 2, "subject": "Test News", "content": "This is a test message made by Bumy.", "author": "Bumy", "dateposted": "2023-04-16 11:36:04", "status": 1}
+    [3] {"id": 3, "subject": "Airspace Closures", "content": "Pilots are prohibited from flying over or to: Ukraine, Afghanistan, Israel, North Korea, Yemen, Sudan, South Sudan and Iran Airspace.", "author": "Bumy", "dateposted": "2025-06-26 07:55:40", "status": 1}
+    [4] {"id": 4, "subject": "Event Today", "content": "EGCC-LSGG, 14:00z - Sign up on Discord! ", "author": "MANDELA", "dateposted": "2025-06-26 12:41:25", "status": 1}
+    [5] {"id": 5, "subject": "Airspace Restrictions", "content": "Pilots are prohibited from flying over or to: Ukraine, Afghanistan, Israel, North Korea, Yemen, Sudan and South Sudan airspace. All Qatar Airways flights to Iran are suspended.", "author": "MANDELA", "dateposted": "2025-06-26 13:45:21", "status": 1}
+
+TABLE: notifications
+  - id: int | NULL=NO | KEY=PRI | DEFAULT=None
+  - pilotid: int | NULL=NO | KEY= | DEFAULT=None
+  - icon: varchar(20) | NULL=NO | KEY= | DEFAULT=None
+  - subject: varchar(20) | NULL=NO | KEY= | DEFAULT=None
+  - content: varchar(60) | NULL=NO | KEY= | DEFAULT=None
+  - datetime: datetime | NULL=NO | KEY= | DEFAULT=CURRENT_TIMESTAMP
+  SAMPLE ROWS (5):
+    [1] {"id": 2, "pilotid": 0, "icon": "fa-newspaper", "subject": "News Added", "content": "A News Item titled Test News was just added by Bumy", "datetime": "2023-04-16 11:36:04"}
+    [2] {"id": 3, "pilotid": 0, "icon": "fa-star", "subject": "Award Given", "content": "Bumy was just awarded Cargo Captain. Congratulations!", "datetime": "2023-04-16 18:05:36"}
+    [3] {"id": 4, "pilotid": 0, "icon": "fa-star", "subject": "Award Given", "content": "Bumy was just awarded Staff. Congratulations!", "datetime": "2023-04-16 18:52:15"}
+    [4] {"id": 7, "pilotid": 0, "icon": "fa-star", "subject": "Award Given", "content": "Lubos Stevcik was just awarded Staff. Congratulations!", "datetime": "2023-04-21 18:10:08"}
+    [5] {"id": 8, "pilotid": 0, "icon": "fa-star", "subject": "Award Given", "content": "callaa was just awarded Staff. Congratulations!", "datetime": "2023-04-21 18:10:34"}
+
+TABLE: options
+  - name: varchar(120) | NULL=NO | KEY=PRI | DEFAULT=None
+  - value: text | NULL=NO | KEY= | DEFAULT=None
+  SAMPLE ROWS (5):
+    [1] {"name": "ACTIVE_DAYS", "value": "30"}
+    [2] {"name": "ACTIVE_THEME", "value": "tailwind"}
+    [3] {"name": "CHECK_PRERELEASE", "value": "0"}
+    [4] {"name": "DISCORD_WEBHOOK", "value": "https://discord.com/api/webhooks/1142797534255927377/rciE4PkRX7kKujC0SaItb1sfM2NIqUsQ8YlE-Teh6Bjmj0pOgmb2ZL_Z2Nsug2k5ewxA"}
+    [5] {"name": "DISCORD_WEBHOOK_PRIVATE", "value": "https://discord.com/api/webhooks/1142797534255927377/rciE4PkRX7kKujC0SaItb1sfM2NIqUsQ8YlE-Teh6Bjmj0pOgmb2ZL_Z2Nsug2k5ewxA"}
+
+TABLE: oryxpace_api_keys
+  - id: bigint unsigned | NULL=NO | KEY=PRI | DEFAULT=None
+  - name: varchar(255) | NULL=NO | KEY= | DEFAULT=None
+  - key: varchar(64) | NULL=NO | KEY=UNI | DEFAULT=None
+  - abilities: json | NULL=YES | KEY= | DEFAULT=None
+  - last_used_at: timestamp | NULL=YES | KEY= | DEFAULT=None
+  - created_at: timestamp | NULL=YES | KEY= | DEFAULT=None
+  - updated_at: timestamp | NULL=YES | KEY= | DEFAULT=None
+  SAMPLE ROWS (0):
+
+TABLE: oryxpace_custom_fields
+  - id: bigint unsigned | NULL=NO | KEY=PRI | DEFAULT=None
+  - project_id: bigint unsigned | NULL=YES | KEY=MUL | DEFAULT=None
+  - name: varchar(255) | NULL=NO | KEY= | DEFAULT=None
+  - field_type: varchar(255) | NULL=NO | KEY= | DEFAULT=text
+  - options: json | NULL=YES | KEY= | DEFAULT=None
+  - created_at: timestamp | NULL=YES | KEY= | DEFAULT=None
+  - updated_at: timestamp | NULL=YES | KEY= | DEFAULT=None
+  SAMPLE ROWS (0):
+
+TABLE: oryxpace_custom_permissions
+  - id: bigint unsigned | NULL=NO | KEY=PRI | DEFAULT=None
+  - name: varchar(255) | NULL=NO | KEY= | DEFAULT=None
+  - slug: varchar(255) | NULL=NO | KEY=UNI | DEFAULT=None
+  - description: varchar(255) | NULL=YES | KEY= | DEFAULT=None
+  - created_at: timestamp | NULL=YES | KEY= | DEFAULT=None
+  - updated_at: timestamp | NULL=YES | KEY= | DEFAULT=None
+  SAMPLE ROWS (5):
+    [1] {"id": 1, "name": "Training Team", "slug": "training", "description": "", "created_at": "2026-10-03 13:16:09", "updated_at": "2026-10-03 14:31:59"}
+    [2] {"id": 2, "name": "Marketing Team", "slug": "marketing", "description": "", "created_at": "2026-10-03 14:50:10", "updated_at": "2026-10-03 14:50:10"}
+    [3] {"id": 3, "name": "Operational Team", "slug": "operation", "description": "", "created_at": "2026-10-03 14:51:18", "updated_at": "2026-10-03 14:51:18"}
+    [4] {"id": 4, "name": "Management Team", "slug": "management", "description": "", "created_at": "2026-10-03 14:56:45", "updated_at": "2026-10-03 14:56:45"}
+    [5] {"id": 5, "name": "Development Team", "slug": "dev", "description": "", "created_at": "2026-10-03 15:03:50", "updated_at": "2026-10-03 15:03:50"}
+
+TABLE: oryxpace_departments
+  - id: bigint unsigned | NULL=NO | KEY=PRI | DEFAULT=None
+  - name: varchar(255) | NULL=NO | KEY= | DEFAULT=None
+  - slug: varchar(255) | NULL=NO | KEY=UNI | DEFAULT=None
+  - icon: varchar(255) | NULL=YES | KEY= | DEFAULT=None
+  - created_at: timestamp | NULL=YES | KEY= | DEFAULT=None
+  - updated_at: timestamp | NULL=YES | KEY= | DEFAULT=None
+  SAMPLE ROWS (5):
+    [1] {"id": 1, "name": "Training Department", "slug": "training-department", "icon": "ri-graduation-cap-fill", "created_at": "2026-08-28 19:18:12", "updated_at": "2026-10-03 14:04:33"}
+    [2] {"id": 3, "name": "Marketing Department", "slug": "marketing-department", "icon": "ri-megaphone-fill", "created_at": "2026-09-14 19:52:12", "updated_at": "2026-10-03 14:05:01"}
+    [3] {"id": 4, "name": "Operational Department", "slug": "operational-department", "icon": "ri-dashboard-fill", "created_at": "2026-09-21 19:23:25", "updated_at": "2026-10-03 14:06:22"}
+    [4] {"id": 5, "name": "Management", "slug": "management", "icon": "ri-settings-3-fill", "created_at": "2026-10-03 14:55:48", "updated_at": "2026-10-03 14:55:48"}
+    [5] {"id": 6, "name": "Development", "slug": "development", "icon": "ri-code-s-slash-fill", "created_at": "2026-10-03 15:03:23", "updated_at": "2026-10-03 15:03:23"}
+
+TABLE: oryxpace_kanban_columns
+  - id: bigint unsigned | NULL=NO | KEY=PRI | DEFAULT=None
+  - project_id: bigint unsigned | NULL=NO | KEY=MUL | DEFAULT=None
+  - name: varchar(255) | NULL=NO | KEY= | DEFAULT=None
+  - slug: varchar(255) | NULL=NO | KEY= | DEFAULT=None
+  - order: int | NULL=NO | KEY= | DEFAULT=0
+  - is_default: tinyint(1) | NULL=NO | KEY= | DEFAULT=0
+  - required_permission: varchar(255) | NULL=YES | KEY= | DEFAULT=None
+  - created_at: timestamp | NULL=YES | KEY= | DEFAULT=None
+  - updated_at: timestamp | NULL=YES | KEY= | DEFAULT=None
+  SAMPLE ROWS (5):
+    [1] {"id": 1, "project_id": 1, "name": "To Do", "slug": "to-do", "order": 0, "is_default": 1, "required_permission": null, "created_at": "2026-10-03 12:55:53", "updated_at": "2026-10-03 12:55:53"}
+    [2] {"id": 2, "project_id": 1, "name": "In Progress", "slug": "in-progress", "order": 1, "is_default": 0, "required_permission": null, "created_at": "2026-10-03 12:55:53", "updated_at": "2026-10-03 12:55:53"}
+    [3] {"id": 3, "project_id": 1, "name": "Done", "slug": "done", "order": 2, "is_default": 0, "required_permission": null, "created_at": "2026-10-03 12:55:53", "updated_at": "2026-10-03 12:55:53"}
+    [4] {"id": 4, "project_id": 2, "name": "To Do", "slug": "to-do", "order": 0, "is_default": 1, "required_permission": null, "created_at": "2026-10-04 09:02:19", "updated_at": "2026-10-04 09:02:19"}
+    [5] {"id": 5, "project_id": 2, "name": "In Progress", "slug": "in-progress", "order": 1, "is_default": 0, "required_permission": null, "created_at": "2026-10-04 09:02:19", "updated_at": "2026-10-04 09:02:19"}
+
+TABLE: oryxpace_permission_access
+  - id: bigint unsigned | NULL=NO | KEY=PRI | DEFAULT=None
+  - permission_id: bigint unsigned | NULL=NO | KEY=MUL | DEFAULT=None
+  - department_id: bigint unsigned | NULL=YES | KEY=MUL | DEFAULT=None
+  - project_id: bigint unsigned | NULL=YES | KEY=MUL | DEFAULT=None
+  - created_at: timestamp | NULL=YES | KEY= | DEFAULT=None
+  - updated_at: timestamp | NULL=YES | KEY= | DEFAULT=None
+  SAMPLE ROWS (5):
+    [1] {"id": 1, "permission_id": 1, "department_id": 1, "project_id": null, "created_at": "2026-10-03 13:16:26", "updated_at": "2026-10-03 13:16:26"}
+    [2] {"id": 2, "permission_id": 2, "department_id": 3, "project_id": null, "created_at": "2026-10-03 14:50:19", "updated_at": "2026-10-03 14:50:19"}
+    [3] {"id": 4, "permission_id": 3, "department_id": 4, "project_id": null, "created_at": "2026-10-03 14:51:37", "updated_at": "2026-10-03 14:51:37"}
+    [4] {"id": 5, "permission_id": 4, "department_id": 5, "project_id": null, "created_at": "2026-10-03 14:57:26", "updated_at": "2026-10-03 14:57:26"}
+    [5] {"id": 6, "permission_id": 5, "department_id": 6, "project_id": null, "created_at": "2026-10-03 15:04:41", "updated_at": "2026-10-03 15:04:41"}
+
+TABLE: oryxpace_permission_role_types
+  - id: bigint unsigned | NULL=NO | KEY=PRI | DEFAULT=None
+  - permission_id: bigint unsigned | NULL=NO | KEY=MUL | DEFAULT=None
+  - role_name: varchar(255) | NULL=NO | KEY= | DEFAULT=None
+  - level: varchar(255) | NULL=NO | KEY= | DEFAULT=None
+  - created_at: timestamp | NULL=YES | KEY= | DEFAULT=None
+  - updated_at: timestamp | NULL=YES | KEY= | DEFAULT=None
+  SAMPLE ROWS (5):
+    [1] {"id": 5, "permission_id": 1, "role_name": "Chief Human Resources Officer", "level": "Executive", "created_at": "2026-10-03 14:33:08", "updated_at": "2026-10-03 14:33:08"}
+    [2] {"id": 6, "permission_id": 1, "role_name": "Flight Instructor", "level": "Staff", "created_at": "2026-10-03 14:33:08", "updated_at": "2026-10-03 14:33:08"}
+    [3] {"id": 7, "permission_id": 1, "role_name": "Recruiter", "level": "Staff", "created_at": "2026-10-03 14:33:09", "updated_at": "2026-10-03 14:33:09"}
+    [4] {"id": 8, "permission_id": 1, "role_name": "Training Manager", "level": "Manager", "created_at": "2026-10-03 14:33:09", "updated_at": "2026-10-03 14:33:09"}
+    [5] {"id": 9, "permission_id": 2, "role_name": "Chief Marketing Officer", "level": "Executive", "created_at": "2026-10-03 14:51:01", "updated_at": "2026-10-03 14:51:01"}
+
+TABLE: oryxpace_pilot_permissions
+  - pilot_id: bigint unsigned | NULL=NO | KEY=PRI | DEFAULT=None
+  - permission_id: bigint unsigned | NULL=NO | KEY=PRI | DEFAULT=None
+  SAMPLE ROWS (0):
+
+TABLE: oryxpace_project_subscriptions
+  - project_id: bigint unsigned | NULL=NO | KEY=PRI | DEFAULT=None
+  - pilot_id: bigint unsigned | NULL=NO | KEY=PRI | DEFAULT=None
+  - created_at: timestamp | NULL=YES | KEY= | DEFAULT=None
+  - updated_at: timestamp | NULL=YES | KEY= | DEFAULT=None
+  SAMPLE ROWS (0):
+
+TABLE: oryxpace_project_tags
+  - id: bigint unsigned | NULL=NO | KEY=PRI | DEFAULT=None
+  - project_id: bigint unsigned | NULL=NO | KEY=MUL | DEFAULT=None
+  - name: varchar(255) | NULL=NO | KEY= | DEFAULT=None
+  - color: varchar(255) | NULL=NO | KEY= | DEFAULT=#3B82F6
+  - permission: varchar(255) | NULL=YES | KEY= | DEFAULT=None
+  - created_at: timestamp | NULL=YES | KEY= | DEFAULT=None
+  - updated_at: timestamp | NULL=YES | KEY= | DEFAULT=None
+  SAMPLE ROWS (0):
+
+TABLE: oryxpace_projects
+  - id: bigint unsigned | NULL=NO | KEY=PRI | DEFAULT=None
+  - department_id: bigint unsigned | NULL=NO | KEY=MUL | DEFAULT=None
+  - name: varchar(255) | NULL=NO | KEY= | DEFAULT=None
+  - description: text | NULL=YES | KEY= | DEFAULT=None
+  - start_date: date | NULL=YES | KEY= | DEFAULT=None
+  - completion_date: date | NULL=YES | KEY= | DEFAULT=None
+  - is_archived: tinyint(1) | NULL=NO | KEY= | DEFAULT=0
+  - created_at: timestamp | NULL=YES | KEY= | DEFAULT=None
+  - updated_at: timestamp | NULL=YES | KEY= | DEFAULT=None
+  SAMPLE ROWS (2):
+    [1] {"id": 1, "department_id": 1, "name": "test", "description": "", "start_date": null, "completion_date": null, "is_archived": 0, "created_at": "2026-10-03 12:55:52", "updated_at": "2026-10-03 14:12:11"}
+    [2] {"id": 2, "department_id": 3, "name": "Internal Events", "description": "", "start_date": null, "completion_date": null, "is_archived": 0, "created_at": "2026-10-04 09:02:19", "updated_at": "2026-10-04 09:02:19"}
+
+TABLE: oryxpace_task_activity_logs
+  - id: bigint unsigned | NULL=NO | KEY=PRI | DEFAULT=None
+  - task_id: bigint unsigned | NULL=NO | KEY=MUL | DEFAULT=None
+  - pilot_id: bigint unsigned | NULL=YES | KEY= | DEFAULT=None
+  - activity_type: varchar(255) | NULL=NO | KEY= | DEFAULT=None
+  - description: text | NULL=NO | KEY= | DEFAULT=None
+  - old_value: text | NULL=YES | KEY= | DEFAULT=None
+  - new_value: text | NULL=YES | KEY= | DEFAULT=None
+  - created_at: timestamp | NULL=YES | KEY= | DEFAULT=None
+  - updated_at: timestamp | NULL=YES | KEY= | DEFAULT=None
+  SAMPLE ROWS (3):
+    [1] {"id": 1, "task_id": 1, "pilot_id": 1, "activity_type": "created", "description": "Task 'New Onboarding' created.", "old_value": null, "new_value": null, "created_at": "2026-10-03 14:13:04", "updated_at": "2026-10-03 14:13:04"}
+    [2] {"id": 2, "task_id": 1, "pilot_id": 1, "activity_type": "assignees_updated", "description": "Updated task assignees.", "old_value": null, "new_value": null, "created_at": "2026-10-03 15:46:35", "updated_at": "2026-10-03 15:46:35"}
+    [3] {"id": 3, "task_id": 11, "pilot_id": 1, "activity_type": "assignees_updated", "description": "Updated task assignees.", "old_value": null, "new_value": null, "created_at": "2026-10-04 09:48:29", "updated_at": "2026-10-04 09:48:29"}
+
+TABLE: oryxpace_task_assignees
+  - task_id: bigint unsigned | NULL=NO | KEY=PRI | DEFAULT=None
+  - pilot_id: bigint unsigned | NULL=NO | KEY=PRI | DEFAULT=None
+  SAMPLE ROWS (2):
+    [1] {"task_id": 1, "pilot_id": 1}
+    [2] {"task_id": 11, "pilot_id": 1}
+
+TABLE: oryxpace_task_custom_field_values
+  - id: bigint unsigned | NULL=NO | KEY=PRI | DEFAULT=None
+  - task_id: bigint unsigned | NULL=NO | KEY=MUL | DEFAULT=None
+  - custom_field_id: bigint unsigned | NULL=NO | KEY=MUL | DEFAULT=None
+  - value: text | NULL=YES | KEY= | DEFAULT=None
+  - created_at: timestamp | NULL=YES | KEY= | DEFAULT=None
+  - updated_at: timestamp | NULL=YES | KEY= | DEFAULT=None
+  SAMPLE ROWS (0):
+
+TABLE: oryxpace_task_reminders
+  - id: bigint unsigned | NULL=NO | KEY=PRI | DEFAULT=None
+  - task_id: bigint unsigned | NULL=NO | KEY=MUL | DEFAULT=None
+  - offset: varchar(255) | NULL=NO | KEY= | DEFAULT=None
+  - channel: varchar(255) | NULL=NO | KEY= | DEFAULT=None
+  - sent: tinyint(1) | NULL=NO | KEY=MUL | DEFAULT=0
+  - sent_at: timestamp | NULL=YES | KEY= | DEFAULT=None
+  - created_at: timestamp | NULL=YES | KEY= | DEFAULT=None
+  - updated_at: timestamp | NULL=YES | KEY= | DEFAULT=None
+  SAMPLE ROWS (5):
+    [1] {"id": 10, "task_id": 12, "offset": "-3 days", "channel": "discord", "sent": 0, "sent_at": null, "created_at": "2026-10-04 09:19:36", "updated_at": "2026-10-04 09:19:36"}
+    [2] {"id": 11, "task_id": 12, "offset": "-24 hours", "channel": "discord", "sent": 0, "sent_at": null, "created_at": "2026-10-04 09:19:36", "updated_at": "2026-10-04 09:19:36"}
+    [3] {"id": 12, "task_id": 13, "offset": "-2 hours", "channel": "discord", "sent": 0, "sent_at": null, "created_at": "2026-10-04 09:19:36", "updated_at": "2026-10-04 09:19:36"}
+    [4] {"id": 13, "task_id": 14, "offset": "-2 hours", "channel": "discord", "sent": 0, "sent_at": null, "created_at": "2026-10-04 09:19:37", "updated_at": "2026-10-04 09:19:37"}
+    [5] {"id": 14, "task_id": 15, "offset": "-2 hours", "channel": "discord", "sent": 0, "sent_at": null, "created_at": "2026-10-04 09:19:37", "updated_at": "2026-10-04 09:19:37"}
+
+TABLE: oryxpace_task_schedules
+  - id: bigint unsigned | NULL=NO | KEY=PRI | DEFAULT=None
+  - title: varchar(255) | NULL=NO | KEY= | DEFAULT=None
+  - project_id: bigint unsigned | NULL=NO | KEY=MUL | DEFAULT=None
+  - cron_expression: varchar(255) | NULL=NO | KEY= | DEFAULT=0 0 * * *
+  - subtask_templates: json | NULL=YES | KEY= | DEFAULT=None
+  - custom_fields_template: json | NULL=YES | KEY= | DEFAULT=None
+  - last_run_at: timestamp | NULL=YES | KEY= | DEFAULT=None
+  - is_active: tinyint(1) | NULL=NO | KEY= | DEFAULT=1
+  - created_at: timestamp | NULL=YES | KEY= | DEFAULT=None
+  - updated_at: timestamp | NULL=YES | KEY= | DEFAULT=None
+  SAMPLE ROWS (0):
+
+TABLE: oryxpace_task_tags
+  - task_id: bigint unsigned | NULL=NO | KEY=PRI | DEFAULT=None
+  - project_tag_id: bigint unsigned | NULL=NO | KEY=PRI | DEFAULT=None
+  SAMPLE ROWS (0):
+
+TABLE: oryxpace_task_templates
+  - id: bigint unsigned | NULL=NO | KEY=PRI | DEFAULT=None
+  - project_id: bigint unsigned | NULL=NO | KEY=MUL | DEFAULT=None
+  - trigger_task_id: bigint unsigned | NULL=YES | KEY=MUL | DEFAULT=None
+  - title: varchar(255) | NULL=NO | KEY= | DEFAULT=None
+  - description: text | NULL=YES | KEY= | DEFAULT=None
+  - column_slug: varchar(255) | NULL=YES | KEY= | DEFAULT=None
+  - assignee_callsign: varchar(255) | NULL=YES | KEY= | DEFAULT=None
+  - custom_fields: json | NULL=YES | KEY= | DEFAULT=None
+  - delay_expression: varchar(255) | NULL=NO | KEY= | DEFAULT=0
+  - is_active: tinyint(1) | NULL=NO | KEY= | DEFAULT=1
+  - order: int | NULL=NO | KEY= | DEFAULT=0
+  - created_at: timestamp | NULL=YES | KEY= | DEFAULT=None
+  - updated_at: timestamp | NULL=YES | KEY= | DEFAULT=None
+  SAMPLE ROWS (0):
+
+TABLE: oryxpace_task_triggers
+  - id: bigint unsigned | NULL=NO | KEY=PRI | DEFAULT=None
+  - project_id: bigint unsigned | NULL=NO | KEY=MUL | DEFAULT=None
+  - event: varchar(255) | NULL=NO | KEY= | DEFAULT=None
+  - condition: varchar(255) | NULL=YES | KEY= | DEFAULT=None
+  - action: varchar(255) | NULL=NO | KEY= | DEFAULT=None
+  - config: json | NULL=YES | KEY= | DEFAULT=None
+  - is_active: tinyint(1) | NULL=NO | KEY= | DEFAULT=1
+  - created_at: timestamp | NULL=YES | KEY= | DEFAULT=None
+  - updated_at: timestamp | NULL=YES | KEY= | DEFAULT=None
+  SAMPLE ROWS (0):
+
+TABLE: oryxpace_tasks
+  - id: bigint unsigned | NULL=NO | KEY=PRI | DEFAULT=None
+  - project_id: bigint unsigned | NULL=NO | KEY=MUL | DEFAULT=None
+  - parent_id: bigint unsigned | NULL=YES | KEY=MUL | DEFAULT=None
+  - kanban_column_id: bigint unsigned | NULL=YES | KEY=MUL | DEFAULT=None
+  - title: varchar(255) | NULL=NO | KEY= | DEFAULT=None
+  - description: text | NULL=YES | KEY= | DEFAULT=None
+  - resolution_user_id: bigint unsigned | NULL=YES | KEY= | DEFAULT=None
+  - created_by_pilot_id: bigint unsigned | NULL=YES | KEY= | DEFAULT=None
+  - due_date: date | NULL=YES | KEY= | DEFAULT=None
+  - order_in_column: int | NULL=NO | KEY= | DEFAULT=0
+  - is_template: tinyint(1) | NULL=NO | KEY= | DEFAULT=0
+  - created_at: timestamp | NULL=YES | KEY= | DEFAULT=None
+  - updated_at: timestamp | NULL=YES | KEY= | DEFAULT=None
+  SAMPLE ROWS (5):
+    [1] {"id": 1, "project_id": 1, "parent_id": null, "kanban_column_id": 1, "title": "New Onboarding", "description": null, "resolution_user_id": null, "created_by_pilot_id": null, "due_date": null, "order_in_column": 0, "is_template": 0, "created_at": "2026-10-03 14:13:04", "updated_at": "2026-10-03 14:13:04"}
+    [2] {"id": 11, "project_id": 2, "parent_id": null, "kanban_column_id": 10, "title": "Event Cycle: Week of Oct 05", "description": "Master task for the weekly event cycle.", "resolution_user_id": null, "created_by_pilot_id": null, "due_date": "2026-10-11", "order_in_column": 0, "is_template": 0, "created_at": "2026-10-04 09:19:35", "updated_at": "2026-10-04 09:19:35"}
+    [3] {"id": 12, "project_id": 2, "parent_id": 11, "kanban_column_id": 10, "title": "Finalize & Publish Weekly Plan", "description": "Dispatch the weekly event plan for the upcoming week.", "resolution_user_id": null, "created_by_pilot_id": null, "due_date": "2026-10-04", "order_in_column": 0, "is_template": 0, "created_at": "2026-10-04 09:19:36", "updated_at": "2026-10-04 09:19:36"}
+    [4] {"id": 13, "project_id": 2, "parent_id": 11, "kanban_column_id": 9, "title": "Mon Event", "description": "Scheduled event for Monday.", "resolution_user_id": null, "created_by_pilot_id": null, "due_date": "2026-10-05", "order_in_column": 1, "is_template": 0, "created_at": "2026-10-04 09:19:36", "updated_at": "2026-10-04 09:19:36"}
+    [5] {"id": 14, "project_id": 2, "parent_id": 11, "kanban_column_id": 9, "title": "Tue Event", "description": "Scheduled event for Tuesday.", "resolution_user_id": null, "created_by_pilot_id": null, "due_date": "2026-10-06", "order_in_column": 2, "is_template": 0, "created_at": "2026-10-04 09:19:36", "updated_at": "2026-10-04 09:19:36"}
+
+TABLE: oryxpace_user_notifications_settings
+  - id: bigint unsigned | NULL=NO | KEY=PRI | DEFAULT=None
+  - pilot_id: bigint unsigned | NULL=NO | KEY=MUL | DEFAULT=None
+  - channel: varchar(255) | NULL=NO | KEY= | DEFAULT=discord
+  - event_type: varchar(255) | NULL=NO | KEY= | DEFAULT=all
+  - is_enabled: tinyint(1) | NULL=NO | KEY= | DEFAULT=1
+  - created_at: timestamp | NULL=YES | KEY= | DEFAULT=None
+  - updated_at: timestamp | NULL=YES | KEY= | DEFAULT=None
+  SAMPLE ROWS (1):
+    [1] {"id": 1, "pilot_id": 1, "channel": "discord", "event_type": "all", "is_enabled": 1, "created_at": "2026-10-03 15:48:51", "updated_at": "2026-10-03 15:48:51"}
+
+TABLE: parking_positions
+  - id: int | NULL=NO | KEY=PRI | DEFAULT=None
+  - airport: varchar(4) | NULL=NO | KEY= | DEFAULT=None
+  - name: varchar(64) | NULL=NO | KEY= | DEFAULT=None
+  - latitude: double | NULL=NO | KEY= | DEFAULT=0
+  - longitude: double | NULL=NO | KEY= | DEFAULT=0
+  - heading: float | NULL=NO | KEY= | DEFAULT=0
+  SAMPLE ROWS (3):
+    [1] {"id": 1, "airport": "OTHH", "name": "C1", "latitude": 25.2629944, "longitude": 51.6132703, "heading": 240.0}
+    [2] {"id": 2, "airport": "OTHH", "name": "C2", "latitude": 25.263213, "longitude": 51.6123059, "heading": 70.0}
+    [3] {"id": 3, "airport": "OTHH", "name": "C3", "latitude": 25.2635962, "longitude": 51.6129434, "heading": 240.0}
+
+TABLE: permissions
+  - id: int | NULL=NO | KEY=PRI | DEFAULT=None
+  - name: varchar(120) | NULL=NO | KEY= | DEFAULT=None
+  - userid: int | NULL=NO | KEY= | DEFAULT=None
+  SAMPLE ROWS (5):
+    [1] {"id": 109, "name": "admin", "userid": 1}
+    [2] {"id": 110, "name": "usermanage", "userid": 1}
+    [3] {"id": 111, "name": "staffmanage", "userid": 1}
+    [4] {"id": 112, "name": "pirepmanage", "userid": 1}
+    [5] {"id": 113, "name": "recruitment", "userid": 1}
+
+TABLE: pilot_hubs
+  - id: int | NULL=NO | KEY=PRI | DEFAULT=None
+  - pilotId: int | NULL=NO | KEY= | DEFAULT=None
+  - hub: varchar(4) | NULL=NO | KEY= | DEFAULT=None
+  - isCaptain: tinyint(1) | NULL=NO | KEY= | DEFAULT=0
+  SAMPLE ROWS (0):
+
+TABLE: pilots
+  - id: int | NULL=NO | KEY=PRI | DEFAULT=None
+  - callsign: varchar(120) | NULL=NO | KEY= | DEFAULT=None
+  - name: text | NULL=NO | KEY= | DEFAULT=None
+  - ifc: text | NULL=NO | KEY= | DEFAULT=None
+  - ifuserid: varchar(36) | NULL=YES | KEY= | DEFAULT=None
+  - discordid: varchar(30) | NULL=YES | KEY= | DEFAULT=None
+  - email: text (REDACTED)
+  - password: text (REDACTED)
+  - transhours: int | NULL=NO | KEY= | DEFAULT=0
+  - transflights: int | NULL=NO | KEY= | DEFAULT=0
+  - violand: double | NULL=YES | KEY= | DEFAULT=None
+  - grade: int | NULL=YES | KEY= | DEFAULT=None
+  - notes: varchar(1200) | NULL=NO | KEY= | DEFAULT=
+  - status: int | NULL=NO | KEY= | DEFAULT=0
+  - joined: datetime | NULL=NO | KEY= | DEFAULT=CURRENT_TIMESTAMP
+  - vanet_id: text | NULL=YES | KEY= | DEFAULT=None
+  - vanet_accesstoken: text (REDACTED)
+  - vanet_refreshtoken: text (REDACTED)
+  - vanet_expiry: datetime | NULL=YES | KEY= | DEFAULT=None
+  - vanet_memberid: text | NULL=YES | KEY= | DEFAULT=None
+  - cargo_coins: int | NULL=NO | KEY= | DEFAULT=0
+  - flying_groupid: int | NULL=NO | KEY= | DEFAULT=0
+  - flying_group_airport: varchar(4) | NULL=YES | KEY= | DEFAULT=OTHH
+  - simbrief_id: int unsigned | NULL=YES | KEY= | DEFAULT=None
+  - lifts: int | NULL=NO | KEY= | DEFAULT=0
+  SAMPLE ROWS: (SKIPPED - pilots table excluded for privacy)
+
+TABLE: pireps
+  - id: int | NULL=NO | KEY=PRI | DEFAULT=None
+  - flightnum: text | NULL=YES | KEY= | DEFAULT=None
+  - departure: varchar(4) | NULL=NO | KEY= | DEFAULT=None
+  - arrival: varchar(4) | NULL=NO | KEY= | DEFAULT=None
+  - flighttime: int | NULL=NO | KEY= | DEFAULT=None
+  - pilotid: int | NULL=NO | KEY= | DEFAULT=None
+  - date: date | NULL=NO | KEY= | DEFAULT=None
+  - aircraftid: int | NULL=NO | KEY= | DEFAULT=None
+  - fuelused: int | NULL=NO | KEY= | DEFAULT=None
+  - multi: text | NULL=NO | KEY= | DEFAULT=None
+  - status: int | NULL=YES | KEY= | DEFAULT=0
+  - acceptedid: int | NULL=NO | KEY= | DEFAULT=0
+  - challengeid: int | NULL=NO | KEY= | DEFAULT=0
+  - trackedaircraftid: int | NULL=NO | KEY= | DEFAULT=0
+  SAMPLE ROWS (5):
+    [1] {"id": 3, "flightnum": "QR204", "departure": "LGAV", "arrival": "OTHH", "flighttime": 12600, "pilotid": 1, "date": "2023-04-27", "aircraftid": 6, "fuelused": 7000, "multi": "None", "status": 1, "acceptedid": 0, "challengeid": 0, "trackedaircraftid": 0}
+    [2] {"id": 4, "flightnum": "QR556", "departure": "OTHH", "arrival": "VABB", "flighttime": 9660, "pilotid": 5, "date": "2023-04-30", "aircraftid": 6, "fuelused": 14653, "multi": "None", "status": 1, "acceptedid": 0, "challengeid": 0, "trackedaircraftid": 0}
+    [3] {"id": 6, "flightnum": "QR1315,QR1317", "departure": "OTHH", "arrival": "HEBA", "flighttime": 14520, "pilotid": 1, "date": "2023-04-30", "aircraftid": 10, "fuelused": 1, "multi": "2", "status": 2, "acceptedid": 0, "challengeid": 0, "trackedaircraftid": 0}
+    [4] {"id": 7, "flightnum": "QR227", "departure": "OTHH", "arrival": "LBSF", "flighttime": 71388, "pilotid": 1, "date": "2023-05-13", "aircraftid": 2, "fuelused": 1, "multi": "1.8", "status": 2, "acceptedid": 0, "challengeid": 0, "trackedaircraftid": 0}
+    [5] {"id": 8, "flightnum": "QR199,QR201", "departure": "OTHH", "arrival": "LHBP", "flighttime": 14400, "pilotid": 1, "date": "2023-05-13", "aircraftid": 2, "fuelused": 1, "multi": "2", "status": 2, "acceptedid": 0, "challengeid": 0, "trackedaircraftid": 0}
+
+TABLE: pireps_comments
+  - id: int | NULL=NO | KEY=PRI | DEFAULT=None
+  - pirepid: int | NULL=NO | KEY= | DEFAULT=None
+  - userid: int | NULL=NO | KEY= | DEFAULT=None
+  - content: text | NULL=NO | KEY= | DEFAULT=None
+  - dateposted: datetime | NULL=NO | KEY= | DEFAULT=CURRENT_TIMESTAMP
+  SAMPLE ROWS (5):
+    [1] {"id": 1, "pirepid": 18, "userid": 12, "content": "B787-8", "dateposted": "2023-05-19 15:20:09"}
+    [2] {"id": 2, "pirepid": 19, "userid": 12, "content": "B787-8", "dateposted": "2023-05-19 20:44:14"}
+    [3] {"id": 3, "pirepid": 63, "userid": 30, "content": "I have 0 clue what multipliers do/when they should be applied so I shall  just leave those empty", "dateposted": "2023-06-01 19:43:32"}
+    [4] {"id": 4, "pirepid": 84, "userid": 35, "content": "Used the 787 ", "dateposted": "2023-06-04 11:00:38"}
+    [5] {"id": 5, "pirepid": 94, "userid": 30, "content": "Edited fuel ", "dateposted": "2023-06-04 20:03:04"}
+
+TABLE: ranks
+  - id: int | NULL=NO | KEY=PRI | DEFAULT=None
+  - name: varchar(120) | NULL=NO | KEY= | DEFAULT=None
+  - timereq: int | NULL=NO | KEY= | DEFAULT=None
+  SAMPLE ROWS (5):
+    [1] {"id": 1, "name": "Cadet", "timereq": 0}
+    [2] {"id": 3, "name": "Second Officer", "timereq": 36000}
+    [3] {"id": 4, "name": "First Officer", "timereq": 90000}
+    [4] {"id": 5, "name": "Captain", "timereq": 360000}
+    [5] {"id": 6, "name": "Senior Captain", "timereq": 900000}
+
+TABLE: replays
+  - id: int | NULL=NO | KEY=PRI | DEFAULT=None
+  - pilotid: int | NULL=NO | KEY= | DEFAULT=None
+  - filename: varchar(255) | NULL=NO | KEY= | DEFAULT=None
+  - checkride_type: int | NULL=NO | KEY= | DEFAULT=None
+  - upload_date: timestamp | NULL=NO | KEY= | DEFAULT=CURRENT_TIMESTAMP
+  - approved: int | NULL=NO | KEY= | DEFAULT=0
+  - approved_by: int | NULL=NO | KEY= | DEFAULT=0
+  - evaluation_data: longtext | NULL=YES | KEY= | DEFAULT=None
+  SAMPLE ROWS (5):
+    [1] {"id": 2, "pilotid": 422, "filename": "infiniteflight-20241230101323774.replay", "checkride_type": 0, "upload_date": "2025-01-03 08:08:27", "approved": 1, "approved_by": 0, "evaluation_data": null}
+    [2] {"id": 3, "pilotid": 1, "filename": "infiniteflight-20241222091420734.replay", "checkride_type": 0, "upload_date": "2025-01-03 08:41:08", "approved": 1, "approved_by": 1, "evaluation_data": null}
+    [3] {"id": 4, "pilotid": 1, "filename": "infiniteflight-20241222091420734 (1).replay", "checkride_type": 1, "upload_date": "2025-01-03 08:41:23", "approved": 1, "approved_by": 1, "evaluation_data": null}
+    [4] {"id": 5, "pilotid": 664, "filename": "infiniteflight-20250102105530591.replay", "checkride_type": 0, "upload_date": "2025-01-03 13:26:02", "approved": 1, "approved_by": 0, "evaluation_data": null}
+    [5] {"id": 7, "pilotid": 654, "filename": "infiniteflight-20250103013130986.replay", "checkride_type": 0, "upload_date": "2025-01-03 15:58:59", "approved": 1, "approved_by": 0, "evaluation_data": null}
+
+TABLE: route_aircraft
+  - id: int | NULL=NO | KEY=PRI | DEFAULT=None
+  - routeid: int | NULL=NO | KEY= | DEFAULT=None
+  - aircraftid: int | NULL=NO | KEY= | DEFAULT=None
+  SAMPLE ROWS (5):
+    [1] {"id": 1, "routeid": 1, "aircraftid": 6}
+    [2] {"id": 2, "routeid": 1, "aircraftid": 10}
+    [3] {"id": 3, "routeid": 2, "aircraftid": 6}
+    [4] {"id": 4, "routeid": 2, "aircraftid": 10}
+    [5] {"id": 8, "routeid": 5, "aircraftid": 3}
+
+TABLE: routes
+  - id: int | NULL=NO | KEY=PRI | DEFAULT=None
+  - fltnum: text | NULL=YES | KEY= | DEFAULT=None
+  - dep: varchar(4) | NULL=NO | KEY= | DEFAULT=None
+  - arr: varchar(4) | NULL=NO | KEY= | DEFAULT=None
+  - duration: int | NULL=NO | KEY= | DEFAULT=None
+  - notes: text | NULL=YES | KEY= | DEFAULT=None
+  - multiplier: float | NULL=YES | KEY= | DEFAULT=1
+  - flown: tinyint(1) | NULL=NO | KEY= | DEFAULT=0
+  - featured: tinyint(1) | NULL=NO | KEY= | DEFAULT=0
+  - codeshare: int | NULL=NO | KEY= | DEFAULT=0
+  SAMPLE ROWS (5):
+    [1] {"id": 1, "fltnum": "QR1,QR3,QR5,QR7,QR11,QR15,QR105,QR107", "dep": "OTHH", "arr": "EGLL", "duration": 25200, "notes": "", "multiplier": 1.0, "flown": 0, "featured": 1, "codeshare": 0}
+    [2] {"id": 2, "fltnum": "QR2,QR4,QR6,QR8,QR12,QR16,QR106,QR108", "dep": "EGLL", "arr": "OTHH", "duration": 21600, "notes": "", "multiplier": 1.5, "flown": 0, "featured": 1, "codeshare": 0}
+    [3] {"id": 3, "fltnum": "QR17,QR19", "dep": "OTHH", "arr": "EIDW", "duration": 25800, "notes": "", "multiplier": 1.0, "flown": 0, "featured": 0, "codeshare": 0}
+    [4] {"id": 4, "fltnum": "QR18,QR20", "dep": "EIDW", "arr": "OTHH", "duration": 24000, "notes": "", "multiplier": 1.0, "flown": 0, "featured": 0, "codeshare": 0}
+    [5] {"id": 5, "fltnum": "QR21,QR23,QR25,QR27", "dep": "OTHH", "arr": "EGCC", "duration": 25200, "notes": "", "multiplier": 1.0, "flown": 0, "featured": 0, "codeshare": 0}
+
+TABLE: scheduled_events
+  - id: int | NULL=NO | KEY=PRI | DEFAULT=None
+  - title: varchar(200) | NULL=NO | KEY=MUL | DEFAULT=None
+  - description: text | NULL=NO | KEY= | DEFAULT=None
+  - image_url: text | NULL=YES | KEY= | DEFAULT=None
+  - footer_text: text | NULL=YES | KEY= | DEFAULT=None
+  - color: varchar(50) | NULL=YES | KEY= | DEFAULT=gold
+  - author_name: text | NULL=YES | KEY= | DEFAULT=None
+  - flight_numbers: text | NULL=YES | KEY= | DEFAULT=None
+  - custom_emojis: text | NULL=YES | KEY= | DEFAULT=None
+  - multiplier: decimal(5,2) | NULL=YES | KEY= | DEFAULT=1.00
+  - deadline_hours: int | NULL=YES | KEY= | DEFAULT=24
+  - channel_id: bigint | NULL=NO | KEY= | DEFAULT=None
+  - post_time: datetime | NULL=NO | KEY=MUL | DEFAULT=None
+  - creator_id: bigint | NULL=NO | KEY= | DEFAULT=None
+  - is_posted: tinyint | NULL=YES | KEY=MUL | DEFAULT=0
+  - created_at: timestamp | NULL=YES | KEY= | DEFAULT=CURRENT_TIMESTAMP
+  SAMPLE ROWS (5):
+    [1] {"id": 1, "title": "Test", "description": "Hello beoble", "image_url": null, "footer_text": null, "color": "Blue", "author_name": "Note: You can fly any aircraft which is mentioned in CC for that route", "flight_numbers": "QR3", "custom_emojis": "1168211138757005365", "multiplier": "2.00", "deadline_hours": 24, "channel_id": 1400493404898594968, "post_time": "2025-12-26 18:00:00", "creator_id": 1212420109017161729, "is_posted": 1, "created_at": "2025-10-28 08:50:16"}
+    [2] {"id": 2, "title": "Hello", "description": "Timeer Testing \nSo i can push final fix", "image_url": null, "footer_text": null, "color": "Gold", "author_name": null, "flight_numbers": "N/A", "custom_emojis": "N/A", "multiplier": "0.00", "deadline_hours": 0, "channel_id": 1411686719140659240, "post_time": "2025-10-28 10:17:00", "creator_id": 1212420109017161729, "is_posted": 1, "created_at": "2025-10-28 10:15:05"}
+    [3] {"id": 3, "title": "final test", "description": "Hello", "image_url": "https://cdn.discordapp.com/attachments/1326629089121144832/1389977834264727593/1000079162.jpg?ex=69017d7c&is=69002bfc&hm=0dc8f98de2321c77eca88e3011eeb0ebe0abcac1a00316f98ab1e7aa85f3ccba&", "footer_text": null, "color": "Gold", "author_name": "Note: You can fly any aircraft which is mentioned in CC for that route", "flight_numbers": "QR3", "custom_emojis": "1428042411933958174", "multiplier": "5.00", "deadline_hours": 24, "channel_id": 1411686719140659240, "post_time": "2025-10-28 11:47:00", "creator_id": 1212420109017161729, "is_posted": 1, "created_at": "2025-10-28 11:45:54"}
+    [4] {"id": 4, "title": "Testing 2.t", "description": "Hii \nIts a testing message", "image_url": null, "footer_text": "Yes", "color": "Red", "author_name": "Note: You can fly any aircraft which is mentioned in CC for that route", "flight_numbers": "QR3", "custom_emojis": "1168211138757005365", "multiplier": "10.00", "deadline_hours": 24, "channel_id": 1140692016339091537, "post_time": "2025-10-28 13:48:00", "creator_id": 1212420109017161729, "is_posted": 1, "created_at": "2025-10-28 13:48:15"}
+    [5] {"id": 5, "title": "Dublin <:spooky:1169001611964710973>", "description": "Dublin is the birthplace of Halloween, born from the ancient Celtic festival of Samhain, when people believed spirits walked among the living.\nThey lit great fires across the hills to guide friendly ghosts home and wore masks to stay safe from the wicked ones.\nLegends tell of ghostly whispers in Kilmainham Gaol and eerie lights around the Hellfire Club in the Dublin Mountains.\nSome say those lights still flicker when the wind howls through the city at night.\nIn Dublin, Halloween isn\u2019t just a celebration , it\u2019s a memory that never died.\n\n**Routes **\n<:aerlingus:1310184583689539594> | EGGP-EIDW | A320 | 0h50\n<:aerlingus:1310184583689539594> | EGPF-EIDW | A320 | 0h55\n<:britishairways:1310182861684609034> | EGLL-EIDW | A321,A320,A319 | 1h00\n<:ryanair:1392505149317976094> | GCFV-EIDW | B38M | 3h45\n<:aerlingus:1310184583689539594> | KBOS-EIDW | A330,A321 | 5h50\n<:jetblue:1324663160057102346> | KJFK-EIDW | A321 | 5h55\n<:airtransat:1396428447408066590> | CYYZ-EIDW | A330 | 6h10\n<:qatarairways:1325512020396871692> | OTHH-EIDW | B77W,B789 | 7h10\n<:americanairlines:1310183703523360919> | KCLT-EIDW | B772 | 7h20\n<:aerlingus:1310184583689539594> | KMCO-EIDW | A330 | 7h30\n<:hainanairlines:1382017653174173706> | ZBAA-EIDW | A330 | 10h45\n\n**Pirep Instruction **\n- put **HWN** in *Flight Number* instead of CC flight number \n- All flights will be **2x** , Code is **200000** \n- Deadline is tomorrow 1800Z , Any pirep for these route which filled after tomorrow 1800Z will be rejected", "image_url": null, "footer_text": "Note :- All pilots can participate, regardless of rank.", "color": "gold", "author_name": null, "flight_numbers": "N/A", "custom_emojis": "N/A", "multiplier": "0.00", "deadline_hours": 0, "channel_id": 1325788690227920981, "post_time": "2025-10-29 18:00:00", "creator_id": 1212420109017161729, "is_posted": 1, "created_at": "2025-10-29 09:02:40"}
+
+TABLE: shop_items
+  - id: int | NULL=NO | KEY=PRI | DEFAULT=None
+  - shop_name: varchar(100) | NULL=NO | KEY=MUL | DEFAULT=None
+  - name: varchar(255) | NULL=NO | KEY= | DEFAULT=None
+  - description: text | NULL=NO | KEY= | DEFAULT=None
+  - price: int | NULL=NO | KEY=MUL | DEFAULT=None
+  - stock: int | NULL=YES | KEY= | DEFAULT=-1
+  - created_at: datetime | NULL=YES | KEY= | DEFAULT=CURRENT_TIMESTAMP
+  SAMPLE ROWS (5):
+    [1] {"id": 1, "shop_name": "Halloween 2025", "name": "5 hour Bonus", "description": "Get 5 hr added to your Account instantly", "price": 180, "stock": 9, "created_at": "2025-10-28 08:53:22"}
+    [2] {"id": 2, "shop_name": "Halloween 2025", "name": "10 hr Bonus", "description": "Get 10 hr added to your Account instantly", "price": 420, "stock": 7, "created_at": "2025-10-28 10:22:21"}
+    [3] {"id": 3, "shop_name": "Testing 2.7", "name": "5", "description": "Get 3 hr", "price": 10, "stock": 1, "created_at": "2025-10-28 13:53:34"}
+    [4] {"id": 4, "shop_name": "testing", "name": "2x", "description": "get 2x", "price": 10, "stock": 0, "created_at": "2025-10-30 06:48:07"}
+    [5] {"id": 5, "shop_name": "Halloween 2025", "name": "50 hour Bonus", "description": "A massive , 50 hr bonus added in your Account instantly", "price": 1200, "stock": 0, "created_at": "2025-10-30 07:40:14"}
+
+TABLE: shops
+  - shop_name: varchar(100) | NULL=NO | KEY=PRI | DEFAULT=None
+  - title: varchar(255) | NULL=NO | KEY= | DEFAULT=None
+  - description: text | NULL=YES | KEY= | DEFAULT=None
+  - image_url: text | NULL=YES | KEY= | DEFAULT=None
+  - footer_text: text | NULL=YES | KEY= | DEFAULT=None
+  - color: varchar(50) | NULL=YES | KEY= | DEFAULT=orange
+  - channel_id: bigint | NULL=YES | KEY= | DEFAULT=None
+  - message_id: bigint | NULL=YES | KEY= | DEFAULT=None
+  - thread_id: bigint | NULL=YES | KEY= | DEFAULT=None
+  - created_by: bigint | NULL=YES | KEY=MUL | DEFAULT=None
+  - created_at: datetime | NULL=YES | KEY= | DEFAULT=CURRENT_TIMESTAMP
+  SAMPLE ROWS (5):
+    [1] {"shop_name": "Christmas 2026", "title": "\ud83c\udf84 QRV Christmas Shop - 2026 \ud83c\udf81\ud83c\udf6a", "description": "**Welcome to the QRV Christmas Cookie Shop!**\nUse **\ud83c\udf6a Exchange Tickets** to convert your Christmas Tickets into **Cookies \ud83c\udf6a**, then click **\ud83d\uded2 Buy Item** to purchase rewards.\nUse **\u2139\ufe0f Item Info** to learn about each item.\n\n*Note: All items except multipliers will be given by staff within **24 hours** of purchase.*", "image_url": "assets/christmas_shop.webp", "footer_text": "QRV Christmas Operations 2026 | Cookie Shop System", "color": "#8D6E63", "channel_id": 1430495247590359103, "message_id": 1583792586529964123, "thread_id": 1583792586529964123, "created_by": 1499277307758510153, "created_at": "2026-12-18 12:51:10"}
+    [2] {"shop_name": "Christmas_2025", "title": "\ud83c\udf84 QRV Christmas Shop - 2025 \ud83c\udf81", "description": "**Welcome to the Cookie Shop!**\nTrade your Cookies \ud83c\udf6a for some great items.\nClick Buy to make a purchase and Item Info to learn about each item.\n\nNote: All items except multipliers will be given by staff** within 24 **hours of purchase.", "image_url": null, "footer_text": "QRV Christmas Shop | Cookie Shop system", "color": "#8D6E63", "channel_id": 1430495247590359103, "message_id": 1452528540963573984, "thread_id": 1452528540963573984, "created_by": 1212420109017161729, "created_at": "2025-12-21 06:53:46"}
+    [3] {"shop_name": "Halloween 2025", "title": "QRV Halloween Shop 2025", "description": "hello", "image_url": null, "footer_text": "QRV Halloween | Candy shop System", "color": "orange", "channel_id": 1430495247590359103, "message_id": 1433355107604369558, "thread_id": 1433355107604369558, "created_by": 1212420109017161729, "created_at": "2025-10-28 08:52:22"}
+    [4] {"shop_name": "HWN SHOP 2025", "title": "\ud83c\udf83 QRV Halloween shop - 2025 \ud83d\udc7b", "description": "**Welcome to the Candy Shop!**\nTrade your Candies for some great items.\nClick Buy to make a purchase and Item Info to learn about each item.\n\nNote: All items except multipliers will be given by staff** within 24 **hours of purchase.", "image_url": null, "footer_text": "QRV CANDY SHOP SYSTEM", "color": "orange", "channel_id": 1430495247590359103, "message_id": 1436360948729516225, "thread_id": 1436360948729516225, "created_by": 1212420109017161729, "created_at": "2025-10-30 07:57:29"}
+    [5] {"shop_name": "testing", "title": "Test", "description": "to test how its working when 2 people buying 1 item", "image_url": null, "footer_text": "lol", "color": "orange", "channel_id": 1430495247590359103, "message_id": 1433346585357586542, "thread_id": 1433346585357586542, "created_by": 1212420109017161729, "created_at": "2025-10-30 06:47:20"}
+
+TABLE: staff_roles
+  - id: int | NULL=NO | KEY=PRI | DEFAULT=None
+  - user_id: int | NULL=NO | KEY=MUL | DEFAULT=None
+  - level: enum('Executive','Manager','Staff') | NULL=NO | KEY= | DEFAULT=None
+  - role_name: varchar(255) | NULL=NO | KEY= | DEFAULT=None
+  SAMPLE ROWS (5):
+    [1] {"id": 2, "user_id": 1, "level": "Executive", "role_name": "Chief Executive Officer"}
+    [2] {"id": 18, "user_id": 904, "level": "Staff", "role_name": "Recruiter"}
+    [3] {"id": 35, "user_id": 1071, "level": "Staff", "role_name": "Flight Instructor"}
+    [4] {"id": 51, "user_id": 882, "level": "Staff", "role_name": "Route Coordinator "}
+    [5] {"id": 53, "user_id": 1136, "level": "Staff", "role_name": "Pirep Coordinator"}
+
+TABLE: test
+  - a: int | NULL=NO | KEY= | DEFAULT=None
+  - b: int | NULL=NO | KEY= | DEFAULT=None
+  - c: int | NULL=NO | KEY= | DEFAULT=None
+  SAMPLE ROWS (2):
+    [1] {"a": 1595, "b": 1, "c": 1}
+    [2] {"a": 1595, "b": 1, "c": 1}
+
+TABLE: tracked_aircrafts
+  - id: int | NULL=NO | KEY=PRI | DEFAULT=None
+  - aircraft_id: int | NULL=NO | KEY= | DEFAULT=None
+  - registration: varchar(10) | NULL=NO | KEY= | DEFAULT=None
+  - airport: varchar(4) | NULL=NO | KEY= | DEFAULT=None
+  - parking_id: int | NULL=YES | KEY= | DEFAULT=None
+  - assigned: tinyint(1) | NULL=NO | KEY= | DEFAULT=0
+  SAMPLE ROWS (3):
+    [1] {"id": 1, "aircraft_id": 1, "registration": "XX-XXX", "airport": "OTHH", "parking_id": 1, "assigned": 0}
+    [2] {"id": 2, "aircraft_id": 2, "registration": "YY-YYY", "airport": "OTHH", "parking_id": 2, "assigned": 1}
+    [3] {"id": 3, "aircraft_id": 3, "registration": "VV-VVV", "airport": "OTHH", "parking_id": 3, "assigned": 1}
