@@ -26,7 +26,7 @@ ESCALATED_UNASSIGN_GRACE = timedelta(minutes=30)
 _INACTIVE_BOOKING_STATUSES = frozenset(
     {"cancelled", "completed", "no_show", "reassigned", "released", "auto_released"}
 )
-_ACTIVE_INCIDENT_LIFECYCLES = frozenset({"monitoring", "TODHold", "StoppedAlert"})
+_CLOSABLE_INCIDENT_LIFECYCLES = frozenset({"monitoring", "TODHold", "StoppedAlert", "Escalated"})
 
 
 @dataclass(frozen=True)
@@ -151,17 +151,16 @@ async def enforce_stopped_at_tod_guard(
     }
 
     incidents_res = await db.execute(select(StoppedFlightIncident))
-    active_by_reg: dict[str, StoppedFlightIncident] = {}
-    for inc in incidents_res.scalars().all():
-        if inc.lifecycle in _ACTIVE_INCIDENT_LIFECYCLES:
-            active_by_reg[inc.registration.strip().upper()] = inc
+    incidents_by_sched_id: dict[str, StoppedFlightIncident] = {
+        inc.schedule_id: inc for inc in incidents_res.scalars().all()
+    }
 
     tod_hold = 0
     stopped_alert = 0
     escalated_unassign = 0
     resolved = 0
     alerts: list[GuardAlert] = []
-    seen_regs: set[str] = set()
+    seen_sched_ids: set[str] = set()
 
     for item in stopped_fleet.stopped_aircraft:
         if not item.stopped_at_tod:
@@ -177,9 +176,7 @@ async def enforce_stopped_at_tod_guard(
             continue
 
         lookup_reg = reg or ac.registration.strip().upper()
-        seen_regs.add(lookup_reg)
         duration = _stopped_duration(item, current_time)
-        existing = active_by_reg.get(lookup_reg)
         pilot_if_id = item.last_pilot.user_id if item.last_pilot else None
         gate_target = (
             (ac.if_aircraft_id if ac else None)
@@ -190,10 +187,13 @@ async def enforce_stopped_at_tod_guard(
             (item.active_schedule.id if item.active_schedule and item.active_schedule.id else None)
             or f"tod:{lookup_reg}"
         )
+        seen_sched_ids.add(sched_id)
+        existing = incidents_by_sched_id.get(sched_id)
 
-        if existing is None:
+        if existing is None or existing.lifecycle in ("completed", "claimed"):
             pilot_id = ac.current_pilot_id if ac else None
             if duration >= unassign_grace:
+                target_lifecycle = "Escalated"
                 await oryxgate.release_aircraft(
                     gate_target,
                     pilot_if_user_id=pilot_if_id,
@@ -201,20 +201,6 @@ async def enforce_stopped_at_tod_guard(
                 )
                 if ac is not None:
                     await _release_local_aircraft_and_bookings(db, ac, current_time)
-                db.add(
-                    StoppedFlightIncident(
-                        schedule_id=sched_id,
-                        aircraft_id=str(item.aircraft_id or (ac.if_aircraft_id if ac else lookup_reg)),
-                        registration=lookup_reg,
-                        callsign=(item.active_schedule.callsign if item.active_schedule and item.active_schedule.callsign else lookup_reg),
-                        origin_icao=(item.active_schedule.origin_icao if item.active_schedule and item.active_schedule.origin_icao else "OTHH"),
-                        destination_icao=(item.active_schedule.destination_icao if item.active_schedule and item.active_schedule.destination_icao else "OTHH"),
-                        original_crew_json=json.dumps([pilot_if_id] if pilot_if_id else []),
-                        stopped_since=_naive_utc(current_time - duration),
-                        lifecycle="Escalated",
-                        updated_at=_naive_utc(current_time),
-                    )
-                )
                 escalated_unassign += 1
                 alerts.append(
                     GuardAlert(
@@ -226,21 +212,8 @@ async def enforce_stopped_at_tod_guard(
                     )
                 )
             elif duration >= alert_grace:
+                target_lifecycle = "StoppedAlert"
                 remaining = max(timedelta(0), unassign_grace - duration)
-                db.add(
-                    StoppedFlightIncident(
-                        schedule_id=sched_id,
-                        aircraft_id=str(item.aircraft_id or (ac.if_aircraft_id if ac else lookup_reg)),
-                        registration=lookup_reg,
-                        callsign=(item.active_schedule.callsign if item.active_schedule and item.active_schedule.callsign else lookup_reg),
-                        origin_icao=(item.active_schedule.origin_icao if item.active_schedule and item.active_schedule.origin_icao else "OTHH"),
-                        destination_icao=(item.active_schedule.destination_icao if item.active_schedule and item.active_schedule.destination_icao else "OTHH"),
-                        original_crew_json=json.dumps([pilot_if_id] if pilot_if_id else []),
-                        stopped_since=_naive_utc(current_time - duration),
-                        lifecycle="StoppedAlert",
-                        updated_at=_naive_utc(current_time),
-                    )
-                )
                 stopped_alert += 1
                 alerts.append(
                     GuardAlert(
@@ -252,21 +225,8 @@ async def enforce_stopped_at_tod_guard(
                     )
                 )
             else:
+                target_lifecycle = "TODHold"
                 remaining_to_alert = max(timedelta(0), alert_grace - duration)
-                db.add(
-                    StoppedFlightIncident(
-                        schedule_id=sched_id,
-                        aircraft_id=str(item.aircraft_id or (ac.if_aircraft_id if ac else lookup_reg)),
-                        registration=lookup_reg,
-                        callsign=(item.active_schedule.callsign if item.active_schedule and item.active_schedule.callsign else lookup_reg),
-                        origin_icao=(item.active_schedule.origin_icao if item.active_schedule and item.active_schedule.origin_icao else "OTHH"),
-                        destination_icao=(item.active_schedule.destination_icao if item.active_schedule and item.active_schedule.destination_icao else "OTHH"),
-                        original_crew_json=json.dumps([pilot_if_id] if pilot_if_id else []),
-                        stopped_since=_naive_utc(current_time - duration),
-                        lifecycle="TODHold",
-                        updated_at=_naive_utc(current_time),
-                    )
-                )
                 tod_hold += 1
                 alerts.append(
                     GuardAlert(
@@ -277,9 +237,65 @@ async def enforce_stopped_at_tod_guard(
                         status="TODHold",
                     )
                 )
+
+            callsign_val = (
+                item.active_schedule.callsign
+                if item.active_schedule and item.active_schedule.callsign
+                else lookup_reg
+            )
+            origin_val = (
+                item.active_schedule.origin_icao
+                if item.active_schedule and item.active_schedule.origin_icao
+                else "OTHH"
+            )
+            dest_val = (
+                item.active_schedule.destination_icao
+                if item.active_schedule and item.active_schedule.destination_icao
+                else "OTHH"
+            )
+            crew_json_val = json.dumps([pilot_if_id] if pilot_if_id else [])
+
+            if existing is None:
+                inc = StoppedFlightIncident(
+                    schedule_id=sched_id,
+                    aircraft_id=str(item.aircraft_id or (ac.if_aircraft_id if ac else lookup_reg)),
+                    registration=lookup_reg,
+                    callsign=callsign_val,
+                    origin_icao=origin_val,
+                    destination_icao=dest_val,
+                    original_crew_json=crew_json_val,
+                    stopped_since=_naive_utc(current_time - duration),
+                    lifecycle=target_lifecycle,
+                    updated_at=_naive_utc(current_time),
+                )
+                db.add(inc)
+                incidents_by_sched_id[sched_id] = inc
+            else:
+                existing.aircraft_id = str(item.aircraft_id or (ac.if_aircraft_id if ac else lookup_reg))
+                existing.registration = lookup_reg
+                existing.callsign = callsign_val
+                existing.origin_icao = origin_val
+                existing.destination_icao = dest_val
+                existing.original_crew_json = crew_json_val
+                existing.stopped_since = _naive_utc(current_time - duration)
+                existing.lifecycle = target_lifecycle
+                existing.updated_at = _naive_utc(current_time)
             continue
 
         pilot_id = ac.current_pilot_id if ac else None
+        if existing.lifecycle == "Escalated":
+            escalated_unassign += 1
+            alerts.append(
+                GuardAlert(
+                    alert_type="stopped_at_tod",
+                    aircraft_id=str(gate_target),
+                    pilot_id=pilot_id,
+                    escalates_at=current_time,
+                    status="EscalatedUnassign",
+                )
+            )
+            continue
+
         if existing.lifecycle in ("monitoring", "TODHold") and duration >= alert_grace:
             existing.lifecycle = "StoppedAlert"
             existing.updated_at = _naive_utc(current_time)
@@ -327,8 +343,8 @@ async def enforce_stopped_at_tod_guard(
                 )
             )
 
-    for reg_key, inc in active_by_reg.items():
-        if reg_key not in seen_regs:
+    for sched_key, inc in incidents_by_sched_id.items():
+        if sched_key not in seen_sched_ids and inc.lifecycle in _CLOSABLE_INCIDENT_LIFECYCLES:
             inc.lifecycle = "completed"
             inc.updated_at = _naive_utc(current_time)
             resolved += 1
