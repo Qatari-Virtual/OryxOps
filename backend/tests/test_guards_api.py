@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import json
 import unittest
 from datetime import datetime, timedelta, timezone
@@ -26,8 +27,9 @@ class _FakeScalars:
 
 
 class _FakeResult:
-    def __init__(self, items):
-        self._items = items
+    def __init__(self, items=None, *, rowcount: int = 1):
+        self._items = items or []
+        self.rowcount = rowcount
 
     def scalars(self):
         return _FakeScalars(self._items)
@@ -58,9 +60,42 @@ class FakeGuardsApiDB:
         self.staff_roles = staff_roles or []
         self.permissions = permissions or []
         self.committed = False
+        self._lock = asyncio.Lock()
 
     async def execute(self, statement):
         sql = str(statement)
+        if sql.startswith("UPDATE if_stopped_flight_incidents"):
+            params = statement.compile().params
+            sched_id = params.get("schedule_id_1")
+            new_ts = params.get("eta_warning_last_attempt_at")
+            new_sent = params.get("eta_warning_sent")
+            cutoff = params.get("eta_warning_last_attempt_at_1")
+            async with self._lock:
+                for inc in self.incidents:
+                    if inc.schedule_id == sched_id:
+                        if cutoff is not None and inc.eta_warning_last_attempt_at is not None:
+                            if inc.eta_warning_last_attempt_at > cutoff:
+                                return _FakeResult(rowcount=0)
+                        inc.eta_warning_last_attempt_at = new_ts
+                        inc.eta_warning_sent = new_sent
+                        return _FakeResult(rowcount=1)
+                return _FakeResult(rowcount=0)
+        if sql.startswith("UPDATE if_ground_takeoff_monitor_state"):
+            params = statement.compile().params
+            sched_id = params.get("schedule_id_1")
+            new_ts = params.get("warning_sent_at")
+            new_sent = params.get("warning_sent")
+            cutoff = params.get("warning_sent_at_1")
+            async with self._lock:
+                for mon in self.monitors:
+                    if mon.schedule_id == sched_id:
+                        if cutoff is not None and mon.warning_sent_at is not None:
+                            if mon.warning_sent_at > cutoff:
+                                return _FakeResult(rowcount=0)
+                        mon.warning_sent_at = new_ts
+                        mon.warning_sent = new_sent
+                        return _FakeResult(rowcount=1)
+                return _FakeResult(rowcount=0)
         if "FROM if_stopped_flight_incidents" in sql:
             return _FakeResult(self.incidents)
         if "FROM if_ground_takeoff_monitor_state" in sql:
@@ -180,6 +215,76 @@ class GuardsApiTests(unittest.TestCase):
             second = client.post("/api/v1/guards/tod:sched-tod-1/remind")
             self.assertEqual(second.status_code, 429)
             webhook_mock.assert_awaited_once()
+
+    def test_remind_resets_cooldown_and_returns_502_when_webhook_fails(self):
+        now = datetime.now(timezone.utc)
+        inc = StoppedFlightIncident(
+            schedule_id="sched-tod-1",
+            aircraft_id="if-bab",
+            registration="A7-BAB",
+            callsign="QR701",
+            origin_icao="OTHH",
+            destination_icao="KJFK",
+            original_crew_json=json.dumps(["if-user-7"]),
+            stopped_since=(now - timedelta(minutes=18)).replace(tzinfo=None),
+            lifecycle="StoppedAlert",
+            eta_warning_last_attempt_at=None,
+        )
+        pilot = Pilot(id=7, callsign="QRV007", ifuserid="if-user-7", discordid="111")
+        ac = LiveAircraft(id=1, aircraft_type_id=1, registration="A7-BAB", if_aircraft_id="if-bab", current_pilot_id=7)
+        db = FakeGuardsApiDB(incidents=[inc], aircraft=[ac], pilots=[pilot])
+        client = TestClient(_make_app(AsyncMock(), db, pilot=pilot))
+
+        with patch("app.api.guards.send_fleet_log_webhook", new=AsyncMock(return_value=False)):
+            res_fail = client.post("/api/v1/guards/tod:sched-tod-1/remind")
+            self.assertEqual(res_fail.status_code, 502)
+            self.assertIsNone(inc.eta_warning_last_attempt_at)
+
+        with patch("app.api.guards.send_fleet_log_webhook", new=AsyncMock(return_value=True)):
+            res_ok = client.post("/api/v1/guards/tod:sched-tod-1/remind")
+            self.assertEqual(res_ok.status_code, 200)
+            self.assertIsNotNone(inc.eta_warning_last_attempt_at)
+
+    def test_concurrent_remind_only_sends_once(self):
+        now = datetime.now(timezone.utc)
+        inc = StoppedFlightIncident(
+            schedule_id="sched-tod-1",
+            aircraft_id="if-bab",
+            registration="A7-BAB",
+            callsign="QR701",
+            origin_icao="OTHH",
+            destination_icao="KJFK",
+            original_crew_json=json.dumps(["if-user-7"]),
+            stopped_since=(now - timedelta(minutes=18)).replace(tzinfo=None),
+            lifecycle="StoppedAlert",
+            eta_warning_last_attempt_at=None,
+        )
+        pilot = Pilot(id=7, callsign="QRV007", ifuserid="if-user-7", discordid="111")
+        ac = LiveAircraft(id=1, aircraft_type_id=1, registration="A7-BAB", if_aircraft_id="if-bab", current_pilot_id=7)
+        db = FakeGuardsApiDB(incidents=[inc], aircraft=[ac], pilots=[pilot])
+
+        async def _slow_webhook(*args, **kwargs):
+            await asyncio.sleep(0.05)
+            return True
+
+        async def _run():
+            from app.api.guards import remind_guard_pilot
+
+            return await asyncio.gather(
+                remind_guard_pilot("tod:sched-tod-1", _pilot=pilot, db=db),
+                remind_guard_pilot("tod:sched-tod-1", _pilot=pilot, db=db),
+                return_exceptions=True,
+            )
+
+        with patch("app.api.guards.send_fleet_log_webhook", new=AsyncMock(side_effect=_slow_webhook)) as webhook_mock:
+            results = asyncio.run(_run())
+
+        successes = [r for r in results if not isinstance(r, Exception)]
+        errors = [r for r in results if isinstance(r, Exception)]
+        self.assertEqual(len(successes), 1)
+        self.assertEqual(len(errors), 1)
+        self.assertEqual(getattr(errors[0], "status_code", None), 429)
+        webhook_mock.assert_awaited_once()
 
     def test_force_release_rejects_unauthorized_403_and_frees_for_valid_callers(self):
         now = datetime.now(timezone.utc)
