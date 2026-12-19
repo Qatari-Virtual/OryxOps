@@ -371,6 +371,7 @@ class LiveFlightBooking(Base):
     status = Column(String(20), nullable=False, default="booked")
     released_at = Column(DateTime, nullable=True)
     released_by = Column(Integer, ForeignKey("pilots.id"), nullable=True)
+    takeoff_deadline_at = Column(DateTime, nullable=True)
     if_flight_id = Column(String(36), nullable=True)
 
     schedule = relationship("LiveFlightSchedule", back_populates="bookings")
