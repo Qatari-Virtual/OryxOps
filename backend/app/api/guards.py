@@ -8,7 +8,7 @@ from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
@@ -264,22 +264,59 @@ async def remind_guard_pilot(
     _pilot: Pilot = Depends(get_current_pilot),
     db: AsyncSession = Depends(get_db),
 ) -> RemindResponse:
-    """Send a Discord webhook reminder to the pilot with a 10-minute cooldown."""
+    """Send a Discord webhook reminder to the pilot with an atomic 10-minute cooldown."""
     now = datetime.now(timezone.utc)
+    now_naive = _naive_utc(now)
+    cutoff_naive = _naive_utc(now - REMINDER_COOLDOWN)
     kind, record = await _resolve_alert(db, alert_id)
 
-    last_reminded = (
+    previous_reminded = (
         record.eta_warning_last_attempt_at
         if kind == "tod"
         else record.warning_sent_at
     )
-    if last_reminded is not None:
-        elapsed = now - _ensure_utc(last_reminded)
-        if elapsed < REMINDER_COOLDOWN:
-            raise HTTPException(
-                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-                detail="Reminder cooldown active (10 minutes between reminders)",
+    previous_sent = record.eta_warning_sent if kind == "tod" else record.warning_sent
+
+    if kind == "tod":
+        claim_stmt = (
+            update(StoppedFlightIncident)
+            .where(
+                StoppedFlightIncident.schedule_id == record.schedule_id,
+                or_(
+                    StoppedFlightIncident.eta_warning_last_attempt_at.is_(None),
+                    StoppedFlightIncident.eta_warning_last_attempt_at <= cutoff_naive,
+                ),
             )
+            .values(
+                eta_warning_sent=True,
+                eta_warning_last_attempt_at=now_naive,
+                updated_at=now_naive,
+            )
+        )
+    else:
+        claim_stmt = (
+            update(GroundTakeoffMonitorState)
+            .where(
+                GroundTakeoffMonitorState.schedule_id == record.schedule_id,
+                or_(
+                    GroundTakeoffMonitorState.warning_sent_at.is_(None),
+                    GroundTakeoffMonitorState.warning_sent_at <= cutoff_naive,
+                ),
+            )
+            .values(
+                warning_sent=True,
+                warning_sent_at=now_naive,
+                updated_at=now_naive,
+            )
+        )
+
+    claim_res = await db.execute(claim_stmt)
+    if claim_res.rowcount == 0:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Reminder cooldown active (10 minutes between reminders)",
+        )
+    await db.commit()
 
     pilots_by_id, pilots_by_if_id = await _load_pilot_maps(db)
     ac_by_if_id, ac_by_reg = await _load_aircraft_maps(db)
@@ -296,20 +333,39 @@ async def remind_guard_pilot(
             f"TOD Guard Reminder: {reg} ({record.callsign}) is paused at TOD "
             f"({record.origin_icao} -> {record.destination_icao}). {mention}"
         )
-        record.eta_warning_sent = True
-        record.eta_warning_last_attempt_at = _naive_utc(now)
-        record.updated_at = _naive_utc(now)
     else:
         msg = (
             f"Takeoff Deadline Reminder: {reg} ({record.callsign}) at {record.parked_icao} "
             f"has reached its takeoff limit. {mention}"
         )
-        record.warning_sent = True
-        record.warning_sent_at = _naive_utc(now)
-        record.updated_at = _naive_utc(now)
 
-    await send_fleet_log_webhook(db, msg)
-    await db.commit()
+    delivered = await send_fleet_log_webhook(db, msg)
+    if not delivered:
+        if kind == "tod":
+            await db.execute(
+                update(StoppedFlightIncident)
+                .where(StoppedFlightIncident.schedule_id == record.schedule_id)
+                .values(
+                    eta_warning_sent=previous_sent,
+                    eta_warning_last_attempt_at=previous_reminded,
+                    updated_at=now_naive,
+                )
+            )
+        else:
+            await db.execute(
+                update(GroundTakeoffMonitorState)
+                .where(GroundTakeoffMonitorState.schedule_id == record.schedule_id)
+                .values(
+                    warning_sent=previous_sent,
+                    warning_sent_at=previous_reminded,
+                    updated_at=now_naive,
+                )
+            )
+        await db.commit()
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail="Discord reminder delivery failed",
+        )
 
     return RemindResponse(
         alert_id=alert_id,
