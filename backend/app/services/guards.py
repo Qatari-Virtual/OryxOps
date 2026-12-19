@@ -1,16 +1,21 @@
-"""Automated fleet-protection guards (Stopped-at-TOD and 2-Leg Takeoff-Deadline)."""
+"""Automated fleet-protection guards using existing MySQL tables and OryxGate."""
 
 from __future__ import annotations
 
+import json
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.guard_alert import GuardAlert
-from app.models.live_models import LiveAircraft, LiveFlightBooking, LiveFlightSchedule, Pilot
+from app.models.guard_alert import (
+    GuardAlert,
+    GroundTakeoffMonitorState,
+    StoppedFlightIncident,
+)
+from app.models.live_models import LiveAircraft, LiveFlightBooking, LiveFlightSchedule
 from app.services.oryxgate import OryxGateClient
 
 logger = logging.getLogger(__name__)
@@ -21,6 +26,7 @@ ESCALATED_UNASSIGN_GRACE = timedelta(minutes=30)
 _INACTIVE_BOOKING_STATUSES = frozenset(
     {"cancelled", "completed", "no_show", "reassigned", "released", "auto_released"}
 )
+_ACTIVE_INCIDENT_LIFECYCLES = frozenset({"monitoring", "TODHold", "StoppedAlert"})
 
 
 @dataclass(frozen=True)
@@ -29,6 +35,7 @@ class StoppedGuardSummary:
     stopped_alert: int = 0
     escalated_unassign: int = 0
     resolved: int = 0
+    alerts: list[GuardAlert] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -36,6 +43,7 @@ class TakeoffGuardSummary:
     checked_groups: int = 0
     released_bookings: int = 0
     preserved_groups: int = 0
+    alerts: list[GuardAlert] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -48,6 +56,10 @@ def _ensure_utc(dt: datetime) -> datetime:
     if dt.tzinfo is None:
         return dt.replace(tzinfo=timezone.utc)
     return dt.astimezone(timezone.utc)
+
+
+def _naive_utc(dt: datetime) -> datetime:
+    return _ensure_utc(dt).replace(tzinfo=None)
 
 
 def _is_active_booking(booking: LiveFlightBooking) -> bool:
@@ -71,21 +83,29 @@ def _stopped_duration(stopped, now: datetime) -> timedelta:
     return timedelta(0)
 
 
+def _parse_crew_ids(crew_json: str | None) -> list[str]:
+    if not crew_json:
+        return []
+    try:
+        parsed = json.loads(crew_json)
+    except (TypeError, ValueError):
+        return []
+    if not isinstance(parsed, list):
+        return []
+    return [str(item).strip() for item in parsed if item and str(item).strip()]
+
+
 async def _release_local_aircraft_and_bookings(
     db: AsyncSession,
     ac: LiveAircraft,
     now: datetime,
-    *,
-    schedule_ids: set[int] | None = None,
 ) -> int:
     ac.current_pilot_id = None
 
-    if schedule_ids is None:
-        sched_res = await db.execute(
-            select(LiveFlightSchedule).where(LiveFlightSchedule.aircraft_id == ac.id)
-        )
-        schedule_ids = {s.id for s in sched_res.scalars().all() if s.aircraft_id == ac.id}
-
+    sched_res = await db.execute(
+        select(LiveFlightSchedule).where(LiveFlightSchedule.aircraft_id == ac.id)
+    )
+    schedule_ids = {s.id for s in sched_res.scalars().all() if s.aircraft_id == ac.id}
     if not schedule_ids:
         return 0
 
@@ -96,7 +116,7 @@ async def _release_local_aircraft_and_bookings(
     for booking in bookings_res.scalars().all():
         if booking.schedule_id in schedule_ids and _is_active_booking(booking):
             booking.status = "released"
-            booking.released_at = now
+            booking.released_at = _naive_utc(now)
             booking.released_by = None
             released_count += 1
     return released_count
@@ -110,32 +130,38 @@ async def enforce_stopped_at_tod_guard(
     alert_grace: timedelta = STOPPED_ALERT_GRACE,
     unassign_grace: timedelta = ESCALATED_UNASSIGN_GRACE,
 ) -> StoppedGuardSummary:
-    """Poll OryxGate /fleet/stopped and run TODHold -> StoppedAlert -> EscalatedUnassign."""
+    """Poll OryxGate /fleet/stopped and transition TODHold -> StoppedAlert -> EscalatedUnassign."""
     current_time = _ensure_utc(now or datetime.now(timezone.utc))
     stopped_fleet = await oryxgate.get_stopped_fleet()
 
     ac_res = await db.execute(select(LiveAircraft))
     all_aircraft = list(ac_res.scalars().all())
-    ac_by_id = {ac.id: ac for ac in all_aircraft}
-    ac_by_if_id = {ac.if_aircraft_id: ac for ac in all_aircraft if ac.if_aircraft_id}
-    ac_by_reg = {ac.registration.strip().upper(): ac for ac in all_aircraft if ac.registration}
+    ac_by_if_id = {
+        ac.if_aircraft_id: ac for ac in all_aircraft if getattr(ac, "if_aircraft_id", None)
+    }
+    ac_by_org_id = {
+        ac.if_organization_aircraft_id: ac
+        for ac in all_aircraft
+        if getattr(ac, "if_organization_aircraft_id", None)
+    }
+    ac_by_reg = {
+        ac.registration.strip().upper(): ac
+        for ac in all_aircraft
+        if getattr(ac, "registration", None)
+    }
 
-    alerts_res = await db.execute(
-        select(GuardAlert).where(
-            GuardAlert.alert_type == "stopped_at_tod",
-            GuardAlert.status != "Resolved",
-        )
-    )
-    active_alerts_by_ac_id: dict[int, GuardAlert] = {}
-    for alert in alerts_res.scalars().all():
-        if alert.alert_type == "stopped_at_tod" and alert.status not in ("Resolved", "EscalatedUnassign"):
-            active_alerts_by_ac_id[alert.aircraft_id] = alert
+    incidents_res = await db.execute(select(StoppedFlightIncident))
+    active_by_reg: dict[str, StoppedFlightIncident] = {}
+    for inc in incidents_res.scalars().all():
+        if inc.lifecycle in _ACTIVE_INCIDENT_LIFECYCLES:
+            active_by_reg[inc.registration.strip().upper()] = inc
 
     tod_hold = 0
     stopped_alert = 0
     escalated_unassign = 0
     resolved = 0
-    seen_ac_ids: set[int] = set()
+    alerts: list[GuardAlert] = []
+    seen_regs: set[str] = set()
 
     for item in stopped_fleet.stopped_aircraft:
         if not item.stopped_at_tod:
@@ -144,91 +170,167 @@ async def enforce_stopped_at_tod_guard(
         reg = (item.registration or "").strip().upper()
         ac = (
             (ac_by_if_id.get(item.aircraft_id) if item.aircraft_id else None)
+            or (ac_by_org_id.get(item.aircraft_id) if item.aircraft_id else None)
             or (ac_by_reg.get(reg) if reg else None)
         )
-        if ac is None:
+        if ac is None and not reg:
             continue
 
-        seen_ac_ids.add(ac.id)
+        lookup_reg = reg or ac.registration.strip().upper()
+        seen_regs.add(lookup_reg)
         duration = _stopped_duration(item, current_time)
-        existing = active_alerts_by_ac_id.get(ac.id)
+        existing = active_by_reg.get(lookup_reg)
         pilot_if_id = item.last_pilot.user_id if item.last_pilot else None
+        gate_target = (
+            (ac.if_aircraft_id if ac else None)
+            or item.aircraft_id
+            or lookup_reg
+        )
+        sched_id = (
+            (item.active_schedule.id if item.active_schedule and item.active_schedule.id else None)
+            or f"tod:{lookup_reg}"
+        )
 
         if existing is None:
+            pilot_id = ac.current_pilot_id if ac else None
             if duration >= unassign_grace:
-                pilot_id = ac.current_pilot_id
                 await oryxgate.release_aircraft(
-                    ac.if_aircraft_id or ac.registration,
+                    gate_target,
                     pilot_if_user_id=pilot_if_id,
                     reason="stopped_at_tod_escalated",
                 )
-                await _release_local_aircraft_and_bookings(db, ac, current_time)
+                if ac is not None:
+                    await _release_local_aircraft_and_bookings(db, ac, current_time)
                 db.add(
-                    GuardAlert(
-                        alert_type="stopped_at_tod",
-                        aircraft_id=ac.id,
-                        pilot_id=pilot_id,
-                        escalates_at=current_time,
-                        status="EscalatedUnassign",
-                        resolved_at=current_time,
+                    StoppedFlightIncident(
+                        schedule_id=sched_id,
+                        aircraft_id=str(item.aircraft_id or (ac.if_aircraft_id if ac else lookup_reg)),
+                        registration=lookup_reg,
+                        callsign=(item.active_schedule.callsign if item.active_schedule and item.active_schedule.callsign else lookup_reg),
+                        origin_icao=(item.active_schedule.origin_icao if item.active_schedule and item.active_schedule.origin_icao else "OTHH"),
+                        destination_icao=(item.active_schedule.destination_icao if item.active_schedule and item.active_schedule.destination_icao else "OTHH"),
+                        original_crew_json=json.dumps([pilot_if_id] if pilot_if_id else []),
+                        stopped_since=_naive_utc(current_time - duration),
+                        lifecycle="Escalated",
+                        updated_at=_naive_utc(current_time),
                     )
                 )
                 escalated_unassign += 1
+                alerts.append(
+                    GuardAlert(
+                        alert_type="stopped_at_tod",
+                        aircraft_id=str(gate_target),
+                        pilot_id=pilot_id,
+                        escalates_at=current_time,
+                        status="EscalatedUnassign",
+                    )
+                )
             elif duration >= alert_grace:
                 remaining = max(timedelta(0), unassign_grace - duration)
                 db.add(
+                    StoppedFlightIncident(
+                        schedule_id=sched_id,
+                        aircraft_id=str(item.aircraft_id or (ac.if_aircraft_id if ac else lookup_reg)),
+                        registration=lookup_reg,
+                        callsign=(item.active_schedule.callsign if item.active_schedule and item.active_schedule.callsign else lookup_reg),
+                        origin_icao=(item.active_schedule.origin_icao if item.active_schedule and item.active_schedule.origin_icao else "OTHH"),
+                        destination_icao=(item.active_schedule.destination_icao if item.active_schedule and item.active_schedule.destination_icao else "OTHH"),
+                        original_crew_json=json.dumps([pilot_if_id] if pilot_if_id else []),
+                        stopped_since=_naive_utc(current_time - duration),
+                        lifecycle="StoppedAlert",
+                        updated_at=_naive_utc(current_time),
+                    )
+                )
+                stopped_alert += 1
+                alerts.append(
                     GuardAlert(
                         alert_type="stopped_at_tod",
-                        aircraft_id=ac.id,
-                        pilot_id=ac.current_pilot_id,
+                        aircraft_id=str(gate_target),
+                        pilot_id=pilot_id,
                         escalates_at=current_time + remaining,
                         status="StoppedAlert",
                     )
                 )
-                stopped_alert += 1
             else:
                 remaining_to_alert = max(timedelta(0), alert_grace - duration)
                 db.add(
+                    StoppedFlightIncident(
+                        schedule_id=sched_id,
+                        aircraft_id=str(item.aircraft_id or (ac.if_aircraft_id if ac else lookup_reg)),
+                        registration=lookup_reg,
+                        callsign=(item.active_schedule.callsign if item.active_schedule and item.active_schedule.callsign else lookup_reg),
+                        origin_icao=(item.active_schedule.origin_icao if item.active_schedule and item.active_schedule.origin_icao else "OTHH"),
+                        destination_icao=(item.active_schedule.destination_icao if item.active_schedule and item.active_schedule.destination_icao else "OTHH"),
+                        original_crew_json=json.dumps([pilot_if_id] if pilot_if_id else []),
+                        stopped_since=_naive_utc(current_time - duration),
+                        lifecycle="TODHold",
+                        updated_at=_naive_utc(current_time),
+                    )
+                )
+                tod_hold += 1
+                alerts.append(
                     GuardAlert(
                         alert_type="stopped_at_tod",
-                        aircraft_id=ac.id,
-                        pilot_id=ac.current_pilot_id,
+                        aircraft_id=str(gate_target),
+                        pilot_id=pilot_id,
                         escalates_at=current_time + remaining_to_alert,
                         status="TODHold",
                     )
                 )
-                tod_hold += 1
             continue
 
-        if existing.status == "TODHold" and (
-            duration >= alert_grace
-            or (existing.escalates_at is not None and current_time >= _ensure_utc(existing.escalates_at))
-        ):
-            existing.status = "StoppedAlert"
-            existing.escalates_at = current_time + max(timedelta(0), unassign_grace - duration)
+        pilot_id = ac.current_pilot_id if ac else None
+        if existing.lifecycle in ("monitoring", "TODHold") and duration >= alert_grace:
+            existing.lifecycle = "StoppedAlert"
+            existing.updated_at = _naive_utc(current_time)
 
-        if existing.status == "StoppedAlert" and (
-            duration >= unassign_grace
-            or (existing.escalates_at is not None and current_time >= _ensure_utc(existing.escalates_at))
-        ):
+        if existing.lifecycle == "StoppedAlert" and duration >= unassign_grace:
             await oryxgate.release_aircraft(
-                ac.if_aircraft_id or ac.registration,
+                gate_target,
                 pilot_if_user_id=pilot_if_id,
                 reason="stopped_at_tod_escalated",
             )
-            await _release_local_aircraft_and_bookings(db, ac, current_time)
-            existing.status = "EscalatedUnassign"
-            existing.resolved_at = current_time
+            if ac is not None:
+                await _release_local_aircraft_and_bookings(db, ac, current_time)
+            existing.lifecycle = "Escalated"
+            existing.updated_at = _naive_utc(current_time)
             escalated_unassign += 1
-        elif existing.status == "StoppedAlert":
+            alerts.append(
+                GuardAlert(
+                    alert_type="stopped_at_tod",
+                    aircraft_id=str(gate_target),
+                    pilot_id=pilot_id,
+                    escalates_at=current_time,
+                    status="EscalatedUnassign",
+                )
+            )
+        elif existing.lifecycle == "StoppedAlert":
             stopped_alert += 1
-        elif existing.status == "TODHold":
+            alerts.append(
+                GuardAlert(
+                    alert_type="stopped_at_tod",
+                    aircraft_id=str(gate_target),
+                    pilot_id=pilot_id,
+                    escalates_at=current_time + max(timedelta(0), unassign_grace - duration),
+                    status="StoppedAlert",
+                )
+            )
+        else:
             tod_hold += 1
+            alerts.append(
+                GuardAlert(
+                    alert_type="stopped_at_tod",
+                    aircraft_id=str(gate_target),
+                    pilot_id=pilot_id,
+                    escalates_at=current_time + max(timedelta(0), alert_grace - duration),
+                    status="TODHold",
+                )
+            )
 
-    for ac_id, alert in active_alerts_by_ac_id.items():
-        if ac_id not in seen_ac_ids and ac_id in ac_by_id:
-            alert.status = "Resolved"
-            alert.resolved_at = current_time
+    for reg_key, inc in active_by_reg.items():
+        if reg_key not in seen_regs:
+            inc.lifecycle = "completed"
+            inc.updated_at = _naive_utc(current_time)
             resolved += 1
 
     await db.commit()
@@ -237,6 +339,7 @@ async def enforce_stopped_at_tod_guard(
         stopped_alert=stopped_alert,
         escalated_unassign=escalated_unassign,
         resolved=resolved,
+        alerts=alerts,
     )
 
 
@@ -246,79 +349,84 @@ async def enforce_takeoff_deadline_guard(
     *,
     now: datetime | None = None,
 ) -> TakeoffGuardSummary:
-    """Release active 2-leg bookings past takeoff_deadline_at if pilot has not taken off."""
+    """Check expired takeoff monitors against OryxGate /pilots/{if_user_id}/flights and release if not airborne."""
     current_time = _ensure_utc(now or datetime.now(timezone.utc))
 
-    bookings_res = await db.execute(select(LiveFlightBooking))
-    all_bookings = list(bookings_res.scalars().all())
-
-    sched_res = await db.execute(select(LiveFlightSchedule))
-    schedules_by_id = {s.id: s for s in sched_res.scalars().all()}
+    monitors_res = await db.execute(select(GroundTakeoffMonitorState))
+    monitors = list(monitors_res.scalars().all())
 
     ac_res = await db.execute(select(LiveAircraft))
-    aircraft_by_id = {ac.id: ac for ac in ac_res.scalars().all()}
-
-    pilots_res = await db.execute(select(Pilot))
-    pilots_by_id = {p.id: p for p in pilots_res.scalars().all()}
-
-    # Group active bookings with an expired takeoff_deadline_at by (pilot_id, aircraft_id)
-    expired_groups: dict[tuple[int, int], list[LiveFlightBooking]] = {}
-    for booking in all_bookings:
-        if not _is_active_booking(booking):
-            continue
-        deadline = booking.takeoff_deadline_at
-        if deadline is None or current_time <= _ensure_utc(deadline):
-            continue
-        sched = schedules_by_id.get(booking.schedule_id)
-        pilot_id = booking.departure_pilot_id or booking.arrival_pilot_id
-        if sched is None or pilot_id is None:
-            continue
-        expired_groups.setdefault((pilot_id, sched.aircraft_id), []).append(booking)
+    all_aircraft = list(ac_res.scalars().all())
+    ac_by_if_id = {
+        ac.if_aircraft_id: ac for ac in all_aircraft if getattr(ac, "if_aircraft_id", None)
+    }
+    ac_by_org_id = {
+        ac.if_organization_aircraft_id: ac
+        for ac in all_aircraft
+        if getattr(ac, "if_organization_aircraft_id", None)
+    }
+    ac_by_reg = {
+        ac.registration.strip().upper(): ac
+        for ac in all_aircraft
+        if getattr(ac, "registration", None)
+    }
 
     checked_groups = 0
     released_bookings = 0
     preserved_groups = 0
+    alerts: list[GuardAlert] = []
 
-    for (pilot_id, ac_id), group_bookings in expired_groups.items():
-        pilot = pilots_by_id.get(pilot_id)
-        ac = aircraft_by_id.get(ac_id)
-        if pilot is None or ac is None or not getattr(pilot, "ifuserid", None):
+    for monitor in monitors:
+        if monitor.unassigned:
+            continue
+        assigned_since = _ensure_utc(monitor.assigned_since)
+        deadline = assigned_since + timedelta(hours=int(monitor.takeoff_limit_hours))
+        if current_time <= deadline:
+            continue
+
+        crew_ids = _parse_crew_ids(monitor.crew_json)
+        if not crew_ids:
             continue
 
         checked_groups += 1
-        earliest_booked = min(
-            (_ensure_utc(b.booked_at) for b in group_bookings if getattr(b, "booked_at", None)),
-            default=current_time,
-        )
-        flights_data = await oryxgate.get_pilot_flights(
-            pilot.ifuserid,
-            since=earliest_booked.isoformat(),
-        )
-        if any(f.has_taken_off for f in flights_data.flights):
+        has_taken_off = False
+        since_iso = assigned_since.isoformat()
+        for if_user_id in crew_ids:
+            flights_data = await oryxgate.get_pilot_flights(if_user_id, since=since_iso)
+            if any(f.has_taken_off for f in flights_data.flights):
+                has_taken_off = True
+                break
+
+        if has_taken_off:
             preserved_groups += 1
             continue
 
         await oryxgate.release_aircraft(
-            ac.if_aircraft_id or ac.registration,
-            pilot_if_user_id=pilot.ifuserid,
+            monitor.aircraft_id or monitor.registration,
+            pilot_if_user_id=crew_ids[0],
+            schedule_id=monitor.schedule_id,
             reason="takeoff_deadline_expired",
         )
-        ac.current_pilot_id = None
-        for booking in group_bookings:
-            booking.status = "released"
-            booking.released_at = current_time
-            booking.released_by = None
-            released_bookings += 1
+        monitor.unassigned = True
+        monitor.unassigned_at = _naive_utc(current_time)
+        monitor.updated_at = _naive_utc(current_time)
 
-        db.add(
+        reg = (monitor.registration or "").strip().upper()
+        ac = (
+            ac_by_if_id.get(monitor.aircraft_id)
+            or ac_by_org_id.get(monitor.aircraft_id)
+            or (ac_by_reg.get(reg) if reg else None)
+        )
+        if ac is not None:
+            released_bookings += await _release_local_aircraft_and_bookings(db, ac, current_time)
+
+        alerts.append(
             GuardAlert(
                 alert_type="takeoff_deadline_expired",
-                aircraft_id=ac.id,
-                pilot_id=pilot.id,
-                booking_id=group_bookings[0].id,
-                escalates_at=current_time,
+                aircraft_id=monitor.aircraft_id,
+                pilot_id=crew_ids[0],
+                escalates_at=deadline,
                 status="EscalatedUnassign",
-                resolved_at=current_time,
             )
         )
 
@@ -327,6 +435,7 @@ async def enforce_takeoff_deadline_guard(
         checked_groups=checked_groups,
         released_bookings=released_bookings,
         preserved_groups=preserved_groups,
+        alerts=alerts,
     )
 
 
@@ -336,7 +445,7 @@ async def run_guard_cycle(
     *,
     now: datetime | None = None,
 ) -> GuardCycleSummary:
-    """Execute one full enforcement cycle for both Stopped-at-TOD and 2-Leg Takeoff guards."""
+    """Execute one full enforcement cycle for both Stopped-at-TOD and Takeoff-Deadline guards."""
     stopped = await enforce_stopped_at_tod_guard(db, oryxgate, now=now)
     takeoff = await enforce_takeoff_deadline_guard(db, oryxgate, now=now)
     return GuardCycleSummary(stopped=stopped, takeoff=takeoff)

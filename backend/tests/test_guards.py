@@ -1,13 +1,14 @@
 from __future__ import annotations
 
 import ast
+import json
 import pathlib
 import unittest
 from datetime import datetime, timedelta, timezone
 from unittest.mock import AsyncMock
 
-from app.models.live_models import LiveAircraft, LiveFlightBooking, LiveFlightSchedule, Pilot
-
+from app.models.guard_alert import GroundTakeoffMonitorState, StoppedFlightIncident
+from app.models.live_models import LiveAircraft, LiveFlightBooking, LiveFlightSchedule
 from app.schemas.telemetry import (
     PilotData,
     PilotFlightHistoryItem,
@@ -35,35 +36,41 @@ class _FakeResult:
 
 
 class FakeGuardDB:
-    def __init__(self, *, aircraft=None, alerts=None, bookings=None, schedules=None, pilots=None):
+    def __init__(
+        self,
+        *,
+        aircraft=None,
+        incidents=None,
+        monitors=None,
+        bookings=None,
+        schedules=None,
+    ):
         self.aircraft = aircraft or []
-        self.alerts = alerts or []
+        self.incidents = incidents or []
+        self.monitors = monitors or []
         self.bookings = bookings or []
         self.schedules = schedules or []
-        self.pilots = pilots or []
         self.committed = False
 
     async def execute(self, statement):
         sql = str(statement)
-        if "FROM live_guard_alerts" in sql:
-            return _FakeResult(self.alerts)
+        if "FROM if_stopped_flight_incidents" in sql:
+            return _FakeResult(self.incidents)
+        if "FROM if_ground_takeoff_monitor_state" in sql:
+            return _FakeResult(self.monitors)
         if "FROM live_aircraft" in sql:
             return _FakeResult(self.aircraft)
         if "FROM live_flight_bookings" in sql:
             return _FakeResult(self.bookings)
         if "FROM live_flight_schedule" in sql:
             return _FakeResult(self.schedules)
-        if "FROM pilots" in sql:
-            return _FakeResult(self.pilots)
         return _FakeResult([])
 
     def add(self, obj):
-        from app.models.guard_alert import GuardAlert
-
-        if isinstance(obj, GuardAlert):
-            if getattr(obj, "id", None) is None:
-                obj.id = len(self.alerts) + 1
-            self.alerts.append(obj)
+        if isinstance(obj, StoppedFlightIncident):
+            self.incidents.append(obj)
+        elif isinstance(obj, GroundTakeoffMonitorState):
+            self.monitors.append(obj)
 
     async def commit(self):
         self.committed = True
@@ -147,10 +154,10 @@ class GuardsWorkerTests(unittest.IsolatedAsyncioTestCase):
             ],
         )
         res1 = await enforce_stopped_at_tod_guard(db, mock_gate, now=t0)
-        self.assertEqual(len(db.alerts), 1)
-        self.assertEqual(db.alerts[0].alert_type, "stopped_at_tod")
-        self.assertEqual(db.alerts[0].status, "TODHold")
+        self.assertEqual(len(db.incidents), 1)
+        self.assertEqual(db.incidents[0].lifecycle, "TODHold")
         self.assertEqual(res1.tod_hold, 1)
+        self.assertEqual(res1.alerts[0].status, "TODHold")
         mock_gate.release_aircraft.assert_not_awaited()
 
         # Step 2: 16 minutes elapsed -> StoppedAlert
@@ -168,8 +175,9 @@ class GuardsWorkerTests(unittest.IsolatedAsyncioTestCase):
             ],
         )
         res2 = await enforce_stopped_at_tod_guard(db, mock_gate, now=t1)
-        self.assertEqual(db.alerts[0].status, "StoppedAlert")
+        self.assertEqual(db.incidents[0].lifecycle, "StoppedAlert")
         self.assertEqual(res2.stopped_alert, 1)
+        self.assertEqual(res2.alerts[0].status, "StoppedAlert")
         mock_gate.release_aircraft.assert_not_awaited()
 
         # Step 3: 31 minutes elapsed -> EscalatedUnassign + OryxGate /release + local cleanup
@@ -187,8 +195,10 @@ class GuardsWorkerTests(unittest.IsolatedAsyncioTestCase):
             ],
         )
         res3 = await enforce_stopped_at_tod_guard(db, mock_gate, now=t2)
-        self.assertEqual(db.alerts[0].status, "EscalatedUnassign")
+        self.assertEqual(db.incidents[0].lifecycle, "Escalated")
         self.assertEqual(res3.escalated_unassign, 1)
+        self.assertEqual(res3.alerts[0].status, "EscalatedUnassign")
+        self.assertEqual(res3.alerts[0].pilot_id, 7)
         mock_gate.release_aircraft.assert_awaited_once()
         self.assertIsNone(ac.current_pilot_id)
         self.assertEqual(booking.status, "released")
@@ -245,38 +255,55 @@ class GuardsWorkerTests(unittest.IsolatedAsyncioTestCase):
 
         res = await enforce_stopped_at_tod_guard(db, mock_gate, now=t0)
         self.assertEqual(res.escalated_unassign, 1)
-        self.assertEqual(db.alerts[0].status, "EscalatedUnassign")
-        self.assertEqual(db.alerts[0].pilot_id, 7)
+        self.assertEqual(db.incidents[0].lifecycle, "Escalated")
+        self.assertEqual(res.alerts[0].pilot_id, 7)
         self.assertIsNone(ac.current_pilot_id)
 
     async def test_two_leg_takeoff_deadline_releases_when_not_taken_off(self):
         from app.services.guards import enforce_takeoff_deadline_guard
 
         now = datetime(2026, 12, 17, 15, 0, 0, tzinfo=timezone.utc)
-        booked_at = now - timedelta(hours=3)
-        deadline = now - timedelta(minutes=15)
+        assigned_since = now - timedelta(hours=7)
 
-        ac = LiveAircraft(id=1, aircraft_type_id=1, registration="A7-APA", if_aircraft_id="if-apa", current_pilot_id=9)
-        pilot = Pilot(id=9, callsign="QRV009", ifuserid="if-user-9")
+        ac = LiveAircraft(
+            id=1,
+            aircraft_type_id=1,
+            registration="A7-APA",
+            if_aircraft_id="if-apa",
+            current_pilot_id=9,
+        )
+        monitor = GroundTakeoffMonitorState(
+            schedule_id="sched-if-101",
+            aircraft_id="if-apa",
+            registration="A7-APA",
+            callsign="QR001",
+            origin_icao="OTHH",
+            destination_icao="OMDB",
+            parked_icao="OTHH",
+            crew_json=json.dumps(["if-user-9"]),
+            assigned_since=assigned_since.replace(tzinfo=None),
+            takeoff_limit_hours=6,
+            unassigned=False,
+        )
         sched1 = LiveFlightSchedule(
             id=101,
             aircraft_id=1,
             departure="OTHH",
             arrival="OMDB",
-            scheduled_departure=booked_at,
-            scheduled_arrival=booked_at + timedelta(hours=1),
+            scheduled_departure=assigned_since,
+            scheduled_arrival=assigned_since + timedelta(hours=1),
             created_by=9,
-            week_start=booked_at.date(),
+            week_start=assigned_since.date(),
         )
         sched2 = LiveFlightSchedule(
             id=102,
             aircraft_id=1,
             departure="OMDB",
             arrival="OTHH",
-            scheduled_departure=booked_at + timedelta(hours=2),
-            scheduled_arrival=booked_at + timedelta(hours=3),
+            scheduled_departure=assigned_since + timedelta(hours=2),
+            scheduled_arrival=assigned_since + timedelta(hours=3),
             created_by=9,
-            week_start=booked_at.date(),
+            week_start=assigned_since.date(),
         )
         leg1 = LiveFlightBooking(
             id=201,
@@ -284,8 +311,7 @@ class GuardsWorkerTests(unittest.IsolatedAsyncioTestCase):
             departure_pilot_id=9,
             arrival_pilot_id=9,
             status="booked",
-            booked_at=booked_at,
-            takeoff_deadline_at=deadline,
+            booked_at=assigned_since,
             released_at=None,
             released_by=None,
         )
@@ -295,15 +321,14 @@ class GuardsWorkerTests(unittest.IsolatedAsyncioTestCase):
             departure_pilot_id=9,
             arrival_pilot_id=9,
             status="booked",
-            booked_at=booked_at,
-            takeoff_deadline_at=deadline,
+            booked_at=assigned_since,
             released_at=None,
             released_by=None,
         )
 
         db = FakeGuardDB(
             aircraft=[ac],
-            pilots=[pilot],
+            monitors=[monitor],
             schedules=[sched1, sched2],
             bookings=[leg1, leg2],
         )
@@ -311,17 +336,12 @@ class GuardsWorkerTests(unittest.IsolatedAsyncioTestCase):
         mock_gate.get_pilot_flights.return_value = PilotFlightsData(
             if_user_id="if-user-9",
             count=1,
-            flights=[
-                PilotFlightHistoryItem(
-                    flight_id="fl-9",
-                    has_taken_off=False,
-                )
-            ],
+            flights=[PilotFlightHistoryItem(flight_id="fl-9", has_taken_off=False)],
         )
         mock_gate.release_aircraft.return_value = ReleaseAircraftData(
             aircraft_id="if-apa",
             registration="A7-APA",
-            released_schedule_id="101",
+            released_schedule_id="sched-if-101",
             status="AVAILABLE",
         )
 
@@ -329,44 +349,62 @@ class GuardsWorkerTests(unittest.IsolatedAsyncioTestCase):
 
         mock_gate.get_pilot_flights.assert_awaited_once_with(
             "if-user-9",
-            since=booked_at.isoformat(),
+            since=assigned_since.isoformat(),
         )
         mock_gate.release_aircraft.assert_awaited_once()
+        self.assertTrue(monitor.unassigned)
+        self.assertIsNotNone(monitor.unassigned_at)
         self.assertEqual(res.released_bookings, 2)
         self.assertEqual(leg1.status, "released")
         self.assertEqual(leg2.status, "released")
         self.assertIsNone(ac.current_pilot_id)
-        self.assertEqual(len(db.alerts), 1)
-        self.assertEqual(db.alerts[0].alert_type, "takeoff_deadline_expired")
+        self.assertEqual(res.alerts[0].alert_type, "takeoff_deadline_expired")
 
     async def test_two_leg_takeoff_deadline_preserves_when_has_taken_off_true(self):
         from app.services.guards import enforce_takeoff_deadline_guard
 
         now = datetime(2026, 12, 17, 15, 0, 0, tzinfo=timezone.utc)
-        booked_at = now - timedelta(hours=3)
-        deadline = now - timedelta(minutes=15)
+        assigned_since = now - timedelta(hours=7)
 
-        ac = LiveAircraft(id=1, aircraft_type_id=1, registration="A7-APA", if_aircraft_id="if-apa", current_pilot_id=9)
-        pilot = Pilot(id=9, callsign="QRV009", ifuserid="if-user-9")
+        ac = LiveAircraft(
+            id=1,
+            aircraft_type_id=1,
+            registration="A7-APA",
+            if_aircraft_id="if-apa",
+            current_pilot_id=9,
+        )
+        monitor = GroundTakeoffMonitorState(
+            schedule_id="sched-if-101",
+            aircraft_id="if-apa",
+            registration="A7-APA",
+            callsign="QR001",
+            origin_icao="OTHH",
+            destination_icao="OMDB",
+            parked_icao="OTHH",
+            crew_json=json.dumps(["if-user-9"]),
+            assigned_since=assigned_since.replace(tzinfo=None),
+            takeoff_limit_hours=6,
+            unassigned=False,
+        )
         sched1 = LiveFlightSchedule(
             id=101,
             aircraft_id=1,
             departure="OTHH",
             arrival="OMDB",
-            scheduled_departure=booked_at,
-            scheduled_arrival=booked_at + timedelta(hours=1),
+            scheduled_departure=assigned_since,
+            scheduled_arrival=assigned_since + timedelta(hours=1),
             created_by=9,
-            week_start=booked_at.date(),
+            week_start=assigned_since.date(),
         )
         sched2 = LiveFlightSchedule(
             id=102,
             aircraft_id=1,
             departure="OMDB",
             arrival="OTHH",
-            scheduled_departure=booked_at + timedelta(hours=2),
-            scheduled_arrival=booked_at + timedelta(hours=3),
+            scheduled_departure=assigned_since + timedelta(hours=2),
+            scheduled_arrival=assigned_since + timedelta(hours=3),
             created_by=9,
-            week_start=booked_at.date(),
+            week_start=assigned_since.date(),
         )
         leg1 = LiveFlightBooking(
             id=201,
@@ -374,8 +412,7 @@ class GuardsWorkerTests(unittest.IsolatedAsyncioTestCase):
             departure_pilot_id=9,
             arrival_pilot_id=9,
             status="booked",
-            booked_at=booked_at,
-            takeoff_deadline_at=deadline,
+            booked_at=assigned_since,
             released_at=None,
             released_by=None,
         )
@@ -385,15 +422,14 @@ class GuardsWorkerTests(unittest.IsolatedAsyncioTestCase):
             departure_pilot_id=9,
             arrival_pilot_id=9,
             status="booked",
-            booked_at=booked_at,
-            takeoff_deadline_at=deadline,
+            booked_at=assigned_since,
             released_at=None,
             released_by=None,
         )
 
         db = FakeGuardDB(
             aircraft=[ac],
-            pilots=[pilot],
+            monitors=[monitor],
             schedules=[sched1, sched2],
             bookings=[leg1, leg2],
         )
@@ -401,20 +437,16 @@ class GuardsWorkerTests(unittest.IsolatedAsyncioTestCase):
         mock_gate.get_pilot_flights.return_value = PilotFlightsData(
             if_user_id="if-user-9",
             count=1,
-            flights=[
-                PilotFlightHistoryItem(
-                    flight_id="fl-9",
-                    has_taken_off=True,
-                )
-            ],
+            flights=[PilotFlightHistoryItem(flight_id="fl-9", has_taken_off=True)],
         )
 
         res = await enforce_takeoff_deadline_guard(db, mock_gate, now=now)
 
         mock_gate.get_pilot_flights.assert_awaited_once()
         mock_gate.release_aircraft.assert_not_awaited()
+        self.assertFalse(monitor.unassigned)
         self.assertEqual(res.released_bookings, 0)
+        self.assertEqual(res.preserved_groups, 1)
         self.assertEqual(leg1.status, "booked")
         self.assertEqual(leg2.status, "booked")
         self.assertEqual(ac.current_pilot_id, 9)
-        self.assertEqual(len(db.alerts), 0)
