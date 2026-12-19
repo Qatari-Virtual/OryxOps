@@ -9,6 +9,7 @@ import pilotReducer from "./slices/pilotSlice";
 import discoveryReducer from "./slices/discoverySlice";
 import adminReducer from "./slices/adminSlice";
 import telemetryReducer from "./slices/telemetrySlice";
+import guardReducer from "./slices/guardSlice";
 
 export const store = configureStore({
   reducer: {
@@ -22,6 +23,7 @@ export const store = configureStore({
     discovery: discoveryReducer,
     admin: adminReducer,
     telemetry: telemetryReducer,
+    guards: guardReducer,
   },
 });
 
