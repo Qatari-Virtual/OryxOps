@@ -68,8 +68,12 @@ class FakeGuardDB:
 
     def add(self, obj):
         if isinstance(obj, StoppedFlightIncident):
+            if any(inc.schedule_id == obj.schedule_id for inc in self.incidents):
+                raise AssertionError(f"Duplicate PK schedule_id={obj.schedule_id}")
             self.incidents.append(obj)
         elif isinstance(obj, GroundTakeoffMonitorState):
+            if any(mon.schedule_id == obj.schedule_id for mon in self.monitors):
+                raise AssertionError(f"Duplicate PK schedule_id={obj.schedule_id}")
             self.monitors.append(obj)
 
     async def commit(self):
@@ -258,6 +262,36 @@ class GuardsWorkerTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(db.incidents[0].lifecycle, "Escalated")
         self.assertEqual(res.alerts[0].pilot_id, 7)
         self.assertIsNone(ac.current_pilot_id)
+
+        # Next poll while still in /fleet/stopped (propagation lag/cache) does NOT duplicate PK or re-release
+        res_lag = await enforce_stopped_at_tod_guard(db, mock_gate, now=t0 + timedelta(seconds=30))
+        self.assertEqual(len(db.incidents), 1)
+        self.assertEqual(res_lag.escalated_unassign, 1)
+        mock_gate.release_aircraft.assert_awaited_once()
+
+        # Once aircraft leaves /fleet/stopped, Escalated closes out to completed
+        mock_gate.get_stopped_fleet.return_value = StoppedFleetData(count=0, stopped_aircraft=[])
+        res_closed = await enforce_stopped_at_tod_guard(db, mock_gate, now=t0 + timedelta(minutes=2))
+        self.assertEqual(res_closed.resolved, 1)
+        self.assertEqual(db.incidents[0].lifecycle, "completed")
+
+        # Subsequent stopped event for same fallback schedule_id updates existing row instead of duplicate INSERT
+        mock_gate.get_stopped_fleet.return_value = StoppedFleetData(
+            count=1,
+            stopped_aircraft=[
+                StoppedAircraft(
+                    aircraft_id="if-bab",
+                    registration="A7-BAB",
+                    stopped_at_tod=True,
+                    stopped_duration_seconds=4 * 60,
+                    last_pilot=PilotData(user_id="if-pilot-7", username="Pilot7"),
+                )
+            ],
+        )
+        res_reopened = await enforce_stopped_at_tod_guard(db, mock_gate, now=t0 + timedelta(minutes=10))
+        self.assertEqual(len(db.incidents), 1)
+        self.assertEqual(res_reopened.tod_hold, 1)
+        self.assertEqual(db.incidents[0].lifecycle, "TODHold")
 
     async def test_two_leg_takeoff_deadline_releases_when_not_taken_off(self):
         from app.services.guards import enforce_takeoff_deadline_guard
