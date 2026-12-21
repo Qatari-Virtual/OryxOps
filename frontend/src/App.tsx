@@ -10,6 +10,7 @@ import Dashboard from "./pages/Dashboard";
 import Groups from "./pages/Groups";
 import GroupDetail from "./pages/GroupDetail";
 import Calendar from "./pages/Calendar";
+import RouteDatabase from "./pages/RouteDatabase";
 import Fleet from "./pages/Fleet";
 import AircraftDetail from "./pages/AircraftDetail";
 import Bookings from "./pages/Bookings";
@@ -156,6 +157,7 @@ export default function App() {
           <Route path="/groups" element={<Navigate to="/calendar" replace />} />
           <Route path="/groups/:id" element={<Navigate to="/calendar" replace />} />
           <Route path="/calendar" element={<PilotAccessRoute><Calendar /></PilotAccessRoute>} />
+          <Route path="/route-database" element={<PilotAccessRoute><RouteDatabase /></PilotAccessRoute>} />
           <Route path="/bookings" element={<PilotAccessRoute><Bookings /></PilotAccessRoute>} />
           <Route path="/operations" element={<PilotAccessRoute><Operations /></PilotAccessRoute>} />
           <Route path="/transfers" element={<PilotAccessRoute><Transfers /></PilotAccessRoute>} />

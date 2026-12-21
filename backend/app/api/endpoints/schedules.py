@@ -1,5 +1,5 @@
-from fastapi import APIRouter, Depends, HTTPException, Query
-from sqlalchemy import select
+﻿from fastapi import APIRouter, Depends, HTTPException, Query
+from sqlalchemy import func, select, not_
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
@@ -32,6 +32,256 @@ from app.services.if_sync_service import IFScheduleSync, try_auto_sync_to_if
 from app.services.if_live_client import IFTokenManager
 
 router = APIRouter(prefix="/schedules", tags=["schedules"])
+
+
+# ---- ROUTE DATABASE SEARCH - TASK 6.5 ----
+
+def _active_route_booking_exists(Route, LiveFlightBooking, LiveFlightSchedule):
+    return (
+        select(1)
+        .select_from(LiveFlightBooking)
+        .join(
+            LiveFlightSchedule,
+            LiveFlightSchedule.id == LiveFlightBooking.schedule_id,
+        )
+        .where(
+            LiveFlightSchedule.route_id == Route.id,
+            LiveFlightSchedule.status != "cancelled",
+            LiveFlightBooking.status.in_(("booked", "dispatched")),
+            LiveFlightBooking.released_at.is_(None),
+        )
+        .exists()
+    )
+
+
+def _available_route_aircraft_exists(
+    Route,
+    RouteAircraft,
+    LiveAircraft,
+    aircraft_type_ids=None,
+):
+    conditions = [
+        RouteAircraft.routeid == Route.id,
+        LiveAircraft.status == "parked",
+        LiveAircraft.current_airport == Route.dep,
+    ]
+
+    if aircraft_type_ids is not None:
+        conditions.append(RouteAircraft.aircraftid.in_(aircraft_type_ids))
+
+    return (
+        select(1)
+        .select_from(RouteAircraft)
+        .join(
+            LiveAircraft,
+            LiveAircraft.aircraft_type_id == RouteAircraft.aircraftid,
+        )
+        .where(*conditions)
+        .exists()
+    )
+
+
+def _format_route_duration(minutes):
+    if minutes is None:
+        return None
+    value = max(0, int(minutes))
+    return f"{value // 60:02d}:{value % 60:02d}"
+
+
+def _route_search_item(route, available_aircraft_count):
+    return {
+        "id": route.id,
+        "flight_number": route.fltnum,
+        "dep_icao": route.dep,
+        "arr_icao": route.arr,
+        "duration_minutes": route.duration,
+        "duration": _format_route_duration(route.duration),
+        "multiplier": route.multiplier,
+        "featured": bool(route.featured),
+        "available_aircraft_count": int(available_aircraft_count or 0),
+    }
+
+
+@router.get("/routes")
+async def search_schedule_routes(
+    dep_icao: str | None = Query(
+        None, min_length=4, max_length=4, pattern=r"^[A-Za-z]{4}$"
+    ),
+    arr_icao: str | None = Query(
+        None, min_length=4, max_length=4, pattern=r"^[A-Za-z]{4}$"
+    ),
+    aircraft_type: str | None = Query(
+        None, min_length=4, max_length=4, pattern=r"^[A-Za-z0-9]{4}$"
+    ),
+    unclaimed_only: bool = Query(False),
+    page: int = Query(1, ge=1),
+    limit: int = Query(25, ge=1, le=100),
+    db: AsyncSession = Depends(get_db),
+):
+    from app.models.live_models import (
+        Aircraft,
+        LiveAircraft,
+        LiveFlightBooking,
+        LiveFlightSchedule,
+        Route,
+        RouteAircraft,
+    )
+
+    available = _available_route_aircraft_exists(
+        Route, RouteAircraft, LiveAircraft
+    )
+    conditions = [available]
+
+    if dep_icao:
+        conditions.append(Route.dep == dep_icao.upper())
+    if arr_icao:
+        conditions.append(Route.arr == arr_icao.upper())
+
+    if aircraft_type:
+        matching_type_available = (
+            select(1)
+            .select_from(RouteAircraft)
+            .join(Aircraft, Aircraft.id == RouteAircraft.aircraftid)
+            .join(
+                LiveAircraft,
+                LiveAircraft.aircraft_type_id == Aircraft.id,
+            )
+            .where(
+                RouteAircraft.routeid == Route.id,
+                Aircraft.icao == aircraft_type.upper(),
+                LiveAircraft.status == "parked",
+                LiveAircraft.current_airport == Route.dep,
+            )
+            .exists()
+        )
+        conditions.append(matching_type_available)
+
+    active_booking = _active_route_booking_exists(
+        Route, LiveFlightBooking, LiveFlightSchedule
+    )
+    if unclaimed_only:
+        conditions.append(not_(active_booking))
+
+    count_result = await db.execute(
+        select(func.count(Route.id)).where(*conditions)
+    )
+    total = count_result.scalar_one()
+
+    available_count = (
+        select(func.count(LiveAircraft.id))
+        .select_from(RouteAircraft)
+        .join(
+            LiveAircraft,
+            LiveAircraft.aircraft_type_id == RouteAircraft.aircraftid,
+        )
+        .where(
+            RouteAircraft.routeid == Route.id,
+            LiveAircraft.status == "parked",
+            LiveAircraft.current_airport == Route.dep,
+        )
+        .correlate(Route)
+        .scalar_subquery()
+    )
+
+    result = await db.execute(
+        select(Route, available_count.label("available_aircraft_count"))
+        .where(*conditions)
+        .order_by(Route.dep, Route.arr, Route.id)
+        .offset((page - 1) * limit)
+        .limit(limit)
+    )
+
+    items = [
+        _route_search_item(route, aircraft_count)
+        for route, aircraft_count in result.all()
+    ]
+
+    return {
+        "items": items,
+        "page": page,
+        "limit": limit,
+        "total": total,
+        "pages": (total + limit - 1) // limit,
+    }
+
+
+@router.get("/routes/{route_id}/next-legs")
+async def get_next_leg_options(
+    route_id: int,
+    db: AsyncSession = Depends(get_db),
+):
+    from app.models.live_models import (
+        LiveAircraft,
+        LiveFlightBooking,
+        LiveFlightSchedule,
+        Route,
+        RouteAircraft,
+    )
+
+    first_result = await db.execute(
+        select(Route).where(Route.id == route_id)
+    )
+    first_leg = first_result.scalar_one_or_none()
+
+    if first_leg is None:
+        raise HTTPException(status_code=404, detail="Route not found")
+
+    first_leg_aircraft_types = (
+        select(RouteAircraft.aircraftid)
+        .where(RouteAircraft.routeid == first_leg.id)
+    )
+
+    same_type_available = _available_route_aircraft_exists(
+        Route,
+        RouteAircraft,
+        LiveAircraft,
+        aircraft_type_ids=first_leg_aircraft_types,
+    )
+
+    active_booking = _active_route_booking_exists(
+        Route, LiveFlightBooking, LiveFlightSchedule
+    )
+
+    result = await db.execute(
+        select(
+            Route,
+            (
+                select(func.count(LiveAircraft.id))
+                .select_from(RouteAircraft)
+                .join(
+                    LiveAircraft,
+                    LiveAircraft.aircraft_type_id == RouteAircraft.aircraftid,
+                )
+                .where(
+                    RouteAircraft.routeid == Route.id,
+                    RouteAircraft.aircraftid.in_(first_leg_aircraft_types),
+                    LiveAircraft.status == "parked",
+                    LiveAircraft.current_airport == Route.dep,
+                )
+                .correlate(Route)
+                .scalar_subquery()
+            ).label("available_aircraft_count"),
+        )
+        .where(
+            Route.dep == first_leg.arr,
+            same_type_available,
+            not_(active_booking),
+        )
+        .order_by(Route.arr, Route.id)
+    )
+
+    items = [
+        _route_search_item(route, aircraft_count)
+        for route, aircraft_count in result.all()
+    ]
+
+    return {
+        "first_leg_id": first_leg.id,
+        "connection_icao": first_leg.arr,
+        "aircraft_type_matching": "exact",
+        "items": items,
+        "total": len(items),
+    }
 
 
 @router.get("", response_model=list[ScheduleOut])
@@ -498,5 +748,3 @@ async def notify_pilots_endpoint(
     from app.services.schedule_service import flush_pilot_approval_notifications
     count = await flush_pilot_approval_notifications(db)
     return {"detail": f"Notification sent to pilots for {count} approval(s).", "count": count}
-
-
