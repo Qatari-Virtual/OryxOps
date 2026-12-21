@@ -211,12 +211,13 @@ export default function RouteDatabase() {
 
           <label className="space-y-1.5">
             <span className="text-xs font-semibold text-gray-600 dark:text-gray-300">
-              Aircraft type
+              Aircraft type (4-character ICAO)
             </span>
             <input
               value={aircraftType}
-              onChange={(event) => setAircraftType(event.target.value)}
-              placeholder="e.g. A350-900"
+              onChange={(event) => setAircraftType(event.target.value.toUpperCase())}
+              maxLength={4}
+              placeholder="e.g. A359"
               className="w-full rounded-lg border border-brand-border bg-gray-50 px-3 py-2.5 text-sm outline-none focus:border-brand focus:ring-2 focus:ring-brand/15 dark:bg-gray-800 dark:text-white"
             />
           </label>
