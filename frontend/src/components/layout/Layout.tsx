@@ -602,7 +602,7 @@ export default function Layout() {
                   onClick={handleLogout}
                   className="text-xs text-gray-400 hover:text-brand transition-colors"
                 >
-                  Â· Sign out
+                  · Sign out
                 </button>
               </div>
             </div>
@@ -658,7 +658,7 @@ export default function Layout() {
               className="text-gray-500 hover:text-brand transition-colors px-2.5 py-1.5 rounded-xl hover:bg-brand-hover-bg flex items-center justify-center cursor-pointer font-mono text-xs font-bold border border-brand-border gap-1"
               title="Switch Currency"
             >
-              {currency === "QAR" ? "ï·¼ QAR" : "$ USD"}
+              {currency === "QAR" ? "﷼ QAR" : "$ USD"}
             </button>
             <button
               onClick={toggleTheme}
