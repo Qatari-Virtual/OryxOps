@@ -34,6 +34,7 @@ import {
   type FlightStatus,
 } from "@/components/ui/status-pill";
 import { HoldToConfirmButton } from "@/components/kokonut/hold-to-confirm";
+import type { ActiveBooking, RouteLeg } from "@/types/ops";
 
 export interface SelfAssignmentPilot {
   callsign: string;
@@ -43,13 +44,11 @@ export interface SelfAssignmentPilot {
   statusLabel: string;
 }
 
-export interface SelfAssignment {
-  registration: string;
+export interface SelfAssignment
+  extends Pick<ActiveBooking, "registration">,
+    Pick<RouteLeg, "flightNumber" | "departure" | "arrival"> {
   aircraft: string;
   homeBase: string;
-  flightNumber: string;
-  departure: string;
-  arrival: string;
   std: string;
   sta: string;
 }

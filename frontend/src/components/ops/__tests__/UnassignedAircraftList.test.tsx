@@ -7,14 +7,14 @@ const testAircraft: UnassignedAircraft[] = [
   {
     registration: "A7-BEB",
     type: "Airbus A350-1000",
-    category: "widebody",
+    category: "Widebody",
     location: "OTHH Stand A12",
     rangeStatus: "Long range",
   },
   {
     registration: "A7-AHF",
     type: "Airbus A320-200",
-    category: "narrowbody",
+    category: "Narrowbody",
     location: "OTHH Stand C08",
     rangeStatus: "Medium range",
   },
