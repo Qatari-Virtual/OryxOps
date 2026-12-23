@@ -423,6 +423,29 @@ flowchart TD
 7. **Quiet Status Dot & Pill (`status-pill.tsx`):**
    - Crisp, static semantic state chip (6px indicator dot + monospace status code) without flashing or keyframe animations, ensuring a calm, distraction-free cockpit environment.
 
+### 4.3 Application Navigation Shell (`frontend/src/components/layout/Layout.tsx`)
+
+The authenticated shell exposes only the MVP pilot views plus one staff route (`TASK-6.9`).
+
+| Label | Route | Icon | Visible to |
+| :--- | :--- | :--- | :--- |
+| My Flight | `/` | `RiFlightTakeoffLine` | Pilots with portal access |
+| Available Fleet | `/fleet` | `RiPlaneLine` | Pilots with portal access |
+| Routes & Book | `/bookings` | `RiRouteLine` | Pilots with portal access |
+| Live Ops | `/operations` | `RiRadarLine` | Pilots with portal access |
+| Guard Console | `/admin/track` | `RiShieldCheckLine` | Staff (`is_admin` or `is_executive`) |
+
+- **Desktop (`lg+`):** Sticky sidebar, collapsible from `w-64` to an icon rail (`w-20`). Labels stay available to assistive technology when collapsed.
+- **Mobile / tablet (`< lg`):** The same items in a left `Sheet` drawer opened from the top bar. It traps focus, closes on `Escape`, backdrop click, or navigation, and returns focus to its trigger.
+- **Active route:** Solid Al-Annabi `--primary` (`#6A0C2C` light / `#A8244E` dark) with `aria-current="page"`. Child routes such as `/fleet/:id` keep their parent active; `/` matches exactly.
+- **Dividers:** Hairline `--border` only.
+- **Theme toggle:** `RiMoonLine` / `RiSunLine` in the top bar. Toggles `.dark` on `<html>` (canvas `#FDF8F9` / `#0D0E12`) and persists to `localStorage.theme`.
+- **Route access:**
+  - `/fleet` and `/fleet/:id` sit under `PilotAccessRoute`. Location sync controls on those pages stay staff-only, matching the API.
+  - `/efb` and `/efb/*` redirect to `/`.
+  - Signed-in users without portal access see a "Pilot access required" notice in place. The guard must not redirect them, because `/efb` now resolves to `/` and would loop.
+  - Other legacy pages (`/calendar`, `/shop`, `/transfers`, `/handbook`, `/admin/*`) are unlinked but still routable until `TASK-8.5` prunes them.
+
 ---
 
 ## 5. Responsive Breakpoint Rules
