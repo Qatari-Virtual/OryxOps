@@ -1,6 +1,7 @@
 // Trigger deployment update
 import { useState, useEffect } from "react";
 import { Routes, Route, Navigate, useLocation } from "react-router-dom";
+import { RiLockLine } from "@remixicon/react";
 import { useAppDispatch, useAppSelector } from "./store/hooks";
 import { fetchMe, logout } from "./store/slices/authSlice";
 import { fetchAircraftSpecs } from "./store/slices/aircraftSlice";
@@ -21,7 +22,6 @@ import Admin from "./pages/Admin";
 import Login from "./pages/Login";
 import SsoCallback from "./pages/SsoCallback";
 import Showcase from "./pages/Showcase";
-import EFB from "./pages/EFB";
 import Shop from "./pages/Shop";
 import Handbook from "./pages/Handbook";
 
@@ -103,15 +103,25 @@ function ProtectedRoute({ children }: { children: React.ReactNode }) {
   return <>{children}</>;
 }
 
+function PilotAccessRequired() {
+  return (
+    <div className="mx-auto max-w-md px-6 py-16 text-center">
+      <RiLockLine size={32} className="mx-auto mb-4 text-primary" aria-hidden="true" />
+      <h1 className="text-2xl font-extrabold text-foreground">Pilot access required</h1>
+      <p className="mt-2 text-sm text-muted-foreground">
+        Your account does not have OryxOps pilot access yet. Contact Qatari Virtual staff to
+        request it.
+      </p>
+    </div>
+  );
+}
+
 function PilotAccessRoute({ children }: { children: React.ReactNode }) {
   const { user } = useAppSelector((state) => state.auth);
-  const location = useLocation();
 
-  const isEfbRoute = location.pathname.startsWith("/efb");
-  const isAllowed = user?.is_executive || user?.is_admin || user?.has_pilot_access;
-
-  if (!isAllowed && !isEfbRoute) {
-    return <Navigate to="/efb" replace />;
+  // Rendered in place: "/" is itself guarded, so redirecting there would loop.
+  if (!user?.is_executive && !user?.is_admin && !user?.has_pilot_access) {
+    return <PilotAccessRequired />;
   }
 
   return <>{children}</>;
@@ -121,7 +131,7 @@ function AdminRoute({ children }: { children: React.ReactNode }) {
   const { user } = useAppSelector((state) => state.auth);
 
   if (!user?.is_executive && !user?.is_admin) {
-    return <Navigate to="/efb" replace />;
+    return <Navigate to="/" replace />;
   }
 
   return <>{children}</>;
@@ -137,6 +147,8 @@ export default function App() {
         <Route path="/login" element={<Login />} />
         <Route path="/auth/sso" element={<SsoCallback />} />
         <Route path="/oauth/if-callback" element={<IFCallback />} />
+        {/* Legacy EFB links: the flight HUD and ACARS panel live on "/" */}
+        <Route path="/efb/*" element={<Navigate to="/" replace />} />
         <Route
           element={
             <ProtectedRoute>
@@ -144,16 +156,10 @@ export default function App() {
             </ProtectedRoute>
           }
         >
-          {/* Public EFB Tools for all authenticated users */}
-          <Route path="/efb" element={<EFB />} />
-          <Route path="/efb/checklist" element={<EFB />} />
-          <Route path="/efb/weather" element={<EFB />} />
-          <Route path="/efb/aircraft" element={<EFB />} />
-          <Route path="/efb/charts" element={<EFB />} />
-          <Route path="/efb/settings" element={<EFB />} />
-
           {/* Full Pilot Routes - Requires Award ID 9 or Admin */}
           <Route path="/" element={<PilotAccessRoute><Dashboard /></PilotAccessRoute>} />
+          <Route path="/fleet" element={<PilotAccessRoute><Fleet /></PilotAccessRoute>} />
+          <Route path="/fleet/:id" element={<PilotAccessRoute><AircraftDetail /></PilotAccessRoute>} />
           <Route path="/groups" element={<Navigate to="/calendar" replace />} />
           <Route path="/groups/:id" element={<Navigate to="/calendar" replace />} />
           <Route path="/calendar" element={<PilotAccessRoute><Calendar /></PilotAccessRoute>} />
@@ -175,8 +181,6 @@ export default function App() {
           <Route path="/admin/waves" element={<AdminRoute><AdminWaves /></AdminRoute>} />
           <Route path="/admin/settings" element={<AdminRoute><AdminSettings /></AdminRoute>} />
           <Route path="/admin/fleet" element={<AdminRoute><Fleet /></AdminRoute>} />
-          <Route path="/fleet" element={<AdminRoute><Fleet /></AdminRoute>} />
-          <Route path="/fleet/:id" element={<AdminRoute><AircraftDetail /></AdminRoute>} />
         </Route>
       </Routes>
     </AuthInitializer>

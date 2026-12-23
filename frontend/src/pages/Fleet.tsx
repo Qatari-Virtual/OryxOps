@@ -1,5 +1,6 @@
 import { useEffect, useState, useMemo } from "react";
 import { Link } from "react-router-dom";
+import { RiMapPinLine, RiPlaneLine, RiRefreshLine, RiTimeLine } from "@remixicon/react";
 import { useAppDispatch, useAppSelector } from "../store/hooks";
 import { fetchAirframes, fetchAircraftTypes } from "../store/slices/aircraftSlice";
 import { fetchMyProfile } from "../store/slices/pilotSlice";
@@ -30,6 +31,7 @@ export default function Fleet() {
   const dispatch = useAppDispatch();
   const { airframes, types } = useAppSelector((s) => s.aircraft);
   const { currentPilot } = useAppSelector((s) => s.pilot);
+  const isStaff = useAppSelector((s) => Boolean(s.auth.user?.is_admin || s.auth.user?.is_executive));
 
   const [ifData, setIfData] = useState<Map<number, IfFleetEntry>>(new Map());
   const [ifError, setIfError] = useState<string | null>(null);
@@ -44,8 +46,8 @@ export default function Fleet() {
     if (!currentPilot) {
       dispatch(fetchMyProfile());
     }
-    fetchIfStatus();
-  }, [dispatch, currentPilot]);
+    if (isStaff) fetchIfStatus();
+  }, [dispatch, currentPilot, isStaff]);
 
   // Keep strictly the 25 specified fleet airframes
   const fleetAirframes = useMemo(() => {
@@ -122,25 +124,27 @@ export default function Fleet() {
             Qatar Virtual official aircraft fleet ({fleetAirframes.length} airframes)
           </p>
         </div>
-        <div className="flex items-center gap-3">
-          <button
-            disabled={syncing}
-            onClick={handleSyncAll}
-            className="px-5 py-2.5 rounded-full bg-brand text-white font-bold text-sm hover:bg-brand-light transition-all duration-300 disabled:opacity-50 shadow-md hover:shadow-lg flex items-center gap-2 cursor-pointer"
-          >
-            {syncing ? (
-              <>
-                <svg className="animate-spin h-4 w-4 text-white" fill="none" viewBox="0 0 24 24">
-                  <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
-                  <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z" />
-                </svg>
-                Syncing Fleet...
-              </>
-            ) : (
-              <>🔄 Sync All Locations</>
-            )}
-          </button>
-        </div>
+        {isStaff && (
+          <div className="flex items-center gap-3">
+            <button
+              disabled={syncing}
+              onClick={handleSyncAll}
+              className="px-5 py-2.5 rounded-full bg-brand text-white font-bold text-sm hover:bg-brand-light transition-all duration-300 disabled:opacity-50 shadow-md hover:shadow-lg flex items-center gap-2 cursor-pointer"
+            >
+              {syncing ? (
+                <>
+                  <svg className="animate-spin h-4 w-4 text-white" fill="none" viewBox="0 0 24 24">
+                    <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+                    <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z" />
+                  </svg>
+                  Syncing Fleet...
+                </>
+              ) : (
+                <><RiRefreshLine size={16} aria-hidden="true" /> Sync All Locations</>
+              )}
+            </button>
+          </div>
+        )}
       </div>
 
       {syncing && (
@@ -245,14 +249,14 @@ export default function Fleet() {
               )}
 
               <div className="mt-4 pt-3 border-t border-gray-100 flex items-center justify-between text-xs text-gray-400 font-medium">
-                <span>📍 {a.current_airport}</span>
-                <span>🕐 {a.total_flight_hours}h</span>
-                <span>✈ {a.total_flights || 0} leg{a.total_flights !== 1 ? "s" : ""}</span>
+                <span className="flex items-center gap-1"><RiMapPinLine size={14} aria-hidden="true" /> {a.current_airport}</span>
+                <span className="flex items-center gap-1"><RiTimeLine size={14} aria-hidden="true" /> {a.total_flight_hours}h</span>
+                <span className="flex items-center gap-1"><RiPlaneLine size={14} aria-hidden="true" /> {a.total_flights || 0} leg{a.total_flights !== 1 ? "s" : ""}</span>
               </div>
 
               {a.current_pilot_name && (
                 <div className="mt-2 text-xs font-bold text-blue-600 bg-blue-50 border border-blue-200 px-2.5 py-1 rounded-xl flex items-center gap-1.5">
-                  <span>✈</span> Pilot: {a.current_pilot_name}
+                  <RiPlaneLine size={14} aria-hidden="true" /> Pilot: {a.current_pilot_name}
                 </div>
               )}
             </Link>
