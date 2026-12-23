@@ -15,14 +15,14 @@ import {
   TabsTrigger,
 } from "@/components/ui/tabs";
 import { StatusPill } from "@/components/ui/status-pill";
+import type { AircraftCategory, AvailableAircraft } from "@/types/ops";
 
-export type AircraftCategory = "widebody" | "narrowbody" | "cargo";
-export type AircraftFilter = "all" | AircraftCategory;
+// "Other" has no tab of its own; those aircraft only appear under "All Fleet".
+export type AircraftFilter = "all" | Exclude<AircraftCategory, "Other">;
 
-export interface UnassignedAircraft {
-  registration: string;
+export interface UnassignedAircraft
+  extends Pick<AvailableAircraft, "registration" | "category"> {
   type: string;
-  category: AircraftCategory;
   location: string;
   rangeStatus: string;
 }
@@ -37,35 +37,35 @@ const DEMO_AIRCRAFT: UnassignedAircraft[] = [
   {
     registration: "A7-BEB",
     type: "Airbus A350-1000",
-    category: "widebody",
+    category: "Widebody",
     location: "OTHH Stand A12",
     rangeStatus: "Long range",
   },
   {
     registration: "A7-ALA",
     type: "Boeing 777-300ER",
-    category: "widebody",
+    category: "Widebody",
     location: "OTHH Stand B04",
     rangeStatus: "Long range",
   },
   {
     registration: "A7-AHF",
     type: "Airbus A320-200",
-    category: "narrowbody",
+    category: "Narrowbody",
     location: "OTHH Stand C08",
     rangeStatus: "Medium range",
   },
   {
     registration: "A7-ANE",
     type: "Airbus A321neo",
-    category: "narrowbody",
+    category: "Narrowbody",
     location: "OTHH Stand C11",
     rangeStatus: "Medium range",
   },
   {
     registration: "A7-BFG",
     type: "Boeing 777F",
-    category: "cargo",
+    category: "Cargo",
     location: "OTHH Stand D02",
     rangeStatus: "Long range",
   },
@@ -73,9 +73,9 @@ const DEMO_AIRCRAFT: UnassignedAircraft[] = [
 
 const CATEGORY_LABELS: Record<AircraftFilter, string> = {
   all: "All Fleet",
-  widebody: "Widebody",
-  narrowbody: "Narrowbody",
-  cargo: "Cargo",
+  Widebody: "Widebody",
+  Narrowbody: "Narrowbody",
+  Cargo: "Cargo",
 };
 
 export function UnassignedAircraftList({
@@ -89,9 +89,9 @@ export function UnassignedAircraftList({
   const counts = React.useMemo(() => {
     return {
       all: aircraft.length,
-      widebody: aircraft.filter((item) => item.category === "widebody").length,
-      narrowbody: aircraft.filter((item) => item.category === "narrowbody").length,
-      cargo: aircraft.filter((item) => item.category === "cargo").length,
+      Widebody: aircraft.filter((item) => item.category === "Widebody").length,
+      Narrowbody: aircraft.filter((item) => item.category === "Narrowbody").length,
+      Cargo: aircraft.filter((item) => item.category === "Cargo").length,
     };
   }, [aircraft]);
 

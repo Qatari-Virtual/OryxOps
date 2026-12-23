@@ -1,0 +1,125 @@
+/**
+ * Shared flight-operations domain types: the camelCase form of the Sprint 6 API models.
+ * Field mapping and derived fields: docs/pilot-operations-domain.md, section 4.1.
+ *
+ * Unless noted otherwise, instants are ISO 8601 UTC strings and altitudes are in feet.
+ */
+
+export type AircraftCategory = "Widebody" | "Narrowbody" | "Cargo" | "Other";
+
+export interface RouteLeg {
+  scheduleId: number;
+  flightNumber: string | null;
+  /** ICAO code. */
+  departure: string;
+  /** ICAO code. */
+  arrival: string;
+  scheduledDeparture: string;
+  scheduledArrival: string;
+}
+
+export interface AvailableAircraft {
+  /** Infinite Flight aircraft id, used by the claim and release endpoints. */
+  aircraftId: string | null;
+  registration: string;
+  aircraftIcao: string | null;
+  aircraftName: string | null;
+  category: AircraftCategory;
+  currentAirport: string | null;
+  homeBase: string | null;
+  state: string | null;
+  isOnGround: boolean | null;
+  isStopped: boolean | null;
+  /** Derived: the available-fleet endpoint only returns unclaimed aircraft. */
+  nextRouteClaimed: boolean;
+  /** Freed by a stopped-at-TOD release, so it may need a mid-air takeover. */
+  releasedFromStopped: boolean;
+  nextRoute: RouteLeg | null;
+}
+
+export interface ActiveBooking {
+  bookingId: number;
+  aircraftId: string | null;
+  registration: string;
+  aircraftName: string | null;
+  homeBase: string | null;
+  status: string;
+  bookedAt: string;
+  /** One or two consecutive legs, in flying order. */
+  legs: RouteLeg[];
+  /** Only set for 2-leg bookings: take off by then or both legs are released. */
+  takeoffDeadlineAt?: string | null;
+}
+
+export interface FlightPilot {
+  userId: string | null;
+  username: string | null;
+}
+
+export interface TelemetrySnapshot {
+  latitude: number | null;
+  longitude: number | null;
+  altitude: number | null;
+  /** Knots. */
+  groundSpeed: number | null;
+  heading: number | null;
+  /** Feet per minute. */
+  verticalSpeed: number | null;
+}
+
+export interface StepClimbAdvisory {
+  currentAltitudeFt: number;
+  recommendedAltitudeFt: number;
+  altitudeGainFt: number;
+  shouldClimb: boolean;
+}
+
+export interface LiveFlightTelemetry {
+  aircraftId: string | null;
+  registration: string | null;
+  callsign: string | null;
+  state: string | null;
+  isOnGround: boolean | null;
+  isActivelyFlying: boolean | null;
+  isStopped: boolean | null;
+  isStoppedAtTod: boolean;
+  /** Derived: 0 unless the flight is stopped. */
+  stoppedMinutes: number;
+  originIcao: string | null;
+  destinationIcao: string | null;
+  pilot: FlightPilot | null;
+  telemetry: TelemetrySnapshot | null;
+  routeProgressPercent: number | null;
+  todDistanceNm: number | null;
+  todEtaMinutes: number | null;
+  stepClimbAdvisory: StepClimbAdvisory | null;
+}
+
+export type GuardAlertType = "stopped_at_tod" | "takeoff_deadline_expired" | "idle_parked";
+
+export interface GuardAlert {
+  alertId: string;
+  type: GuardAlertType;
+  aircraftId: string;
+  registration: string;
+  pilotId: number | null;
+  pilotCallsign: string | null;
+  status: string;
+  /** When the guard releases the aircraft automatically. */
+  escalatesAt: string | null;
+  secondsRemaining: number;
+  lastRemindedAt: string | null;
+}
+
+export type ACARSLogLevel = "INFO" | "SUCCESS" | "WARNING";
+
+export interface ACARSEvent {
+  id: string;
+  /** UTC clock text for display, e.g. "14:10Z". */
+  timestamp: string;
+  /** Derived from the event type. */
+  level: ACARSLogLevel;
+  message: string;
+  eventType?: string;
+  occurredAt?: string;
+}

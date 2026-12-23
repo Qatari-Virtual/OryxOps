@@ -148,6 +148,31 @@ To maintain clean separation of concerns, prevent IF rate-limit bans, and elimin
    - User-facing minimal operations portal built on the Qatari Virtual Al-Annabi design system (`shadcn/ui` + Kokonut UI).
    - Consumes OryxOps backend endpoints (which proxy IF/telemetry via OryxGate and read local operational state from DB).
 
+### 4.1 Frontend Domain Contract (`frontend/src/types/ops.ts`)
+
+Sprint 7 pages and widgets share one set of domain types (`TASK-6.10`). They are the camelCase form of the Sprint 6 API models. The API sends snake_case, so each endpoint converts its response in one place (RTK Query `transformResponse`), never inside a component.
+
+| Domain type | API model | Endpoint |
+| :--- | :--- | :--- |
+| `AvailableAircraft` | `AvailableAircraftOut` | `GET /api/v1/fleet/available` |
+| `ActiveBooking`, `RouteLeg` | Pending `TASK-6.6` (`RouteLeg` follows `NextScheduleOut`) | `POST /api/v1/bookings` |
+| `LiveFlightTelemetry` | `LiveTelemetryFlight` | `GET /api/v1/telemetry/live` |
+| `ACARSEvent` | `AcarsLogEntry` | `GET /api/v1/telemetry/acars/{callsign}` |
+| `GuardAlert` | `GuardAlertOut` (`TASK-6.8`) | `GET /api/v1/guards/alerts` |
+
+Fields the frontend must derive, because no endpoint returns them:
+
+- `AvailableAircraft.nextRouteClaimed`: always `false` for `/fleet/available`, which already leaves out claimed aircraft.
+- `LiveFlightTelemetry.stoppedMinutes`: `0` unless the flight is stopped. `/telemetry/live` does not report a duration yet.
+- `ACARSEvent.level`: chosen from `event_type`.
+
+Conventions:
+
+- Instants are ISO 8601 UTC strings. `ACARSEvent.timestamp` is the exception: it is the UTC clock text shown in the console (`14:10Z`).
+- Altitudes are in feet. `FlightTrackerHUD` takes flight levels, so divide by 100.
+- Aircraft categories use the API's casing: `Widebody`, `Narrowbody`, `Cargo`, `Other`.
+- Tests build data with the factories in `frontend/src/test/fixtures/opsFixtures.ts`, which return fixed timestamps and a new object on every call.
+
 ---
 
 ## 5. Next Steps for Planning
