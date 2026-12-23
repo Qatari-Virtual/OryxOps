@@ -316,6 +316,20 @@ class BookingsApiTests(unittest.TestCase):
         self.assertEqual(res.json()["callsign"], "QR7")
         self.assertEqual(self.gate.claim_aircraft.await_args.kwargs["schedule_id"], "if-sched-50")
 
+    def test_one_leg_overdue_schedule_is_moved_forward(self):
+        self.add_schedule(departure=datetime.utcnow().replace(microsecond=0) - timedelta(days=3))
+
+        res = self.book([1])
+
+        self.assertEqual(res.status_code, 201, res.text)
+        booked_at = datetime.fromisoformat(res.json()["booked_at"]).replace(tzinfo=None)
+        (schedule,) = self.rows(LiveFlightSchedule)
+        self.assertEqual(schedule.id, 50)
+        self.assertEqual(schedule.scheduled_departure, booked_at + timedelta(hours=1))
+        self.assertEqual(
+            schedule.scheduled_arrival - schedule.scheduled_departure, timedelta(hours=7)
+        )
+
     def test_two_leg_reused_schedule_cannot_no_show_before_the_deadline(self):
         self.add_schedule(departure=datetime.utcnow().replace(microsecond=0) + timedelta(hours=1))
 

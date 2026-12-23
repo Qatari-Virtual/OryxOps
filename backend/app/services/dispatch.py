@@ -287,8 +287,7 @@ async def _schedule_for_leg(
     pilot: Pilot,
     route: Route,
     *,
-    earliest_departure: datetime | None,
-    default_departure: datetime,
+    earliest_departure: datetime,
 ) -> LiveFlightSchedule:
     """Reuse the aircraft's approved, unflown schedule for the route, or create one.
 
@@ -320,12 +319,12 @@ async def _schedule_for_leg(
             status="approved",
             created_by=pilot.id,
         )
-        _set_departure(schedule, default_departure, timedelta(seconds=route.duration or 0))
+        _set_departure(schedule, earliest_departure, timedelta(seconds=route.duration or 0))
         db.add(schedule)
         return schedule
 
     schedule.flight_number = schedule.flight_number or fallback_number
-    if earliest_departure is not None and schedule.scheduled_departure < earliest_departure:
+    if schedule.scheduled_departure < earliest_departure:
         _set_departure(
             schedule,
             earliest_departure,
@@ -440,7 +439,7 @@ async def create_route_booking(
         deadline = now + timedelta(hours=limit_hours) if len(routes) == 2 else None
 
         legs: list[_Leg] = []
-        earliest, default = deadline, deadline or now + PREFLIGHT_TIME
+        earliest = deadline or now + PREFLIGHT_TIME
         for route in routes:
             schedule = await _schedule_for_leg(
                 db,
@@ -448,7 +447,6 @@ async def create_route_booking(
                 pilot,
                 route,
                 earliest_departure=earliest,
-                default_departure=default,
             )
             await db.flush()
             booking = LiveFlightBooking(
@@ -460,7 +458,7 @@ async def create_route_booking(
             )
             db.add(booking)
             legs.append(_Leg(route, schedule, booking))
-            earliest = default = schedule.scheduled_arrival + GROUND_TIME
+            earliest = schedule.scheduled_arrival + GROUND_TIME
         await db.flush()
 
         first = legs[0].schedule
