@@ -8,6 +8,7 @@ export default function AircraftDetail() {
   const { id } = useParams<{ id: string }>();
   const dispatch = useAppDispatch();
   const { currentAirframe, types } = useAppSelector((s) => s.aircraft);
+  const isStaff = useAppSelector((s) => Boolean(s.auth.user?.is_admin || s.auth.user?.is_executive));
   const [syncing, setSyncing] = useState(false);
   const [message, setMessage] = useState("");
 
@@ -50,7 +51,7 @@ export default function AircraftDetail() {
           <p className="text-lg text-gray-500">{a.aircraft_type_name}{t?.liveryname ? ` · ${t.liveryname}` : ""}</p>
         </div>
         <div className="flex items-center gap-3 flex-wrap">
-          {a.if_organization_aircraft_id && (
+          {isStaff && a.if_organization_aircraft_id && (
             <div className="flex items-center gap-2">
               <button
                 disabled={syncing}

@@ -1,0 +1,180 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { Provider } from "react-redux";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { configureStore } from "@reduxjs/toolkit";
+import authReducer from "../../../store/slices/authSlice";
+import { CurrencyProvider } from "../../../hooks/useCurrency";
+import Layout from "../Layout";
+
+vi.mock("../../../api/client", () => ({
+  api: {
+    get: vi.fn().mockResolvedValue({ pending_proposals: 0, pending_approvals: 0 }),
+    post: vi.fn(),
+  },
+}));
+
+const PILOT_NAV = [
+  ["My Flight", "/"],
+  ["Available Fleet", "/fleet"],
+  ["Routes & Book", "/bookings"],
+  ["Live Ops", "/operations"],
+];
+const STAFF_NAV = [...PILOT_NAV, ["Guard Console", "/admin/track"]];
+
+const pilot = { callsign: "QRV123", name: "Test Pilot", has_pilot_access: true };
+
+function renderLayout({ user = pilot as object, path = "/" } = {}) {
+  const store = configureStore({
+    reducer: { auth: authReducer },
+    preloadedState: { auth: { user, token: "t", loading: false, error: null } },
+  });
+  return render(
+    <Provider store={store}>
+      <CurrencyProvider>
+        <MemoryRouter initialEntries={[path]}>
+          <Routes>
+            <Route element={<Layout />}>
+              <Route path="*" element={<p>page content</p>} />
+            </Route>
+          </Routes>
+        </MemoryRouter>
+      </CurrencyProvider>
+    </Provider>,
+  );
+}
+
+const desktopNav = () => screen.getByRole("navigation", { name: "Primary" });
+const navEntries = (nav: HTMLElement) =>
+  within(nav)
+    .queryAllByRole("link")
+    .map((link) => [link.textContent, link.getAttribute("href")]);
+
+async function openDrawer() {
+  fireEvent.click(screen.getByRole("button", { name: "Open navigation" }));
+  return screen.findByRole("dialog", { name: "Navigation" });
+}
+
+beforeEach(() => {
+  localStorage.clear();
+  document.documentElement.classList.remove("dark");
+});
+
+afterEach(() => {
+  document.documentElement.classList.remove("dark");
+});
+
+describe("Layout desktop navigation", () => {
+  it("shows pilots only the four MVP routes, each with an icon", () => {
+    renderLayout();
+    expect(navEntries(desktopNav())).toEqual(PILOT_NAV);
+    for (const link of within(desktopNav()).getAllByRole("link")) {
+      expect(link.querySelector("svg.remixicon")).toBeInTheDocument();
+    }
+  });
+
+  it.each([{ is_admin: true }, { is_executive: true }])(
+    "adds the Guard Console for staff (%o)",
+    (role) => {
+      renderLayout({ user: { ...pilot, ...role } });
+      expect(navEntries(desktopNav())).toEqual(STAFF_NAV);
+    },
+  );
+
+  it("shows no portal routes to users without pilot access", () => {
+    renderLayout({ user: { callsign: "QRV999", has_pilot_access: false } });
+    expect(navEntries(desktopNav())).toEqual([]);
+  });
+
+  it.each([
+    ["/", "My Flight"],
+    ["/fleet", "Available Fleet"],
+    ["/fleet/12", "Available Fleet"],
+    ["/bookings", "Routes & Book"],
+    ["/operations", "Live Ops"],
+    ["/admin/track", "Guard Console"],
+  ])("marks only the matching item active on %s", (path, label) => {
+    renderLayout({ user: { ...pilot, is_admin: true }, path });
+    const active = within(desktopNav())
+      .getAllByRole("link")
+      .filter((link) => link.getAttribute("aria-current") === "page");
+    expect(active.map((link) => link.textContent)).toEqual([label]);
+    expect(active[0]).toHaveClass("bg-primary", "text-primary-foreground");
+  });
+
+  it("collapses to an icon rail that keeps accessible names and is remembered", () => {
+    renderLayout();
+    fireEvent.click(screen.getByRole("button", { name: "Collapse sidebar" }));
+    expect(screen.getByRole("button", { name: "Expand sidebar" })).toBeInTheDocument();
+    expect(within(desktopNav()).getByRole("link", { name: "Available Fleet" })).toBeInTheDocument();
+    expect(localStorage.getItem("sidebar_collapsed")).toBe("true");
+  });
+});
+
+describe("Layout mobile drawer", () => {
+  it("is closed until opened, then lists the same routes as desktop", async () => {
+    renderLayout({ user: { ...pilot, is_admin: true } });
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    const drawer = await openDrawer();
+    expect(navEntries(within(drawer).getByRole("navigation"))).toEqual(STAFF_NAV);
+  });
+
+  it("keeps labels visible even when the desktop sidebar is collapsed", async () => {
+    localStorage.setItem("sidebar_collapsed", "true");
+    renderLayout();
+    const drawer = await openDrawer();
+    expect(within(drawer).getByText("My Flight")).not.toHaveClass("sr-only");
+  });
+
+  it("closes after navigating and activates the chosen route", async () => {
+    renderLayout();
+    const drawer = await openDrawer();
+    fireEvent.click(within(drawer).getByRole("link", { name: "Routes & Book" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(within(desktopNav()).getByRole("link", { name: "Routes & Book" })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+  });
+
+  it("closes on Escape and returns focus to the trigger", async () => {
+    renderLayout();
+    const drawer = await openDrawer();
+    fireEvent.keyDown(drawer, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Open navigation" })).toHaveFocus(),
+    );
+  });
+
+  it("closes when the viewport grows to desktop width", async () => {
+    renderLayout();
+    await openDrawer();
+    vi.stubGlobal("innerWidth", 1280);
+    fireEvent(window, new Event("resize"));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    vi.unstubAllGlobals();
+  });
+});
+
+describe("Layout theme toggle", () => {
+  it("switches between light and dark and persists the choice", () => {
+    renderLayout();
+    expect(document.documentElement).not.toHaveClass("dark");
+
+    fireEvent.click(screen.getByRole("button", { name: "Switch to dark mode" }));
+    expect(document.documentElement).toHaveClass("dark");
+    expect(localStorage.getItem("theme")).toBe("dark");
+
+    fireEvent.click(screen.getByRole("button", { name: "Switch to light mode" }));
+    expect(document.documentElement).not.toHaveClass("dark");
+    expect(localStorage.getItem("theme")).toBe("light");
+  });
+
+  it("restores a saved dark theme", () => {
+    localStorage.setItem("theme", "dark");
+    renderLayout();
+    expect(document.documentElement).toHaveClass("dark");
+    expect(screen.getByRole("button", { name: "Switch to light mode" })).toBeInTheDocument();
+  });
+});
