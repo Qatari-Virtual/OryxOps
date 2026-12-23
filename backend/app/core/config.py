@@ -1,5 +1,6 @@
 import os
 from pathlib import Path
+from pydantic import Field
 from pydantic_settings import BaseSettings
 
 _BACKEND_DIR = Path(__file__).resolve().parents[2]
@@ -21,6 +22,9 @@ class Settings(BaseSettings):
     chartfox_api_token: str = ""
     oryxgate_base_url: str = "https://oryxgate.qatarivirtual.com/api/v1"
     oryxgate_api_token: str = ""
+
+    # Hours a pilot has to take off after booking 2 legs.
+    takeoff_deadline_hours: int = Field(default=6, ge=1)
 
     sso_issuer: str = "https://auth.qatarivirtual.com"
     sso_client_id: str = ""
