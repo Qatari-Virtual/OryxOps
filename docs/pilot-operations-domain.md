@@ -152,7 +152,7 @@ stateDiagram-v2
 1. The airframe is locked to the pilot and claimed in OryxGate for the first leg.
 2. Each leg gets one `live_flight_bookings` row. The aircraft's approved, unflown schedule for that route is reused; if there is none, an approved schedule is created.
 3. A 2-leg booking stores its deadline in `if_ground_takeoff_monitor_state` (`assigned_since` = booking time, `takeoff_limit_hours` = X), which is the table the takeoff guard reads. `takeoff_deadline_at = booked_at + X hours`. A 1-leg booking has no deadline.
-4. The first leg of a 2-leg booking is never scheduled to depart before the deadline, so the 30-minute no-show rule cannot cancel it early.
+4. The first leg of a 2-leg booking is never scheduled to depart before the deadline, so the 30-minute no-show rule cannot cancel it early. A 1-leg booking departs at least 60 minutes after booking, so an overdue or imminent schedule is moved forward.
 
 Releasing the airframe closes its open takeoff monitors, so an old deadline cannot release the next pilot's booking.
 
