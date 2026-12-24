@@ -1,0 +1,465 @@
+"""Tests for POST /api/v1/bookings (TASK-6.6), run against a real SQL schema."""
+
+from __future__ import annotations
+
+import json
+import unittest
+from datetime import datetime, timedelta
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, patch
+
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine, event, select
+from sqlalchemy.orm import Session
+from sqlalchemy.pool import StaticPool
+
+from app.api.bookings import router as bookings_router
+from app.api.fleet_ops import get_oryxgate_client, router as fleet_ops_router
+from app.core.config import settings
+from app.core.database import Base, get_db
+from app.core.dependencies import get_current_pilot
+from app.models.guard_alert import GroundTakeoffMonitorState
+from app.models.live_models import (
+    Aircraft,
+    LiveAircraft,
+    LiveFlightBooking,
+    LiveFlightSchedule,
+    LiveFlyingGroup,
+    LiveGroupAircraft,
+    Pilot,
+    Route,
+    RouteAircraft,
+)
+from app.schemas.telemetry import ClaimAircraftData, ReleaseAircraftData
+from app.services.oryxgate import (
+    OryxGateConflictError,
+    OryxGateNotFoundError,
+    OryxGateServerError,
+    OryxGateTimeoutError,
+)
+
+GATE_SCHEDULE_ID = "7df12345-0000-0000-0000-000000000001"
+
+
+class AsyncSessionAdapter:
+    """AsyncSession look-alike over SQLite; implicit IO raises, as it does with a real AsyncSession."""
+
+    def __init__(self, engine):
+        self._session = Session(engine, expire_on_commit=False)
+        self._awaited = False
+        self.fail_next_commit_with_changes = False
+        event.listen(self._session, "do_orm_execute", self._reject_implicit_io)
+
+    def _reject_implicit_io(self, _state):
+        if not self._awaited:
+            raise AssertionError("Implicit lazy load outside an awaited call")
+
+    def _run(self, fn, *args):
+        self._awaited = True
+        try:
+            return fn(*args)
+        finally:
+            self._awaited = False
+
+    async def execute(self, statement):
+        return self._run(self._session.execute, statement)
+
+    async def flush(self):
+        self._run(self._session.flush)
+
+    async def merge(self, obj):
+        return self._run(self._session.merge, obj)
+
+    async def commit(self):
+        if self.fail_next_commit_with_changes and self._session.in_transaction():
+            if self._session.new or self._session.dirty or self._session.identity_map:
+                raise RuntimeError("database went away")
+        self._run(self._session.commit)
+
+    async def rollback(self):
+        self._run(self._session.rollback)
+
+    def add(self, obj):
+        self._session.add(obj)
+
+    def close(self):
+        self._session.close()
+
+
+def _gate() -> AsyncMock:
+    gate = AsyncMock()
+    gate.claim_aircraft.return_value = ClaimAircraftData(
+        aircraft_id="if-ac-1",
+        registration="A7-APA",
+        schedule_id=GATE_SCHEDULE_ID,
+        assigned_pilot_if_user_id="if-user-1",
+        status="CLAIMED",
+    )
+    gate.release_aircraft.return_value = ReleaseAircraftData(
+        aircraft_id="if-ac-1",
+        registration="A7-APA",
+        released_schedule_id=GATE_SCHEDULE_ID,
+        status="AVAILABLE",
+    )
+    return gate
+
+
+class BookingsApiTests(unittest.TestCase):
+    def setUp(self):
+        self.engine = create_engine(
+            "sqlite://",
+            connect_args={"check_same_thread": False},
+            poolclass=StaticPool,
+        )
+        Base.metadata.create_all(self.engine)
+        with Session(self.engine) as s:
+            s.add_all(
+                [
+                    Pilot(id=1, callsign="QRV001", ifuserid="if-user-1"),
+                    Pilot(id=2, callsign="QRV002", ifuserid="if-user-2"),
+                    Aircraft(id=5, name="Airbus A359", icao="A359"),
+                    Aircraft(id=6, name="Airbus A320", icao="A320"),
+                    # routes.duration is stored in seconds and fltnum can list several numbers.
+                    Route(id=1, fltnum="QR1,QR3", dep="OTHH", arr="EGLL", duration=25200),
+                    Route(id=2, fltnum="QR2,QR4", dep="EGLL", arr="OTHH", duration=21600),
+                    Route(id=3, fltnum="QR17", dep="OTHH", arr="EIDW", duration=25800),
+                    Route(id=4, fltnum="QR99", dep="OTHH", arr="OMDB", duration=3600),
+                    RouteAircraft(id=1, routeid=1, aircraftid=5),
+                    RouteAircraft(id=2, routeid=2, aircraftid=5),
+                    RouteAircraft(id=3, routeid=3, aircraftid=5),
+                    RouteAircraft(id=4, routeid=4, aircraftid=6),
+                    LiveFlyingGroup(
+                        id=3,
+                        name="Alpha",
+                        period_start=datetime(2026, 1, 1).date(),
+                        period_end=datetime(2027, 1, 1).date(),
+                    ),
+                    LiveFlyingGroup(
+                        id=7,
+                        name="Bravo",
+                        period_start=datetime(2026, 1, 1).date(),
+                        period_end=datetime(2027, 1, 1).date(),
+                    ),
+                    LiveAircraft(
+                        id=1,
+                        aircraft_type_id=5,
+                        registration="A7-APA",
+                        if_aircraft_id="if-ac-1",
+                        current_airport="OTHH",
+                        status="parked",
+                    ),
+                    LiveAircraft(
+                        id=2,
+                        aircraft_type_id=5,
+                        registration="A7-APB",
+                        if_aircraft_id="if-ac-2",
+                        current_airport="OTHH",
+                        status="parked",
+                    ),
+                    LiveGroupAircraft(id=1, group_id=7, aircraft_id=1),
+                ]
+            )
+            s.commit()
+        self.gate = _gate()
+
+    def tearDown(self):
+        self.engine.dispose()
+
+    # -- helpers -------------------------------------------------------
+
+    def client(self, pilot_id: int = 1, ifuserid: str | None = None, *, fail_commit=False):
+        app = FastAPI()
+        app.include_router(bookings_router, prefix="/api")
+        app.include_router(fleet_ops_router, prefix="/api")
+
+        async def override_db():
+            db = AsyncSessionAdapter(self.engine)
+            db.fail_next_commit_with_changes = fail_commit
+            try:
+                yield db
+            finally:
+                db.close()
+
+        async def override_gate():
+            yield self.gate
+
+        app.dependency_overrides[get_db] = override_db
+        app.dependency_overrides[get_oryxgate_client] = override_gate
+        app.dependency_overrides[get_current_pilot] = lambda: SimpleNamespace(
+            id=pilot_id,
+            callsign=f"QRV00{pilot_id}",
+            ifuserid=f"if-user-{pilot_id}" if ifuserid is None else ifuserid,
+        )
+        return TestClient(app, raise_server_exceptions=False)
+
+    def book(self, route_ids, aircraft_id="A7-APA", **kwargs):
+        return self.client(**kwargs).post(
+            "/api/v1/bookings",
+            json={"aircraft_id": aircraft_id, "route_ids": route_ids},
+        )
+
+    def rows(self, model):
+        with Session(self.engine) as s:
+            return list(s.execute(select(model)).scalars().all())
+
+    def update(self, model, pk, **values):
+        with Session(self.engine) as s:
+            obj = s.get(model, pk)
+            for key, value in values.items():
+                setattr(obj, key, value)
+            s.commit()
+
+    def add_schedule(self, schedule_id=50, route_id=1, departure=None, **values):
+        departure = departure or datetime.utcnow().replace(microsecond=0) + timedelta(days=1)
+        with Session(self.engine) as s:
+            s.add(
+                LiveFlightSchedule(
+                    id=schedule_id,
+                    group_id=3,
+                    aircraft_id=1,
+                    route_id=route_id,
+                    departure="OTHH",
+                    arrival="EGLL",
+                    flight_number="QR7",
+                    scheduled_departure=departure,
+                    scheduled_arrival=departure + timedelta(hours=7),
+                    status="approved",
+                    created_by=2,
+                    week_start=departure.date(),
+                    **values,
+                )
+            )
+            s.commit()
+        return departure
+
+    def assert_nothing_stored(self):
+        self.assertEqual(self.rows(LiveFlightBooking), [])
+        self.assertEqual(self.rows(LiveFlightSchedule), [])
+        self.assertEqual(self.rows(GroundTakeoffMonitorState), [])
+        self.assertTrue(all(a.current_pilot_id is None for a in self.rows(LiveAircraft)))
+
+    # -- success -------------------------------------------------------
+
+    def test_one_leg_booking_has_no_deadline(self):
+        res = self.book([1])
+
+        self.assertEqual(res.status_code, 201, res.text)
+        body = res.json()
+        self.assertIsNone(body["takeoff_deadline_at"])
+        self.assertEqual(body["callsign"], "QR1")
+        self.assertEqual(body["route"], "OTHH-EGLL")
+        self.assertEqual(body["registration"], "A7-APA")
+        self.assertEqual(body["aircraft_icao"], "A359")
+        self.assertEqual(body["ete_minutes"], 420)
+        self.assertEqual(body["ete"], "07:00")
+        self.assertEqual(body["cruise_flight_level"], "FL340")  # westbound, 80% load
+        # 5800 kg/h: 40600 trip + 2030 contingency + 2900 reserve = 45530 -> 45600
+        self.assertEqual(body["block_fuel_kg"], 45600)
+
+        (booking,) = self.rows(LiveFlightBooking)
+        self.assertEqual((booking.departure_pilot_id, booking.arrival_pilot_id), (1, 1))
+        self.assertEqual(booking.status, "booked")
+        self.assertEqual(body["legs"][0]["booking_id"], booking.id)
+        (schedule,) = self.rows(LiveFlightSchedule)
+        self.assertEqual(schedule.status, "approved")
+        self.assertEqual(schedule.group_id, 7)
+        self.assertEqual(schedule.route_id, 1)
+        self.assertEqual(schedule.if_schedule_id, GATE_SCHEDULE_ID)
+        self.assertEqual(self.rows(GroundTakeoffMonitorState), [])
+        self.assertEqual(self.rows(LiveAircraft)[0].current_pilot_id, 1)
+        self.gate.claim_aircraft.assert_awaited_once_with(
+            "if-ac-1",
+            pilot_if_user_id="if-user-1",
+            schedule_id=None,
+            callsign="QR1",
+            origin_icao="OTHH",
+            destination_icao="EGLL",
+        )
+
+    def test_two_leg_booking_stores_and_returns_configured_deadline(self):
+        with patch.object(settings, "takeoff_deadline_hours", 9):
+            res = self.book([1, 2])
+
+        self.assertEqual(res.status_code, 201, res.text)
+        body = res.json()
+        booked_at = datetime.fromisoformat(body["booked_at"])
+        deadline = datetime.fromisoformat(body["takeoff_deadline_at"])
+        self.assertIsNotNone(deadline.tzinfo)
+        self.assertEqual(deadline, booked_at + timedelta(hours=9))
+        self.assertEqual(body["route"], "OTHH-EGLL-OTHH")
+        self.assertEqual([leg["callsign"] for leg in body["legs"]], ["QR1", "QR2"])
+        self.assertEqual([leg["ete_minutes"] for leg in body["legs"]], [420, 360])
+        self.assertEqual(body["legs"][1]["cruise_flight_level"], "FL330")  # eastbound
+
+        self.assertEqual(len(self.rows(LiveFlightBooking)), 2)
+        (monitor,) = self.rows(GroundTakeoffMonitorState)
+        self.assertEqual(monitor.schedule_id, GATE_SCHEDULE_ID)
+        self.assertEqual(monitor.takeoff_limit_hours, 9)
+        self.assertEqual(monitor.assigned_since, booked_at.replace(tzinfo=None))
+        self.assertEqual(json.loads(monitor.crew_json), ["if-user-1"])
+        self.assertFalse(monitor.unassigned)
+
+        first, second = sorted(self.rows(LiveFlightSchedule), key=lambda s: s.id)
+        self.assertEqual(first.scheduled_departure, deadline.replace(tzinfo=None))
+        self.assertEqual(second.scheduled_departure, first.scheduled_arrival + timedelta(hours=1))
+
+    def test_reuses_the_aircrafts_approved_schedule(self):
+        departure = self.add_schedule(if_schedule_id="if-sched-50")
+
+        res = self.book([1])
+
+        self.assertEqual(res.status_code, 201, res.text)
+        (schedule,) = self.rows(LiveFlightSchedule)
+        self.assertEqual(schedule.scheduled_departure, departure)
+        self.assertEqual(schedule.if_schedule_id, "if-sched-50")
+        self.assertEqual(res.json()["callsign"], "QR7")
+        self.assertEqual(self.gate.claim_aircraft.await_args.kwargs["schedule_id"], "if-sched-50")
+
+    def test_one_leg_overdue_schedule_is_moved_forward(self):
+        self.add_schedule(departure=datetime.utcnow().replace(microsecond=0) - timedelta(days=3))
+
+        res = self.book([1])
+
+        self.assertEqual(res.status_code, 201, res.text)
+        booked_at = datetime.fromisoformat(res.json()["booked_at"]).replace(tzinfo=None)
+        (schedule,) = self.rows(LiveFlightSchedule)
+        self.assertEqual(schedule.id, 50)
+        self.assertEqual(schedule.scheduled_departure, booked_at + timedelta(hours=1))
+        self.assertEqual(
+            schedule.scheduled_arrival - schedule.scheduled_departure, timedelta(hours=7)
+        )
+
+    def test_two_leg_reused_schedule_cannot_no_show_before_the_deadline(self):
+        self.add_schedule(departure=datetime.utcnow().replace(microsecond=0) + timedelta(hours=1))
+
+        res = self.book([1, 2])
+
+        self.assertEqual(res.status_code, 201, res.text)
+        deadline = datetime.fromisoformat(res.json()["takeoff_deadline_at"]).replace(tzinfo=None)
+        first = next(s for s in self.rows(LiveFlightSchedule) if s.id == 50)
+        self.assertEqual(first.scheduled_departure, deadline)
+        self.assertEqual(first.scheduled_arrival - first.scheduled_departure, timedelta(hours=7))
+
+    def test_unknown_type_profile_returns_no_cruise_level(self):
+        self.update(Aircraft, 5, icao="XXXX")
+        res = self.book([1])
+        self.assertEqual(res.status_code, 201, res.text)
+        self.assertIsNone(res.json()["cruise_flight_level"])
+
+    # -- validation ----------------------------------------------------
+
+    def test_rejects_invalid_leg_counts(self):
+        for route_ids in ([], [1, 2, 3]):
+            with self.subTest(route_ids=route_ids):
+                self.assertEqual(self.book(route_ids).status_code, 400)
+        self.assert_nothing_stored()
+        self.gate.claim_aircraft.assert_not_awaited()
+
+    def test_rejects_non_consecutive_legs(self):
+        for route_ids in ([1, 3], [2, 2], [1, 1]):
+            with self.subTest(route_ids=route_ids):
+                self.assertEqual(self.book(route_ids).status_code, 400)
+        self.assert_nothing_stored()
+
+    def test_rejects_unknown_route_and_aircraft(self):
+        self.assertEqual(self.book([999]).status_code, 404)
+        self.assertEqual(self.book([1], aircraft_id="A7-NOPE").status_code, 404)
+        self.assert_nothing_stored()
+
+    def test_rejects_pilot_without_if_account(self):
+        self.assertEqual(self.book([1], ifuserid="").status_code, 400)
+        self.assert_nothing_stored()
+
+    def test_rejects_unsuitable_aircraft(self):
+        self.assertEqual(self.book([4]).status_code, 400)  # A320 route, A359 aircraft
+        self.assertEqual(self.book([2, 1]).status_code, 409)  # departs EGLL, aircraft at OTHH
+        self.update(LiveAircraft, 1, status="maintenance")
+        self.assertEqual(self.book([1]).status_code, 409)
+        self.assert_nothing_stored()
+
+    # -- conflicts -----------------------------------------------------
+
+    def test_rejects_second_active_booking_for_same_pilot(self):
+        self.assertEqual(self.book([1]).status_code, 201)
+        res = self.book([3], aircraft_id="A7-APB")
+        self.assertEqual(res.status_code, 409)
+        self.assertIn("active booking", res.json()["detail"])
+        self.assertEqual(len(self.rows(LiveFlightBooking)), 1)
+
+    def test_finished_booking_does_not_block_a_new_one(self):
+        self.assertEqual(self.book([1]).status_code, 201)
+        self.update(LiveFlightBooking, 1, status="completed")
+        self.assertEqual(self.book([3], aircraft_id="A7-APB").status_code, 201)
+
+    def test_rejects_route_claimed_by_another_pilot_on_either_leg(self):
+        self.assertEqual(self.book([1, 2]).status_code, 201)
+        for route_ids in ([1], [1, 2]):
+            with self.subTest(route_ids=route_ids):
+                res = self.book(route_ids, aircraft_id="A7-APB", pilot_id=2)
+                self.assertEqual(res.status_code, 409)
+        # Second leg only
+        self.update(LiveFlightBooking, 1, status="cancelled")
+        res = self.book([1, 2], aircraft_id="A7-APB", pilot_id=2)
+        self.assertEqual(res.status_code, 409)
+        self.assertIn("EGLL-OTHH", res.json()["detail"])
+
+    def test_rejects_claimed_aircraft(self):
+        self.update(LiveAircraft, 1, current_pilot_id=2)
+        self.assertEqual(self.book([1]).status_code, 409)
+        self.assertEqual(self.rows(LiveFlightBooking), [])
+        self.assertEqual(self.rows(LiveFlightSchedule), [])
+        self.gate.claim_aircraft.assert_not_awaited()
+
+    # -- OryxGate and database failures ---------------------------------
+
+    def test_gateway_failures_store_nothing(self):
+        cases = (
+            (OryxGateConflictError("claimed"), 409),
+            (OryxGateNotFoundError("missing"), 404),
+            (OryxGateTimeoutError("slow"), 504),
+            (OryxGateServerError("down"), 502),
+        )
+        for error, expected in cases:
+            with self.subTest(expected=expected):
+                self.gate.claim_aircraft.side_effect = error
+                self.assertEqual(self.book([1, 2]).status_code, expected)
+                self.assert_nothing_stored()
+
+    def test_commit_failure_releases_the_oryxgate_claim(self):
+        res = self.book([1, 2], fail_commit=True)
+        self.assertEqual(res.status_code, 500)
+        self.gate.release_aircraft.assert_awaited_once()
+        self.assertEqual(self.gate.release_aircraft.await_args.args, ("if-ac-1",))
+        self.assert_nothing_stored()
+
+    # -- release -------------------------------------------------------
+
+    def test_release_closes_monitor_and_aircraft_can_be_rebooked(self):
+        self.assertEqual(self.book([1, 2]).status_code, 201)
+        self.assertEqual(self.client().post("/api/v1/fleet/if-ac-1/release", json={}).status_code, 200)
+
+        (monitor,) = self.rows(GroundTakeoffMonitorState)
+        self.assertTrue(monitor.unassigned)
+        self.assertIsNotNone(monitor.unassigned_at)
+        self.assertTrue(all(b.status == "released" for b in self.rows(LiveFlightBooking)))
+
+        # Same OryxGate schedule ID: the monitor row is reopened for the new pilot, not duplicated.
+        self.assertEqual(self.book([1, 2], pilot_id=2).status_code, 201)
+        (monitor,) = self.rows(GroundTakeoffMonitorState)
+        self.assertFalse(monitor.unassigned)
+        self.assertIsNone(monitor.unassigned_at)
+        self.assertEqual(json.loads(monitor.crew_json), ["if-user-2"])
+
+
+class RouterRegistrationTests(unittest.TestCase):
+    def test_v1_and_legacy_booking_routes_coexist(self):
+        from app.api.router import api_router
+
+        posts = {r.path for r in api_router.routes if "POST" in getattr(r, "methods", ())}
+        self.assertIn("/v1/bookings", posts)
+        self.assertIn("/bookings", posts)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -133,6 +133,37 @@ stateDiagram-v2
 2. **AP+ / TOD Stopped-Flight Takeover:** Pilots using Autopilot+ (AP+) often leave the simulator during cruise; if they do not return by Top of Descent (TOD), **OryxGate** explicitly flags the flight as `stopped`. Flagged aircraft trigger Discord alerts and become eligible for release/takeover so other pilots are not blocked.
 3. **2-Leg Booking Takeoff Enforcement (`X` Hours Rule):** When a pilot books **2 consecutive legs**, they must **take off in the aircraft within `X` hours** (configurable deadline). If no takeoff is detected by OryxGate before the deadline expires, the multi-leg reservation is automatically cancelled/released back to the available pool.
 
+### 3.1 Booking Creation Contract (`POST /api/v1/bookings`)
+
+**Request:** `{ "aircraft_id": "A7-APA", "route_ids": [1, 2] }`. `aircraft_id` is a registration, Infinite Flight aircraft ID, or local ID. `route_ids` are `routes.id` values from `GET /schedules/routes`, in flying order.
+
+**Validation (nothing is stored when any check fails):**
+
+| Condition | Status |
+| :--- | :--- |
+| Zero or more than 2 `route_ids`, or `leg1.arr_icao != leg2.dep_icao` | `400` |
+| Pilot has no Infinite Flight user ID, or the aircraft type does not fly a selected route | `400` |
+| Aircraft or route does not exist | `404` |
+| Pilot already has an active booking | `409` |
+| A selected route is already claimed, or the aircraft is claimed, not parked, or not at the departure airport | `409` |
+| OryxGate rejects the claim / fails / times out | `404` or `409` / `502` / `504` |
+
+**Effects (one transaction, committed only after OryxGate accepts the claim):**
+1. The airframe is locked to the pilot and claimed in OryxGate for the first leg.
+2. Each leg gets one `live_flight_bookings` row. The aircraft's approved, unflown schedule for that route is reused; if there is none, an approved schedule is created.
+3. A 2-leg booking stores its deadline in `if_ground_takeoff_monitor_state` (`assigned_since` = booking time, `takeoff_limit_hours` = X), which is the table the takeoff guard reads. `takeoff_deadline_at = booked_at + X hours`. A 1-leg booking has no deadline.
+4. The first leg of a 2-leg booking is never scheduled to depart before the deadline, so the 30-minute no-show rule cannot cancel it early. A 1-leg booking departs at least 60 minutes after booking, so an overdue or imminent schedule is moved forward.
+
+Releasing the airframe closes its open takeoff monitors, so an old deadline cannot release the next pilot's booking.
+
+**Enforcement:** a background worker started with the backend checks expired deadlines. If no takeoff in the booked aircraft is found in OryxGate, it releases the aircraft and both legs. A takeoff in another fleet aircraft does not count. When OryxGate sends no aircraft ID, or an unknown one, the flight counts only if it departed from the first leg's airport (a flight with neither ID nor departure airport also counts, so an airborne pilot is not released). Monitors without a 2-leg OryxOps booking are ignored, because other services write to the same table. A failed OryxGate call changes nothing and is retried in the next cycle.
+
+**Configuration:** `TAKEOFF_DEADLINE_HOURS` (whole hours, minimum 1, default 6) and `TAKEOFF_GUARD_INTERVAL_SECONDS` (default 60, 0 turns enforcement off). The worker also needs `ORYXGATE_API_TOKEN`.
+
+**Response (`201`), the dispatch briefing:** `aircraft_id`, `registration`, `aircraft_icao`, `booked_at`, `takeoff_deadline_at` (null for 1 leg), `route` (whole booking, e.g. `OTHH-EGLL-OTHH`) and `legs[]`. The top-level `callsign`, `cruise_flight_level`, `ete_minutes`, `ete` and `block_fuel_kg` describe the first leg, the next flight to dispatch; `legs[]` repeats them for every leg.
+
+Cruise level comes from `aircrafts.json` for the flight direction at 80% load (null for types without a profile). Block fuel is a planning estimate: hourly burn for the type x ETE, plus 5% contingency and a 30-minute reserve, rounded up to 100 kg. It does not replace a SimBrief OFP.
+
 ---
 
 ## 4. Architectural Boundaries: OryxGate vs. OryxOps & Direct DB

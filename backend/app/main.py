@@ -13,6 +13,7 @@ logger = logging.getLogger("uvicorn")
 origins = [origin.strip().strip("'\"") for origin in settings.cors_origins.split(",") if origin.strip()]
 
 _tracker_task: asyncio.Task | None = None
+_takeoff_guard_task: asyncio.Task | None = None
 
 
 async def _tracking_loop():
@@ -32,9 +33,24 @@ async def _tracking_loop():
         await asyncio.sleep(60)
 
 
+async def _takeoff_guard_loop():
+    """Release 2-leg bookings that did not take off before their deadline."""
+    from app.core.database import async_session
+    from app.services.guards import enforce_takeoff_deadline_guard
+    from app.services.oryxgate import OryxGateClient
+
+    while True:
+        try:
+            async with async_session() as db, OryxGateClient() as oryxgate:
+                await enforce_takeoff_deadline_guard(db, oryxgate)
+        except Exception as exc:
+            logger.error(f"Takeoff deadline guard failed: {exc}")
+        await asyncio.sleep(settings.takeoff_guard_interval_seconds)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    global _tracker_task
+    global _tracker_task, _takeoff_guard_task
     # Safe DB constraint relaxation for group-free operations
     try:
         from app.core.database import async_session
@@ -48,11 +64,19 @@ async def lifespan(app: FastAPI):
 
     _tracker_task = asyncio.create_task(_tracking_loop())
     logger.info("IF tracking background worker started")
+    _takeoff_guard_task = None
+    if settings.oryxgate_api_token and settings.takeoff_guard_interval_seconds:
+        _takeoff_guard_task = asyncio.create_task(_takeoff_guard_loop())
+        logger.info("Takeoff deadline guard started")
+    else:
+        logger.warning("Takeoff deadline guard is off: no OryxGate token, or the interval is 0")
     yield
-    if _tracker_task:
-        _tracker_task.cancel()
+    for task in (_tracker_task, _takeoff_guard_task):
+        if task is None:
+            continue
+        task.cancel()
         try:
-            await _tracker_task
+            await task
         except asyncio.CancelledError:
             pass
     logger.info("IF tracking background worker stopped")

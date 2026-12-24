@@ -1,5 +1,6 @@
 import { createSlice, createAsyncThunk } from "@reduxjs/toolkit";
 import { api } from "../../api/client";
+import { releaseAirframe } from "./aircraftSlice";
 
 export interface Booking {
   id: number;
@@ -37,14 +38,57 @@ export interface Booking {
   auto_flight_time_minutes?: number | null;
 }
 
+export interface BriefingLeg {
+  booking_id: number;
+  schedule_id: number;
+  route_id: number;
+  callsign: string;
+  dep_icao: string;
+  arr_icao: string;
+  cruise_flight_level: string | null;
+  ete_minutes: number;
+  ete: string;
+  block_fuel_kg: number;
+}
+
+/** Response of POST /v1/bookings. Top-level flight figures describe the first leg. */
+export interface DispatchBriefing {
+  aircraft_id: string;
+  registration: string;
+  aircraft_icao: string;
+  callsign: string;
+  route: string;
+  cruise_flight_level: string | null;
+  ete_minutes: number;
+  ete: string;
+  block_fuel_kg: number;
+  booked_at: string;
+  takeoff_deadline_at: string | null;
+  legs: BriefingLeg[];
+}
+
+export interface CreateBookingArgs {
+  aircraftId: string;
+  /** One route, or two consecutive routes in flying order. */
+  routeIds: [number] | [number, number];
+}
+
 interface BookingState {
   bookings: Booking[];
   loading: boolean;
+  briefing: DispatchBriefing | null;
+  takeoffDeadlineAt: string | null;
+  creating: boolean;
+  createError: string | null;
 }
 
 const initialState: BookingState = {
   bookings: [],
   loading: false,
+  briefing: null,
+  takeoffDeadlineAt: null,
+  creating: false,
+  createError: null,
 };
 
 export const fetchBookings = createAsyncThunk(
@@ -67,8 +111,24 @@ export const fetchBookings = createAsyncThunk(
   },
 );
 
-export const createBooking = createAsyncThunk(
-  "booking/create",
+export const createBooking = createAsyncThunk<
+  DispatchBriefing,
+  CreateBookingArgs,
+  { rejectValue: string }
+>("booking/create", async ({ aircraftId, routeIds }, { rejectWithValue }) => {
+  try {
+    return await api.post<DispatchBriefing>("/v1/bookings", {
+      aircraft_id: aircraftId,
+      route_ids: routeIds,
+    });
+  } catch (err) {
+    return rejectWithValue(err instanceof Error ? err.message : "Failed to create booking");
+  }
+});
+
+/** Legacy calendar booking of a single schedule (departure, arrival or both). */
+export const createScheduleBooking = createAsyncThunk(
+  "booking/createForSchedule",
   async ({ scheduleId, bookingType = "both" }: { scheduleId: number; bookingType?: string }, { rejectWithValue }) => {
     try {
       return await api.post<Booking | Booking[]>("/bookings", { schedule_id: scheduleId, booking_type: bookingType });
@@ -185,6 +245,23 @@ const bookingSlice = createSlice({
       .addCase(fetchBookings.rejected, (state) => {
         state.loading = false;
         state.bookings = [];
+      })
+      .addCase(createBooking.pending, (state) => {
+        state.creating = true;
+        state.createError = null;
+      })
+      .addCase(createBooking.fulfilled, (state, action) => {
+        state.creating = false;
+        state.briefing = action.payload;
+        state.takeoffDeadlineAt = action.payload.takeoff_deadline_at;
+      })
+      .addCase(createBooking.rejected, (state, action) => {
+        state.creating = false;
+        state.createError = action.payload ?? action.error.message ?? "Failed to create booking";
+      })
+      .addCase(releaseAirframe.fulfilled, (state) => {
+        state.briefing = null;
+        state.takeoffDeadlineAt = null;
       });
   },
 });

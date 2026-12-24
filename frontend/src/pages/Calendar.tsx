@@ -4,7 +4,7 @@ import {
   fetchSchedules, createSchedule, updateSchedule, deleteSchedule,
   approveSchedule, rejectSchedule, proposeSchedule, fetchWaves,
 } from "../store/slices/scheduleSlice";
-import { createBooking, cancelBooking } from "../store/slices/bookingSlice";
+import { createScheduleBooking, cancelBooking } from "../store/slices/bookingSlice";
 import { fetchAirframes, fetchAircraftTypes } from "../store/slices/aircraftSlice";
 import { fetchMyProfile } from "../store/slices/pilotSlice";
 import { api } from "../api/client";
@@ -1599,8 +1599,8 @@ export default function Calendar() {
                     {!depBooked && (
                       <button 
                         onClick={async () => { 
-                          const res = await dispatch(createBooking({ scheduleId: editingSchedule.id, bookingType: "departure" })); 
-                          if (createBooking.fulfilled.match(res)) {
+                          const res = await dispatch(createScheduleBooking({ scheduleId: editingSchedule.id, bookingType: "departure" })); 
+                          if (createScheduleBooking.fulfilled.match(res)) {
                             alert("Departure leg booked successfully!");
                             refreshSchedules(); 
                             setEditingSchedule(null); 
@@ -1616,8 +1616,8 @@ export default function Calendar() {
                     {!arrBooked && (
                       <button 
                         onClick={async () => { 
-                          const res = await dispatch(createBooking({ scheduleId: editingSchedule.id, bookingType: "arrival" })); 
-                          if (createBooking.fulfilled.match(res)) {
+                          const res = await dispatch(createScheduleBooking({ scheduleId: editingSchedule.id, bookingType: "arrival" })); 
+                          if (createScheduleBooking.fulfilled.match(res)) {
                             alert("Arrival leg booked successfully!");
                             refreshSchedules(); 
                             setEditingSchedule(null); 
@@ -1633,8 +1633,8 @@ export default function Calendar() {
                     {!depBooked && !arrBooked && (
                       <button 
                         onClick={async () => { 
-                          const res = await dispatch(createBooking({ scheduleId: editingSchedule.id, bookingType: "both" })); 
-                          if (createBooking.fulfilled.match(res)) {
+                          const res = await dispatch(createScheduleBooking({ scheduleId: editingSchedule.id, bookingType: "both" })); 
+                          if (createScheduleBooking.fulfilled.match(res)) {
                             alert("Full flight booked successfully!");
                             refreshSchedules(); 
                             setEditingSchedule(null); 
