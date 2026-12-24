@@ -16,7 +16,8 @@ from app.models.guard_alert import (
     StoppedFlightIncident,
 )
 from app.models.live_models import LiveAircraft, LiveFlightBooking, LiveFlightSchedule
-from app.services.oryxgate import OryxGateClient
+from app.schemas.telemetry import PilotFlightHistoryItem
+from app.services.oryxgate import OryxGateClient, OryxGateError, OryxGateNotFoundError
 
 logger = logging.getLogger(__name__)
 
@@ -359,16 +360,85 @@ async def enforce_stopped_at_tod_guard(
     )
 
 
+async def _has_two_leg_booking(
+    db: AsyncSession,
+    ac: LiveAircraft,
+    assigned_since: datetime,
+) -> bool:
+    """Whether the aircraft holds a 2-leg booking: both legs are stored with the same booked_at."""
+    result = await db.execute(
+        select(LiveFlightBooking)
+        .join(LiveFlightSchedule, LiveFlightSchedule.id == LiveFlightBooking.schedule_id)
+        .where(
+            LiveFlightSchedule.aircraft_id == ac.id,
+            LiveFlightBooking.booked_at >= _naive_utc(assigned_since - timedelta(days=1)),
+        )
+    )
+    bookings = list(result.scalars().all())
+    booked_times = [booking.booked_at for booking in bookings]
+    return any(
+        _is_active_booking(booking) and booked_times.count(booking.booked_at) >= 2
+        for booking in bookings
+    )
+
+
+def _is_booked_takeoff(
+    flight: PilotFlightHistoryItem,
+    monitor: GroundTakeoffMonitorState,
+    ac: LiveAircraft,
+    fleet_ids: set[str],
+) -> bool:
+    """Whether the flight is a takeoff in the booked aircraft.
+
+    When OryxGate sends no aircraft ID, or one that is not in our fleet, the departure airport
+    decides, so that a pilot who did take off does not lose the aircraft in flight.
+    """
+    if not flight.has_taken_off:
+        return False
+    if flight.aircraft_id:
+        if flight.aircraft_id in (
+            monitor.aircraft_id,
+            ac.if_aircraft_id,
+            ac.if_organization_aircraft_id,
+        ):
+            return True
+        if flight.aircraft_id in fleet_ids:
+            return False
+    if flight.origin_icao:
+        return flight.origin_icao.strip().upper() == monitor.origin_icao.strip().upper()
+    return not flight.aircraft_id
+
+
+async def _lock_open_monitor(db: AsyncSession, schedule_id: str, assigned_since: datetime) -> bool:
+    """Lock the monitor row; False when it was closed or restarted since it was first read."""
+    result = await db.execute(
+        select(GroundTakeoffMonitorState)
+        .where(GroundTakeoffMonitorState.schedule_id == schedule_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    return any(
+        m.schedule_id == schedule_id and not m.unassigned and m.assigned_since == assigned_since
+        for m in result.scalars().all()
+    )
+
+
 async def enforce_takeoff_deadline_guard(
     db: AsyncSession,
     oryxgate: OryxGateClient,
     *,
     now: datetime | None = None,
 ) -> TakeoffGuardSummary:
-    """Check expired takeoff monitors against OryxGate /pilots/{if_user_id}/flights and release if not airborne."""
+    """Release 2-leg bookings whose aircraft did not take off before the deadline.
+
+    Takeoffs come from OryxGate /pilots/{if_user_id}/flights. Monitors without a 2-leg OryxOps
+    booking are skipped, because other services write to the same table.
+    """
     current_time = _ensure_utc(now or datetime.now(timezone.utc))
 
-    monitors_res = await db.execute(select(GroundTakeoffMonitorState))
+    monitors_res = await db.execute(
+        select(GroundTakeoffMonitorState).where(GroundTakeoffMonitorState.unassigned.is_(False))
+    )
     monitors = list(monitors_res.scalars().all())
 
     ac_res = await db.execute(select(LiveAircraft))
@@ -386,6 +456,7 @@ async def enforce_takeoff_deadline_guard(
         for ac in all_aircraft
         if getattr(ac, "registration", None)
     }
+    fleet_ids = ac_by_if_id.keys() | ac_by_org_id.keys()
 
     checked_groups = 0
     released_bookings = 0
@@ -395,46 +466,62 @@ async def enforce_takeoff_deadline_guard(
     for monitor in monitors:
         if monitor.unassigned:
             continue
-        assigned_since = _ensure_utc(monitor.assigned_since)
+        started_at = monitor.assigned_since
+        assigned_since = _ensure_utc(started_at)
         deadline = assigned_since + timedelta(hours=int(monitor.takeoff_limit_hours))
         if current_time <= deadline:
             continue
 
         crew_ids = _parse_crew_ids(monitor.crew_json)
-        if not crew_ids:
-            continue
-
-        checked_groups += 1
-        has_taken_off = False
-        since_iso = assigned_since.isoformat()
-        for if_user_id in crew_ids:
-            flights_data = await oryxgate.get_pilot_flights(if_user_id, since=since_iso)
-            if any(f.has_taken_off for f in flights_data.flights):
-                has_taken_off = True
-                break
-
-        if has_taken_off:
-            preserved_groups += 1
-            continue
-
-        await oryxgate.release_aircraft(
-            monitor.aircraft_id or monitor.registration,
-            pilot_if_user_id=crew_ids[0],
-            schedule_id=monitor.schedule_id,
-            reason="takeoff_deadline_expired",
-        )
-        monitor.unassigned = True
-        monitor.unassigned_at = _naive_utc(current_time)
-        monitor.updated_at = _naive_utc(current_time)
-
         reg = (monitor.registration or "").strip().upper()
         ac = (
             ac_by_if_id.get(monitor.aircraft_id)
             or ac_by_org_id.get(monitor.aircraft_id)
             or (ac_by_reg.get(reg) if reg else None)
         )
-        if ac is not None:
-            released_bookings += await _release_local_aircraft_and_bookings(db, ac, current_time)
+        if not crew_ids or ac is None or not await _has_two_leg_booking(db, ac, assigned_since):
+            continue
+
+        checked_groups += 1
+        try:
+            has_taken_off = False
+            since_iso = assigned_since.isoformat()
+            for if_user_id in crew_ids:
+                flights_data = await oryxgate.get_pilot_flights(if_user_id, since=since_iso)
+                if any(_is_booked_takeoff(f, monitor, ac, fleet_ids) for f in flights_data.flights):
+                    has_taken_off = True
+                    break
+
+            if has_taken_off:
+                preserved_groups += 1
+                continue
+
+            # The checks above take time: the pilot may have released the aircraft meanwhile.
+            if not await _lock_open_monitor(db, monitor.schedule_id, started_at):
+                await db.commit()
+                continue
+
+            try:
+                await oryxgate.release_aircraft(
+                    monitor.aircraft_id or monitor.registration,
+                    pilot_if_user_id=crew_ids[0],
+                    schedule_id=monitor.schedule_id,
+                    reason="takeoff_deadline_expired",
+                )
+            except OryxGateNotFoundError:
+                logger.info("%s is already released in OryxGate; clearing the local claim", reg)
+        except OryxGateError as exc:
+            # Nothing was changed locally, so the next cycle retries this booking.
+            logger.warning("Takeoff deadline check failed for %s: %s", reg, exc)
+            await db.commit()
+            continue
+
+        monitor.unassigned = True
+        monitor.unassigned_at = _naive_utc(current_time)
+        monitor.updated_at = _naive_utc(current_time)
+        released_bookings += await _release_local_aircraft_and_bookings(db, ac, current_time)
+        await db.commit()
+        logger.info("AUDIT takeoff_deadline_released registration=%s crew=%s", reg, crew_ids)
 
         alerts.append(
             GuardAlert(
