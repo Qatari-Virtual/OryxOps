@@ -1,0 +1,56 @@
+name: Deploy Backend (Dev) to VPS
+
+on:
+  push:
+    branches:
+      - dev
+    paths:
+      - "backend/**"
+      - ".github/workflows/deploy-backend-dev.yml"
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: dev
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Copy backend files to VPS
+        uses: appleboy/scp-action@v0.1.7
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          username: ${{ secrets.VPS_USERNAME }}
+          key: ${{ secrets.VPS_SSH_KEY }}
+          port: ${{ secrets.VPS_PORT || 22 }}
+          source: "backend/**, !backend/venv/**, !backend/.venv/**, !backend/__pycache__/**, !backend/.env"
+          target: /var/www/backend/qrvlive-dev
+          strip_components: 1
+
+      - name: SSH and deploy backend
+        uses: appleboy/ssh-action@v1.0.3
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          username: ${{ secrets.VPS_USERNAME }}
+          key: ${{ secrets.VPS_SSH_KEY }}
+          port: ${{ secrets.VPS_PORT || 22 }}
+          script: |
+            cd /var/www/backend/qrvlive-dev
+
+            # Create or activate virtual environment
+            if [ ! -d "venv" ]; then
+              echo "Virtual environment not found! Creating one..."
+              python3 -m venv venv
+            fi
+            source venv/bin/activate
+
+            # Install/update dependencies
+            pip install --upgrade pip
+            pip install -r requirements.txt
+
+            # Start or reload the PM2 application using ecosystem config
+            pm2 startOrRestart ecosystem.config.js
+
+            echo "Dev deployment completed successfully!"
