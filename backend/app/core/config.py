@@ -25,6 +25,8 @@ class Settings(BaseSettings):
 
     # Hours a pilot has to take off after booking 2 legs.
     takeoff_deadline_hours: int = Field(default=6, ge=1)
+    # How often expired deadlines are enforced; 0 turns enforcement off.
+    takeoff_guard_interval_seconds: int = Field(default=60, ge=0)
 
     sso_issuer: str = "https://auth.qatarivirtual.com"
     sso_client_id: str = ""

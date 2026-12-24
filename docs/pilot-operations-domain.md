@@ -156,7 +156,9 @@ stateDiagram-v2
 
 Releasing the airframe closes its open takeoff monitors, so an old deadline cannot release the next pilot's booking.
 
-**Configuration:** `TAKEOFF_DEADLINE_HOURS` (whole hours, minimum 1, default 6).
+**Enforcement:** a background worker started with the backend checks expired deadlines. If no takeoff in the booked aircraft is found in OryxGate, it releases the aircraft and both legs. A takeoff in another fleet aircraft does not count. When OryxGate sends no aircraft ID, or an unknown one, the flight counts only if it departed from the first leg's airport (a flight with neither ID nor departure airport also counts, so an airborne pilot is not released). Monitors without a 2-leg OryxOps booking are ignored, because other services write to the same table. A failed OryxGate call changes nothing and is retried in the next cycle.
+
+**Configuration:** `TAKEOFF_DEADLINE_HOURS` (whole hours, minimum 1, default 6) and `TAKEOFF_GUARD_INTERVAL_SECONDS` (default 60, 0 turns enforcement off). The worker also needs `ORYXGATE_API_TOKEN`.
 
 **Response (`201`), the dispatch briefing:** `aircraft_id`, `registration`, `aircraft_icao`, `booked_at`, `takeoff_deadline_at` (null for 1 leg), `route` (whole booking, e.g. `OTHH-EGLL-OTHH`) and `legs[]`. The top-level `callsign`, `cruise_flight_level`, `ete_minutes`, `ete` and `block_fuel_kg` describe the first leg, the next flight to dispatch; `legs[]` repeats them for every leg.
 
