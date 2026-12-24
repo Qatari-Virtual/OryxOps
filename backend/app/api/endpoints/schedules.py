@@ -89,13 +89,15 @@ def _format_route_duration(minutes):
 
 
 def _route_search_item(route, available_aircraft_count):
+    # routes.duration is stored in seconds.
+    duration_minutes = None if route.duration is None else round(route.duration / 60)
     return {
         "id": route.id,
         "flight_number": route.fltnum,
         "dep_icao": route.dep,
         "arr_icao": route.arr,
-        "duration_minutes": route.duration,
-        "duration": _format_route_duration(route.duration),
+        "duration_minutes": duration_minutes,
+        "duration": _format_route_duration(duration_minutes),
         "multiplier": route.multiplier,
         "featured": bool(route.featured),
         "available_aircraft_count": int(available_aircraft_count or 0),

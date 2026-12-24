@@ -55,7 +55,7 @@ def make_route(
     route_id=1,
     dep="OTHH",
     arr="EGLL",
-    duration=420,
+    duration=25200,  # routes.duration is stored in seconds
 ):
     return SimpleNamespace(
         id=route_id,
@@ -75,6 +75,18 @@ class ScheduleRoutesApiTests(unittest.TestCase):
         self.assertEqual(_format_route_duration(90), "01:30")
         self.assertEqual(_format_route_duration(0), "00:00")
         self.assertIsNone(_format_route_duration(None))
+
+    def test_route_without_duration_returns_null(self):
+        db = FakeDatabase([
+            FakeResult(value=1),
+            FakeResult(rows=[(make_route(duration=None), 1)]),
+        ])
+
+        response = TestClient(make_app(db)).get("/api/v1/schedules/routes")
+
+        item = response.json()["items"][0]
+        self.assertIsNone(item["duration_minutes"])
+        self.assertIsNone(item["duration"])
 
     def test_route_search_returns_paginated_results(self):
         route = make_route()
@@ -102,6 +114,7 @@ class ScheduleRoutesApiTests(unittest.TestCase):
         self.assertEqual(item["flight_number"], "QRV101")
         self.assertEqual(item["dep_icao"], "OTHH")
         self.assertEqual(item["arr_icao"], "EGLL")
+        self.assertEqual(item["duration_minutes"], 420)
         self.assertEqual(item["duration"], "07:00")
         self.assertEqual(item["available_aircraft_count"], 2)
 
@@ -172,7 +185,7 @@ class ScheduleRoutesApiTests(unittest.TestCase):
             route_id=11,
             dep="EGLL",
             arr="LFPG",
-            duration=75,
+            duration=4500,
         )
 
         db = FakeDatabase([
@@ -196,6 +209,7 @@ class ScheduleRoutesApiTests(unittest.TestCase):
         item = body["items"][0]
         self.assertEqual(item["dep_icao"], "EGLL")
         self.assertEqual(item["arr_icao"], "LFPG")
+        self.assertEqual(item["duration_minutes"], 75)
         self.assertEqual(item["duration"], "01:15")
 
         sql = str(db.statements[1].compile()).lower()
