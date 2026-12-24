@@ -10,6 +10,7 @@ from pydantic import BaseModel
 from sqlalchemy import or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.models.guard_alert import GroundTakeoffMonitorState
 from app.models.live_models import LiveAircraft, LiveFlightBooking, LiveFlightSchedule, Pilot
 from app.services.oryxgate import (
     OryxGateClient,
@@ -214,6 +215,19 @@ async def claim_airframe(
     )
 
 
+async def close_takeoff_monitors(db: AsyncSession, ac: LiveAircraft, now: datetime) -> None:
+    """Close the aircraft's open takeoff monitors so an old deadline cannot hit a later booking."""
+    naive_now = now.astimezone(timezone.utc).replace(tzinfo=None) if now.tzinfo else now
+    matches = [GroundTakeoffMonitorState.registration == ac.registration]
+    if ac.if_aircraft_id:
+        matches.append(GroundTakeoffMonitorState.aircraft_id == ac.if_aircraft_id)
+    await db.execute(
+        update(GroundTakeoffMonitorState)
+        .where(or_(*matches), GroundTakeoffMonitorState.unassigned.is_(False))
+        .values(unassigned=True, unassigned_at=naive_now, updated_at=naive_now)
+    )
+
+
 async def _clear_local_claim(
     db: AsyncSession,
     ac: LiveAircraft,
@@ -221,6 +235,7 @@ async def _clear_local_claim(
     now: datetime,
 ) -> None:
     ac.current_pilot_id = None
+    await close_takeoff_monitors(db, ac, now)
     schedules_res = await db.execute(
         select(LiveFlightSchedule).where(LiveFlightSchedule.aircraft_id == ac.id)
     )
