@@ -9,8 +9,9 @@ import pilotReducer from "../store/slices/pilotSlice";
 import { CurrencyProvider } from "../hooks/useCurrency";
 import { api } from "../api/client";
 import App from "../App";
+import { oryxOpsApi } from "../store/api/oryxOpsApi";
 
-vi.mock("../api/client", () => ({ api: { get: vi.fn(), post: vi.fn() } }));
+vi.mock("../api/client", () => ({ BASE_URL: "/api", api: { get: vi.fn(), post: vi.fn() } }));
 vi.mock("../pages/Dashboard", () => ({ default: () => <p>dashboard page</p> }));
 vi.mock("../pages/LiveTracker", () => ({ default: () => <p>guard console page</p> }));
 vi.mock("../pages/Login", () => ({ default: () => <p>login page</p> }));
@@ -41,7 +42,13 @@ function renderApp(path: string, user: object | null) {
     return [];
   });
   const store = configureStore({
-    reducer: { auth: authReducer, aircraft: aircraftReducer, pilot: pilotReducer },
+    reducer: {
+      auth: authReducer,
+      aircraft: aircraftReducer,
+      pilot: pilotReducer,
+      [oryxOpsApi.reducerPath]: oryxOpsApi.reducer,
+    },
+    middleware: (getDefault) => getDefault().concat(oryxOpsApi.middleware),
     preloadedState: {
       auth: { user: null, token: user ? "t" : null, loading: false, error: null },
     },

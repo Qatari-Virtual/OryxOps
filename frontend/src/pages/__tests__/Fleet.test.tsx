@@ -1,0 +1,205 @@
+import { configureStore } from "@reduxjs/toolkit";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { Provider } from "react-redux";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import Fleet from "../Fleet";
+import { oryxOpsApi } from "@/store/api/oryxOpsApi";
+
+const leg = (flight: string, from: string[], to: string[], seconds = 20400) => ({
+  schedule_id: flight,
+  flight_number: flight,
+  departure: from[0],
+  departure_city: from[1],
+  departure_country: from[2],
+  arrival: to[0],
+  arrival_city: to[1],
+  arrival_country: to[2],
+  duration_seconds: seconds,
+});
+const DOHA = ["OTHH", "Doha", "QA"];
+const VIENNA = ["LOWW", "Vienna", "AT"];
+const DUBAI = ["OMDB", "Dubai", "AE"];
+const vienna = { flights_ahead: 0, legs: [leg("QR183", DOHA, VIENNA), leg("QR184", VIENNA, DOHA, 18000)] };
+const dubai = { flights_ahead: 2, legs: [leg("QR1040", DOHA, DUBAI, 4500), leg("QR1041", DUBAI, DOHA, 4500)] };
+
+const plane = (registration: string, extra: object = {}) => ({
+  registration,
+  aircraft_icao: "A359",
+  aircraft_name: "Airbus A350-900",
+  livery_name: "Qatar Airways",
+  category: "Widebody",
+  is_stopped: false,
+  trips: [vienna],
+  ...extra,
+});
+
+const FLEET = [
+  plane("A7-ALA"),
+  plane("A7-AHF", {
+    category: "Narrowbody",
+    aircraft_name: "Airbus A320",
+    is_stopped: true,
+    stopped_at_tod: false,
+    stopped_for: "1.2h ago",
+    last_pilot: "Hamza",
+    trips: [{ flights_ahead: 0, legs: [leg("QR9", DUBAI, DOHA)] }],
+  }),
+  plane("A7-BEB", { trips: [vienna, dubai] }),
+  plane("A7-BFA", { trips: [dubai] }),
+];
+
+function mockBackend({ fleet = FLEET as unknown[], claim = 200, status = 200 } = {}) {
+  const respond = (body: unknown, code: number) =>
+    new Response(JSON.stringify(body), { status: code, headers: { "Content-Type": "application/json" } });
+  const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+    const url = new URL(input instanceof Request ? input.url : String(input));
+    if (/\/(claim|takeover)$/.test(url.pathname)) return respond({ detail: "Gateway said no" }, claim);
+    return respond({ count: fleet.length, aircraft: fleet }, status);
+  });
+  vi.stubGlobal("fetch", fetchMock);
+  return fetchMock;
+}
+
+function renderFleet() {
+  const store = configureStore({
+    reducer: { [oryxOpsApi.reducerPath]: oryxOpsApi.reducer },
+    middleware: (getDefault) => getDefault().concat(oryxOpsApi.middleware),
+  });
+  render(
+    <Provider store={store}>
+      <MemoryRouter initialEntries={["/fleet"]}>
+        <Routes>
+          <Route path="/fleet" element={<Fleet />} />
+          <Route path="/" element={<p>Dashboard page</p>} />
+        </Routes>
+      </MemoryRouter>
+    </Provider>,
+  );
+}
+
+const panel = (registration: string) => screen.findByRole("article", { name: registration });
+
+describe("Available Fleet", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("shows each aircraft with its round trip", async () => {
+    mockBackend();
+    renderFleet();
+
+    const ala = within(await panel("A7-ALA"));
+    expect(ala.queryByText("Qatar Airways")).not.toBeInTheDocument();
+    expect(ala.getByText("Airbus A350-900")).toBeInTheDocument();
+    const [out, back] = ala.getAllByRole("listitem");
+    expect(out).toHaveTextContent(/QR183.*OTHH.*Doha.*5h 40m.*LOWW.*Vienna/);
+    expect(back).toHaveTextContent(/QR184.*LOWW.*Vienna.*5h( 0+m)?.*OTHH.*Doha/);
+    expect(ala.getByText("QR183")).toBeInTheDocument();
+    expect(ala.getByText("QR184")).toBeInTheDocument();
+    expect(ala.getByText("5h 40m")).toBeInTheDocument();
+    expect(ala.getByText(/^5h( 0+m)?$/)).toBeInTheDocument();
+    expect(ala.queryByRole("tab")).not.toBeInTheDocument();
+
+    const ahf = within(await panel("A7-AHF"));
+    expect(ahf.getByText("Stopped at TOD · 1.2h ago")).toBeInTheDocument();
+    expect(ahf.getByText("Last pilot Hamza")).toBeInTheDocument();
+    // The time left after the top of descent, not the whole route time.
+    expect(ahf.getByText("Landing only")).toBeInTheDocument();
+    expect(ahf.getByText("30m to land")).toBeInTheDocument();
+    expect(ahf.queryByText("5h 40m")).not.toBeInTheDocument();
+  });
+
+  it("shows the 787-9 picture by the aircraft name", async () => {
+    mockBackend({ fleet: [plane("A7-BHP", { aircraft_icao: null, aircraft_name: "Boeing 787-9 (2026)" })] });
+    renderFleet();
+
+    expect((await panel("A7-BHP")).querySelector("img")?.getAttribute("src")).toContain("B789");
+  });
+
+  it("takes over a stopped flight", async () => {
+    const fetchMock = mockBackend();
+    renderFleet();
+
+    fireEvent.click(within(await panel("A7-AHF")).getByRole("button", { name: /claim/i }));
+
+    expect(await screen.findByText("Dashboard page")).toBeInTheDocument();
+    const paths = fetchMock.mock.calls.map(([input]) => new URL((input as Request).url).pathname);
+    expect(paths).toContain("/api/v1/fleet/A7-AHF/takeover");
+  });
+
+  it("lets the pilot pick between round trips", async () => {
+    const fetchMock = mockBackend();
+    renderFleet();
+    const beb = within(await panel("A7-BEB"));
+
+    fireEvent.mouseDown(beb.getByRole("tab", { name: "OMDB" }));
+    expect(beb.getAllByText("Dubai")).toHaveLength(2);
+    expect(beb.getByText("2 flights ahead")).toBeInTheDocument();
+    fireEvent.click(beb.getByRole("button", { name: /claim/i }));
+
+    expect(await screen.findByText("Dashboard page")).toBeInTheDocument();
+    const request = fetchMock.mock.calls
+      .map(([input]) => input as Request)
+      .find((r) => r.url.endsWith("/claim"))!;
+    expect(await request.clone().json()).toEqual({ schedule_ids: ["QR1040", "QR1041"] });
+  });
+
+  it("filters by state tab and search", async () => {
+    mockBackend();
+    renderFleet();
+    await panel("A7-ALA");
+
+    const shown = () => screen.queryAllByRole("article").map((card) => card.getAttribute("aria-label"));
+    fireEvent.mouseDown(screen.getByRole("tab", { name: /^stopped/i }));
+    expect(shown()).toEqual(["A7-AHF"]);
+    fireEvent.mouseDown(screen.getByRole("tab", { name: /^queued/i }));
+    expect(shown()).toEqual(["A7-BFA"]);
+    fireEvent.mouseDown(screen.getByRole("tab", { name: /^available/i }));
+    expect(shown()).toEqual(["A7-ALA", "A7-BEB"]);
+
+    fireEvent.mouseDown(screen.getByRole("tab", { name: /all/i }));
+    const search = screen.getByRole("combobox", { name: /search/i });
+    fireEvent.change(search, { target: { value: "vienna" } });
+    expect(screen.getByRole("article", { name: "A7-ALA" })).toBeInTheDocument();
+    fireEvent.change(search, { target: { value: "A7-ALA" } });
+    expect(screen.queryByRole("article", { name: "A7-AHF" })).not.toBeInTheDocument();
+
+    fireEvent.change(search, { target: { value: "zzz" } });
+    expect(screen.getByText("No aircraft match")).toBeInTheDocument();
+  });
+
+  it("claims an aircraft and goes to the dashboard", async () => {
+    const fetchMock = mockBackend();
+    renderFleet();
+
+    fireEvent.click(within(await panel("A7-ALA")).getByRole("button", { name: /claim/i }));
+
+    expect(await screen.findByText("Dashboard page")).toBeInTheDocument();
+    const request = fetchMock.mock.calls
+      .map(([input]) => input as Request)
+      .find((r) => r.url.endsWith("/claim"))!;
+    expect(request.method).toBe("POST");
+    expect(new URL(request.url).pathname).toBe("/api/v1/fleet/A7-ALA/claim");
+    expect(await request.clone().json()).toEqual({ schedule_ids: ["QR183", "QR184"] });
+  });
+
+  it.each([
+    [409, /another pilot claimed it first/i],
+    [502, /gateway said no/i],
+  ])("explains a failed claim (%i) in the panel", async (claim, message) => {
+    mockBackend({ claim });
+    renderFleet();
+    const ala = await panel("A7-ALA");
+
+    fireEvent.click(within(ala).getByRole("button", { name: /claim/i }));
+
+    expect(await within(ala).findByRole("alert")).toHaveTextContent(message);
+  });
+
+  it("offers a retry when the fleet cannot be loaded", async () => {
+    mockBackend({ status: 502 });
+    renderFleet();
+
+    await waitFor(() => expect(screen.getByRole("button", { name: /retry/i })).toBeInTheDocument());
+  });
+});
