@@ -7,6 +7,7 @@ import {
   RiPlaneLine,
   RiShieldCheckLine,
   RiTimeLine,
+  RiTimerLine,
   RiUserLine,
 } from "@remixicon/react";
 import { QA, GB } from "country-flag-icons/react/3x2";
@@ -34,23 +35,33 @@ import {
   type FlightStatus,
 } from "@/components/ui/status-pill";
 import { HoldToConfirmButton } from "@/components/kokonut/hold-to-confirm";
+import { cn } from "@/lib/utils";
 import type { ActiveBooking, RouteLeg } from "@/types/ops";
 
 export interface SelfAssignmentPilot {
   callsign: string;
   rank: string;
   totalFlightHours: string;
-  status: FlightStatus;
+  /** No pill is shown when this is undefined. */
+  status?: FlightStatus;
   statusLabel: string;
 }
 
-export interface SelfAssignment
-  extends Pick<ActiveBooking, "registration">,
-    Pick<RouteLeg, "flightNumber" | "departure" | "arrival"> {
-  aircraft: string;
-  homeBase: string;
+export interface SelfAssignmentLeg
+  extends Pick<RouteLeg, "flightNumber" | "departure" | "arrival"> {
   std: string;
   sta: string;
+  /** Flight progress. Without it the leg shows the selected/confirmed badge. */
+  status?: FlightStatus;
+  statusLabel?: string;
+}
+
+export interface SelfAssignment extends Pick<ActiveBooking, "registration" | "homeBase"> {
+  aircraft: string;
+  /** Up to two legs in flying order. Empty when the aircraft is claimed but not booked. */
+  legs: SelfAssignmentLeg[];
+  /** Shows a countdown. Leave it out for 1-leg bookings and after takeoff. */
+  takeoffDeadlineAt?: string | null;
 }
 
 export interface SelfAssignmentCardProps {
@@ -59,6 +70,8 @@ export interface SelfAssignmentCardProps {
   onBookSchedule?: () => void;
   onRelease?: () => void;
   onConfirmAssignment?: () => void;
+  /** Replaces the preview buttons in the footer. */
+  actions?: React.ReactNode;
   className?: string;
 }
 
@@ -74,11 +87,15 @@ const defaultAssignment: SelfAssignment = {
   registration: "A7-APC",
   aircraft: "Airbus A350-900",
   homeBase: "OTHH",
-  flightNumber: "QR843",
-  departure: "OTHH",
-  arrival: "EGLL",
-  std: "02:15 UTC",
-  sta: "07:25 UTC",
+  legs: [
+    {
+      flightNumber: "QR843",
+      departure: "OTHH",
+      arrival: "EGLL",
+      std: "02:15 UTC",
+      sta: "07:25 UTC",
+    },
+  ],
 };
 
 function AirportFlag({ code }: { code: string }) {
@@ -133,12 +150,105 @@ function Airport({
   );
 }
 
+const URGENT_MINUTES = 30;
+
+export function TakeoffCountdown({ deadline }: { deadline: string }) {
+  const [now, setNow] = React.useState(() => Date.now());
+
+  React.useEffect(() => {
+    const interval = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(interval);
+  }, []);
+
+  const minutesLeft = Math.max(0, Math.ceil((Date.parse(deadline) - now) / 60_000));
+  const pad = (value: number) => String(value).padStart(2, "0");
+
+  return (
+    <Badge
+      role="timer"
+      variant={minutesLeft > URGENT_MINUTES ? "tod" : "stopped"}
+      className={cn(
+        "gap-1.5 py-1",
+        minutesLeft <= URGENT_MINUTES && "bg-rose-600 text-white",
+      )}
+    >
+      <RiTimerLine className="size-4 shrink-0" aria-hidden="true" />
+      {minutesLeft > 0 ? (
+        <span>
+          Takeoff required within{" "}
+          <span className="font-mono tabular-nums">
+            {`${pad(Math.floor(minutesLeft / 60))}h ${pad(minutesLeft % 60)}m`}
+          </span>
+        </span>
+      ) : (
+        <span>Takeoff deadline passed</span>
+      )}
+    </Badge>
+  );
+}
+
+function ScheduleLeg({
+  leg,
+  label,
+  confirmed,
+}: {
+  leg: SelfAssignmentLeg;
+  label: string;
+  confirmed: boolean;
+}) {
+  return (
+    <div
+      role="group"
+      aria-label={label}
+      className="rounded-xl border border-border bg-card p-4"
+    >
+      <div className="mb-5 flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+            {label}
+          </p>
+          <p className="mt-1 text-lg font-bold text-card-foreground">
+            {leg.flightNumber ?? "No flight number"}
+          </p>
+        </div>
+
+        {leg.status ? (
+          <StatusPill status={leg.status} label={leg.statusLabel} />
+        ) : confirmed ? (
+          <Badge variant="gold">
+            <RiCheckLine className="mr-1 size-3" aria-hidden="true" />
+            Confirmed
+          </Badge>
+        ) : (
+          <Badge variant="outline" className="border-border text-muted-foreground">
+            Selected
+          </Badge>
+        )}
+      </div>
+
+      <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-1 sm:gap-4">
+        <Airport code={leg.departure} label="Departure" time={leg.std} />
+
+        <div className="flex flex-col items-center gap-1 text-muted-foreground">
+          <div className="flex size-9 items-center justify-center rounded-full bg-muted">
+            <RiArrowRightLine className="size-5 text-brand" aria-hidden="true" />
+          </div>
+          <span className="text-[9px] font-semibold uppercase tracking-wider">Route</span>
+        </div>
+
+        <Airport code={leg.arrival} label="Arrival" time={leg.sta} align="right" />
+      </div>
+    </div>
+  );
+}
+
 export function SelfAssignmentCard({
   pilot,
   assignment = defaultAssignment,
   onBookSchedule,
   onRelease,
   onConfirmAssignment,
+  actions,
   className,
 }: SelfAssignmentCardProps) {
   const pilotDetails = { ...defaultPilot, ...pilot };
@@ -203,10 +313,12 @@ export function SelfAssignmentCard({
               </span>
             </div>
 
-            <StatusPill
-              status={pilotDetails.status}
-              label={pilotDetails.statusLabel}
-            />
+            {pilotDetails.status && (
+              <StatusPill
+                status={pilotDetails.status}
+                label={pilotDetails.statusLabel}
+              />
+            )}
           </div>
         </CardHeader>
 
@@ -236,17 +348,19 @@ export function SelfAssignmentCard({
                     </p>
                   </div>
 
-                  <div className="rounded-lg bg-muted px-3 py-2">
-                    <p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-                      Home base
-                    </p>
-                    <div className="mt-1 flex items-center gap-2">
-                      <AirportFlag code={assignment.homeBase} />
-                      <p className="text-sm font-bold text-foreground">
-                        {assignment.homeBase}
+                  {assignment.homeBase && (
+                    <div className="rounded-lg bg-muted px-3 py-2">
+                      <p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                        Home base
                       </p>
+                      <div className="mt-1 flex items-center gap-2">
+                        <AirportFlag code={assignment.homeBase} />
+                        <p className="text-sm font-bold text-foreground">
+                          {assignment.homeBase}
+                        </p>
+                      </div>
                     </div>
-                  </div>
+                  )}
                 </div>
               </div>
             ) : (
@@ -259,117 +373,90 @@ export function SelfAssignmentCard({
                   No active airframe assigned
                 </p>
                 <p className="mt-1 break-words text-[10px] text-muted-foreground sm:text-xs">
-                  Book a schedule to get started with an assignment.
+                  Claim an available aircraft, then book one or two legs for it.
                 </p>
               </div>
             )}
           </section>
 
-          <section aria-labelledby="booked-schedule-heading">
-            <div className="mb-3 flex items-center justify-between gap-2">
-              <h3
-                id="booked-schedule-heading"
-                className="flex items-center gap-2 text-xs font-bold uppercase tracking-[0.12em] text-muted-foreground"
-              >
-                <RiCalendarLine className="size-4 text-brand" aria-hidden="true" />
-                Selected schedule
-              </h3>
+          {assignment && (
+            <section aria-labelledby="booked-schedule-heading">
+              <div className="mb-3 flex items-center justify-between gap-2">
+                <h3
+                  id="booked-schedule-heading"
+                  className="flex items-center gap-2 text-xs font-bold uppercase tracking-[0.12em] text-muted-foreground"
+                >
+                  <RiCalendarLine className="size-4 text-brand" aria-hidden="true" />
+                  Selected schedule
+                </h3>
 
-              {assignment && (
                 <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
                   All times UTC
                 </span>
+              </div>
+
+              {assignment.takeoffDeadlineAt && (
+                <div className="mb-3">
+                  <TakeoffCountdown deadline={assignment.takeoffDeadlineAt} />
+                </div>
               )}
-            </div>
 
-            {assignment ? (
-              <div className="rounded-xl border border-border bg-card p-4">
-                <div className="mb-5 flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-                      Flight number
-                    </p>
-                    <p className="mt-1 text-lg font-bold text-card-foreground">
-                      {assignment.flightNumber}
-                    </p>
-                  </div>
-
-                  {confirmed ? (
-                    <Badge variant="gold">
-                      <RiCheckLine className="mr-1 size-3" aria-hidden="true" />
-                      Confirmed
-                    </Badge>
-                  ) : (
-                    <Badge variant="outline" className="border-border text-muted-foreground">
-                      Selected
-                    </Badge>
-                  )}
+              {assignment.legs.length > 0 ? (
+                <div className="space-y-3">
+                  {assignment.legs.map((leg, index) => (
+                    <ScheduleLeg
+                      key={index}
+                      leg={leg}
+                      label={`Leg ${index + 1}`}
+                      confirmed={confirmed}
+                    />
+                  ))}
                 </div>
-
-                <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-1 sm:gap-4">
-                  <Airport
-                    code={assignment.departure}
-                    label="Departure"
-                    time={assignment.std}
-                  />
-
-                  <div className="flex flex-col items-center gap-1 text-muted-foreground">
-                    <div className="flex size-9 items-center justify-center rounded-full bg-muted">
-                      <RiArrowRightLine className="size-5 text-brand" aria-hidden="true" />
-                    </div>
-                    <span className="text-[9px] font-semibold uppercase tracking-wider">
-                      Route
-                    </span>
-                  </div>
-
-                  <Airport
-                    code={assignment.arrival}
-                    label="Arrival"
-                    time={assignment.sta}
-                    align="right"
-                  />
+              ) : (
+                <div className="rounded-xl border border-dashed border-border bg-card/60 px-4 py-5 text-center">
+                  <p className="text-sm text-muted-foreground">
+                    No route booked for this aircraft yet.
+                  </p>
                 </div>
-              </div>
-            ) : (
-              <div className="rounded-xl border border-dashed border-border bg-card/60 px-4 py-5 text-center">
-                <p className="text-sm text-muted-foreground">
-                  No booked schedule available.
-                </p>
-              </div>
-            )}
-          </section>
+              )}
+            </section>
+          )}
         </CardContent>
 
         <CardFooter className="flex flex-col gap-2 border-t border-border bg-muted/40 pt-4 sm:flex-row sm:flex-wrap">
-          {assignment && (
-            <Button
-              variant="default"
-              className="w-full sm:flex-1"
-              onClick={() => setConfirmOpen(true)}
-            >
-              <RiCheckLine className="mr-2 size-4" aria-hidden="true" />
-              {confirmed ? "Review Assignment" : "Confirm Assignment"}
-            </Button>
-          )}
+          {actions ?? (
+            <>
+              {assignment && (
+                <Button
+                  variant="default"
+                  className="w-full sm:flex-1"
+                  onClick={() => setConfirmOpen(true)}
+                >
+                  <RiCheckLine className="mr-2 size-4" aria-hidden="true" />
+                  {confirmed ? "Review Assignment" : "Confirm Assignment"}
+                </Button>
+              )}
 
-          <Button
-            variant="outline"
-            className="w-full border-border bg-background text-brand hover:bg-muted sm:flex-1"
-            onClick={() => setBookingOpen(true)}
-          >
-            <RiCalendarLine className="mr-2 size-4" aria-hidden="true" />
-            Book New Schedule
-          </Button>
+              <Button
+                variant="outline"
+                className="w-full border-border bg-background text-brand hover:bg-muted sm:flex-1"
+                onClick={() => setBookingOpen(true)}
+              >
+                <RiCalendarLine className="mr-2 size-4" aria-hidden="true" />
+                Book New Schedule
+              </Button>
 
-          {assignment && (
-            <Button
-              variant="ghost"
-              className="w-full text-muted-foreground hover:bg-muted hover:text-brand sm:w-auto"
-              onClick={() => setReleaseOpen(true)}
-            >
-              <RiShieldCheckLine className="mr-2 size-4" aria-hidden="true" />
-              Release Airframe
-            </Button>
+              {assignment && (
+                <Button
+                  variant="ghost"
+                  className="w-full text-muted-foreground hover:bg-muted hover:text-brand sm:w-auto"
+                  onClick={() => setReleaseOpen(true)}
+                >
+                  <RiShieldCheckLine className="mr-2 size-4" aria-hidden="true" />
+                  Release Airframe
+                </Button>
+              )}
+            </>
           )}
         </CardFooter>
       </Card>
@@ -383,25 +470,28 @@ export function SelfAssignmentCard({
             </DialogDescription>
           </DialogHeader>
 
-          {assignment && (
-            <div className="space-y-3 rounded-xl border border-border bg-card p-4">
+          {assignment?.legs.map((leg, index) => (
+            <div
+              key={index}
+              className="space-y-3 rounded-xl border border-border bg-card p-4"
+            >
               <div className="flex items-center justify-between gap-3">
                 <span className="text-sm font-semibold text-card-foreground">
-                  {assignment.flightNumber}
+                  {leg.flightNumber}
                 </span>
                 <Badge variant="gold">{assignment.registration}</Badge>
               </div>
               <div className="flex items-center justify-between gap-3 text-sm">
                 <span className="font-semibold text-foreground">
-                  {assignment.departure} → {assignment.arrival}
+                  {leg.departure} → {leg.arrival}
                 </span>
                 <span className="text-xs text-muted-foreground">UTC</span>
               </div>
               <p className="text-xs text-muted-foreground">
-                {assignment.std} departure · {assignment.sta} arrival
+                {leg.std} departure · {leg.sta} arrival
               </p>
             </div>
-          )}
+          ))}
 
           <DialogFooter>
             <Button variant="outline" onClick={() => setConfirmOpen(false)}>

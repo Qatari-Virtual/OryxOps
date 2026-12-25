@@ -1,0 +1,1050 @@
+"""Core business logic for Cargo v2 (reservations, claims, loading, manifests, cleanup)."""
+
+from __future__ import annotations
+
+import json
+import uuid
+from datetime import datetime, timedelta
+from pathlib import Path
+from typing import Any
+
+from fastapi import HTTPException, status
+from sqlalchemy import and_, delete, func, or_, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.models.cargo_models import (
+    CargoAirport,
+    CargoFleet,
+    CargoManifest,
+    CargoManifestItem,
+    CargoPallet,
+    CargoPalletEvent,
+    CargoPalletTemplate,
+    CargoProductTier,
+    CargoSetting,
+)
+from app.services.cargo_generator import ACTIVE_PALLET_STATUSES, load_settings_map
+from app.services.cargo_packing import (
+    PackingValidationError,
+    effective_deck_rule,
+    generate_deck_slots,
+    kg_to_lbs,
+    pick_auto_pack_slot,
+    validate_slot_placement,
+)
+
+CARGO_ASSETS_DIR = Path(__file__).resolve().parents[1] / "assets" / "cargo"
+CARGO_ASSETS_JSON = CARGO_ASSETS_DIR / "cargo_assets.json"
+
+
+def serialize_pallet(pallet: CargoPallet) -> dict[str, Any]:
+    tier = pallet.product
+    tpl = pallet.template
+    eff_rule = effective_deck_rule(
+        tier.deck_rule,
+        tpl.deck_rule if tpl else None,
+        pallet.is_dangerous_goods,
+    )
+    return {
+        "pallet_id": pallet.pallet_id,
+        "product_id": pallet.product_id,
+        "tier_name": tier.name,
+        "id_prefix": tier.id_prefix,
+        "template_id": pallet.template_id,
+        "display_name": tpl.display_name if tpl else tier.name,
+        "image_id": pallet.image_id,
+        "origin_icao": pallet.origin_icao,
+        "current_icao": pallet.current_icao,
+        "current_fleet_id": pallet.current_fleet_id,
+        "current_slot_code": pallet.current_slot_code,
+        "destination_icao": pallet.destination_icao,
+        "weight_kg": pallet.weight_kg,
+        "slots_required": pallet.slots_required,
+        "effective_deck_rule": eff_rule,
+        "notoc_code": tier.notoc_code or ("CAO" if pallet.is_dangerous_goods else None),
+        "is_q_prime": pallet.is_q_prime,
+        "is_dangerous_goods": pallet.is_dangerous_goods,
+        "status": pallet.status,
+        "reserved_by_pilot_id": pallet.reserved_by_pilot_id,
+        "reserved_expires_at": pallet.reserved_expires_at,
+        "current_manifest_id": pallet.current_manifest_id,
+        "expires_at": pallet.expires_at,
+        "delivered_at": pallet.delivered_at,
+        "created_at": pallet.created_at,
+        "updated_at": pallet.updated_at,
+    }
+
+
+def resolve_cargo_asset_path(image_id: str) -> Path | None:
+    if not CARGO_ASSETS_JSON.exists():
+        return None
+    data = json.loads(CARGO_ASSETS_JSON.read_text(encoding="utf-8"))
+    entry = data.get("assets", {}).get(image_id)
+    if not entry or not entry.get("file"):
+        return None
+    candidate = (CARGO_ASSETS_DIR / entry["file"]).resolve()
+    if candidate.parent != CARGO_ASSETS_DIR.resolve() or not candidate.exists():
+        return None
+    return candidate
+
+
+async def _get_active_manifest_for_fleet(
+    db: AsyncSession, fleet_id: int
+) -> CargoManifest | None:
+    res = await db.execute(
+        select(CargoManifest)
+        .where(
+            CargoManifest.fleet_id == fleet_id,
+            CargoManifest.status.in_(("LOADING", "IN_FLIGHT", "AWAITING_PIREP")),
+        )
+        .order_by(CargoManifest.id.desc())
+        .limit(1)
+    )
+    return res.scalar_one_or_none()
+
+
+async def _get_or_create_loading_manifest(
+    db: AsyncSession, fleet: CargoFleet, pilot_id: int
+) -> CargoManifest:
+    manifest = await _get_active_manifest_for_fleet(db, fleet.id)
+    if manifest is not None:
+        if manifest.status != "LOADING":
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=f"Aircraft has an active manifest in status '{manifest.status}'",
+            )
+        return manifest
+
+    arrival_pilot_id = (
+        fleet.claimed_by_copilot_id
+        if (fleet.mode == "LIVE" and fleet.claimed_by_copilot_id)
+        else pilot_id
+    )
+    manifest = CargoManifest(
+        schedule_id=f"v-sch-{uuid.uuid4().hex[:12]}",
+        fleet_id=fleet.id,
+        mode="LIVE" if fleet.mode == "LIVE" else "VIRTUAL",
+        departure_pilot_id=pilot_id,
+        arrival_pilot_id=arrival_pilot_id,
+        origin_icao=fleet.current_icao,
+        destination_icao=fleet.current_icao,
+        status="LOADING",
+    )
+    db.add(manifest)
+    await db.flush()
+    return manifest
+
+
+def _event_slot_loc(registration: str, slot_code: str) -> str:
+    return f"{registration}_{slot_code}"
+
+
+async def reserve_pallet(
+    db: AsyncSession, pallet_id: str, pilot_id: int
+) -> CargoPallet:
+    settings_map = await load_settings_map(db)
+    max_reserved = int(settings_map.get("max_reserved_pallets_per_pilot", 60))
+    ttl_days = int(settings_map.get("reservation_ttl_days", 7))
+
+    pallet = (
+        await db.execute(
+            select(CargoPallet).where(CargoPallet.pallet_id == pallet_id).with_for_update()
+        )
+    ).scalar_one_or_none()
+    if pallet is None:
+        raise HTTPException(status_code=404, detail="Pallet not found")
+    if pallet.status != "OPEN":
+        raise HTTPException(
+            status_code=409,
+            detail=f"Pallet cannot be reserved (current status: {pallet.status})",
+        )
+
+    current_count = (
+        await db.execute(
+            select(func.count(CargoPallet.pallet_id)).where(
+                CargoPallet.status == "RESERVED",
+                CargoPallet.reserved_by_pilot_id == pilot_id,
+            )
+        )
+    ).scalar_one()
+    if current_count >= max_reserved:
+        raise HTTPException(
+            status_code=409,
+            detail=f"Reservation limit reached ({current_count}/{max_reserved})",
+        )
+
+    now = datetime.utcnow()
+    pallet.status = "RESERVED"
+    pallet.reserved_by_pilot_id = pilot_id
+    pallet.reserved_expires_at = now + timedelta(days=ttl_days)
+
+    db.add(
+        CargoPalletEvent(
+            pallet_id=pallet.pallet_id,
+            event_type="RESERVED",
+            actor_pilot_id=pilot_id,
+            from_location=pallet.current_icao,
+            to_location=pallet.current_icao,
+            note=f"Reserved for {ttl_days} days",
+        )
+    )
+    await db.commit()
+    await db.refresh(pallet)
+    return pallet
+
+
+async def unreserve_pallet(
+    db: AsyncSession, pallet_id: str, pilot_id: int, *, is_staff: bool = False
+) -> CargoPallet:
+    pallet = (
+        await db.execute(
+            select(CargoPallet).where(CargoPallet.pallet_id == pallet_id).with_for_update()
+        )
+    ).scalar_one_or_none()
+    if pallet is None:
+        raise HTTPException(status_code=404, detail="Pallet not found")
+    if pallet.status != "RESERVED":
+        raise HTTPException(status_code=409, detail="Pallet is not reserved")
+    if pallet.reserved_by_pilot_id != pilot_id and not is_staff:
+        raise HTTPException(status_code=403, detail="You do not hold this reservation")
+
+    pallet.status = "OPEN"
+    pallet.reserved_by_pilot_id = None
+    pallet.reserved_expires_at = None
+
+    db.add(
+        CargoPalletEvent(
+            pallet_id=pallet.pallet_id,
+            event_type="RESERVATION_RELEASED",
+            actor_pilot_id=pilot_id,
+            from_location=pallet.current_icao,
+            to_location=pallet.current_icao,
+            note="Manual release",
+        )
+    )
+    await db.commit()
+    await db.refresh(pallet)
+    return pallet
+
+
+async def claim_fleet(
+    db: AsyncSession, fleet_id: int, pilot_id: int, copilot_pilot_id: int | None = None
+) -> CargoFleet:
+    settings_map = await load_settings_map(db)
+    othh_hours = int(settings_map.get("claim_timeout_othh_hours", 6))
+    outstation_hours = int(settings_map.get("claim_timeout_outstation_hours", 12))
+
+    fleet = (
+        await db.execute(
+            select(CargoFleet).where(CargoFleet.id == fleet_id).with_for_update()
+        )
+    ).scalar_one_or_none()
+    if fleet is None:
+        raise HTTPException(status_code=404, detail="Aircraft not found")
+    if fleet.mode == "RETIRED":
+        raise HTTPException(status_code=409, detail="Aircraft is retired")
+    if fleet.status != "READY":
+        raise HTTPException(
+            status_code=409, detail=f"Aircraft is not READY (status: {fleet.status})"
+        )
+    if copilot_pilot_id is not None and fleet.mode != "LIVE":
+        raise HTTPException(
+            status_code=400,
+            detail="Co-pilot assignment on a single leg is only allowed in LIVE mode",
+        )
+
+    now = datetime.utcnow()
+    timeout_hours = othh_hours if fleet.current_icao == "OTHH" else outstation_hours
+    fleet.status = "CLAIMED"
+    fleet.claimed_by_pilot_id = pilot_id
+    fleet.claimed_by_copilot_id = copilot_pilot_id if fleet.mode == "LIVE" else None
+    fleet.claimed_at = now
+    fleet.claim_expires_at = now + timedelta(hours=timeout_hours)
+
+    await db.commit()
+    await db.refresh(fleet)
+    return fleet
+
+
+async def _release_loading_manifest_safely(
+    db: AsyncSession, fleet: CargoFleet, actor_pilot_id: int | None, reason: str
+) -> None:
+    """Release a LOADING manifest while preserving CARRIED_OVER through-cargo from previous legs."""
+    manifest = await _get_active_manifest_for_fleet(db, fleet.id)
+    if manifest is None or manifest.status != "LOADING":
+        return
+
+    # Find pallet IDs that arrived on this aircraft as CARRIED_OVER on a previous completed manifest
+    carried_res = await db.execute(
+        select(CargoManifestItem.pallet_id)
+        .join(CargoManifest, CargoManifest.id == CargoManifestItem.manifest_id)
+        .where(
+            CargoManifest.fleet_id == fleet.id,
+            CargoManifest.status == "COMPLETED",
+            CargoManifestItem.unloaded_action == "CARRIED_OVER",
+        )
+    )
+    carried_over_ids = {row[0] for row in carried_res.all()}
+
+    items_res = await db.execute(
+        select(CargoManifestItem).where(CargoManifestItem.manifest_id == manifest.id)
+    )
+    for item in items_res.scalars().all():
+        if item.pallet_id in carried_over_ids:
+            # Keep through-cargo safely aboard the aircraft
+            continue
+        pallet = (
+            await db.execute(
+                select(CargoPallet)
+                .where(CargoPallet.pallet_id == item.pallet_id)
+                .with_for_update()
+            )
+        ).scalar_one_or_none()
+        if pallet is None or pallet.status != "IN_PLANE":
+            continue
+        old_loc = (
+            _event_slot_loc(fleet.registration, pallet.current_slot_code)
+            if pallet.current_slot_code
+            else fleet.current_icao
+        )
+        still_reserved = (
+            pallet.reserved_by_pilot_id is not None
+            and (pallet.reserved_expires_at is None or pallet.reserved_expires_at > datetime.utcnow())
+        )
+        pallet.status = "RESERVED" if still_reserved else "OPEN"
+        pallet.current_icao = fleet.current_icao
+        pallet.current_fleet_id = None
+        pallet.current_slot_code = None
+        pallet.current_manifest_id = None
+
+        db.add(
+            CargoPalletEvent(
+                pallet_id=pallet.pallet_id,
+                event_type="UNLOADED_OPEN",
+                actor_pilot_id=actor_pilot_id,
+                manifest_id=manifest.id,
+                from_location=old_loc,
+                to_location=fleet.current_icao,
+                note=reason,
+            )
+        )
+        await db.delete(item)
+
+    manifest.status = "CANCELLED"
+    manifest.total_pallets = 0
+    manifest.total_weight_kg = 0
+    manifest.has_notoc = False
+
+
+async def release_fleet(
+    db: AsyncSession,
+    fleet_id: int,
+    actor_pilot_id: int,
+    *,
+    force: bool = False,
+    reason: str = "Claim released",
+) -> CargoFleet:
+    fleet = (
+        await db.execute(
+            select(CargoFleet).where(CargoFleet.id == fleet_id).with_for_update()
+        )
+    ).scalar_one_or_none()
+    if fleet is None:
+        raise HTTPException(status_code=404, detail="Aircraft not found")
+    if not force and fleet.claimed_by_pilot_id != actor_pilot_id:
+        raise HTTPException(status_code=403, detail="You do not hold this aircraft claim")
+    if fleet.status == "IN_FLIGHT" and not force:
+        raise HTTPException(status_code=409, detail="Cannot release an aircraft while IN_FLIGHT")
+
+    await _release_loading_manifest_safely(db, fleet, actor_pilot_id, reason)
+    fleet.status = "READY"
+    fleet.claimed_by_pilot_id = None
+    fleet.claimed_by_copilot_id = None
+    fleet.claimed_at = None
+    fleet.claim_expires_at = None
+
+    await db.commit()
+    await db.refresh(fleet)
+    return fleet
+
+
+async def get_fleet_deck(db: AsyncSession, fleet_id: int) -> dict[str, Any]:
+    fleet = (
+        await db.execute(select(CargoFleet).where(CargoFleet.id == fleet_id))
+    ).scalar_one_or_none()
+    if fleet is None:
+        raise HTTPException(status_code=404, detail="Aircraft not found")
+
+    main_slots, lower_slots = generate_deck_slots(
+        fleet.profile.main_deck_slots, fleet.profile.lower_deck_slots
+    )
+    manifest = await _get_active_manifest_for_fleet(db, fleet.id)
+    pallets = list(
+        (
+            await db.execute(
+                select(CargoPallet).where(
+                    CargoPallet.current_fleet_id == fleet.id,
+                    CargoPallet.status == "IN_PLANE",
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    total_weight = sum(p.weight_kg for p in pallets)
+    has_notoc = any(
+        p.is_dangerous_goods or bool(p.product.notoc_code) for p in pallets
+    )
+    return {
+        "fleet": fleet,
+        "manifest": manifest,
+        "main_deck_slots": main_slots,
+        "lower_deck_slots": lower_slots,
+        "loaded_pallets": [serialize_pallet(p) for p in pallets],
+        "total_weight_kg": total_weight,
+        "total_weight_lbs": kg_to_lbs(total_weight),
+        "max_payload_kg": fleet.profile.max_payload_kg,
+        "has_notoc": has_notoc,
+    }
+
+
+async def load_pallets(
+    db: AsyncSession,
+    fleet_id: int,
+    pilot_id: int,
+    items: list[tuple[str, str | None]],
+    *,
+    auto_pack: bool = False,
+) -> dict[str, Any]:
+    fleet = (
+        await db.execute(
+            select(CargoFleet).where(CargoFleet.id == fleet_id).with_for_update()
+        )
+    ).scalar_one_or_none()
+    if fleet is None:
+        raise HTTPException(status_code=404, detail="Aircraft not found")
+    if pilot_id not in (fleet.claimed_by_pilot_id, fleet.claimed_by_copilot_id):
+        raise HTTPException(status_code=403, detail="Claim this aircraft before loading cargo")
+
+    manifest = await _get_or_create_loading_manifest(db, fleet, pilot_id)
+    main_slots, lower_slots = generate_deck_slots(
+        fleet.profile.main_deck_slots, fleet.profile.lower_deck_slots
+    )
+
+    onboard = list(
+        (
+            await db.execute(
+                select(CargoPallet).where(
+                    CargoPallet.current_fleet_id == fleet.id,
+                    CargoPallet.status == "IN_PLANE",
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    occupied: set[str] = {p.current_slot_code for p in onboard if p.current_slot_code}
+    current_weight = sum(p.weight_kg for p in onboard)
+
+    for pallet_id, requested_slot in items:
+        pallet = (
+            await db.execute(
+                select(CargoPallet)
+                .where(CargoPallet.pallet_id == pallet_id)
+                .with_for_update()
+            )
+        ).scalar_one_or_none()
+        if pallet is None:
+            raise HTTPException(status_code=404, detail=f"Pallet {pallet_id} not found")
+        if pallet.status == "RESERVED" and pallet.reserved_by_pilot_id != pilot_id:
+            raise HTTPException(status_code=403, detail=f"Pallet {pallet_id} is reserved by another pilot")
+        if pallet.status not in ("OPEN", "RESERVED"):
+            raise HTTPException(
+                status_code=409,
+                detail=f"Pallet {pallet_id} is not available for loading (status: {pallet.status})",
+            )
+        if pallet.current_icao != fleet.current_icao:
+            raise HTTPException(
+                status_code=409,
+                detail=f"Pallet {pallet_id} is at {pallet.current_icao}, not {fleet.current_icao}",
+            )
+
+        eff_rule = effective_deck_rule(
+            pallet.product.deck_rule,
+            pallet.template.deck_rule if pallet.template else None,
+            pallet.is_dangerous_goods,
+        )
+
+        slot_code = requested_slot
+        if auto_pack or not slot_code:
+            slot_code = pick_auto_pack_slot(
+                deck_rule=eff_rule,
+                slots_required=pallet.slots_required,
+                main_deck_slots=main_slots,
+                lower_deck_slots=lower_slots,
+                occupied_slots=occupied,
+            )
+            if slot_code is None:
+                raise HTTPException(
+                    status_code=409, detail=f"No valid deck slot left for {pallet_id}"
+                )
+
+        try:
+            footprint = validate_slot_placement(
+                slot_code=slot_code,
+                deck_rule=eff_rule,
+                slots_required=pallet.slots_required,
+                pallet_weight_kg=pallet.weight_kg,
+                current_weight_kg=current_weight,
+                max_payload_kg=fleet.profile.max_payload_kg,
+                main_deck_slots=main_slots,
+                lower_deck_slots=lower_slots,
+                occupied_slots=occupied,
+            )
+        except PackingValidationError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+        from_loc = pallet.current_icao
+        pallet.status = "IN_PLANE"
+        pallet.current_icao = None
+        pallet.current_fleet_id = fleet.id
+        pallet.current_slot_code = slot_code
+        pallet.current_manifest_id = manifest.id
+
+        db.add(
+            CargoManifestItem(
+                manifest_id=manifest.id,
+                pallet_id=pallet.pallet_id,
+                slot_code=slot_code,
+                slots_required=pallet.slots_required,
+                unloaded_action="ONBOARD",
+                landing_check="PENDING" if pallet.product.max_landing_fpm else "NOT_SET",
+            )
+        )
+        db.add(
+            CargoPalletEvent(
+                pallet_id=pallet.pallet_id,
+                event_type="LOADED",
+                actor_pilot_id=pilot_id,
+                manifest_id=manifest.id,
+                from_location=from_loc,
+                to_location=_event_slot_loc(fleet.registration, slot_code),
+            )
+        )
+
+        occupied.update(footprint)
+        current_weight += pallet.weight_kg
+
+    await db.commit()
+    return await get_fleet_deck(db, fleet.id)
+
+
+async def move_pallet_slot(
+    db: AsyncSession, fleet_id: int, pilot_id: int, pallet_id: str, to_slot_code: str
+) -> dict[str, Any]:
+    fleet = (
+        await db.execute(select(CargoFleet).where(CargoFleet.id == fleet_id))
+    ).scalar_one_or_none()
+    if fleet is None:
+        raise HTTPException(status_code=404, detail="Aircraft not found")
+    if pilot_id not in (fleet.claimed_by_pilot_id, fleet.claimed_by_copilot_id):
+        raise HTTPException(status_code=403, detail="You do not hold this aircraft claim")
+
+    pallet = (
+        await db.execute(
+            select(CargoPallet).where(CargoPallet.pallet_id == pallet_id).with_for_update()
+        )
+    ).scalar_one_or_none()
+    if pallet is None or pallet.current_fleet_id != fleet.id or pallet.status != "IN_PLANE":
+        raise HTTPException(status_code=404, detail="Pallet is not loaded on this aircraft")
+
+    main_slots, lower_slots = generate_deck_slots(
+        fleet.profile.main_deck_slots, fleet.profile.lower_deck_slots
+    )
+    others = list(
+        (
+            await db.execute(
+                select(CargoPallet).where(
+                    CargoPallet.current_fleet_id == fleet.id,
+                    CargoPallet.status == "IN_PLANE",
+                    CargoPallet.pallet_id != pallet.pallet_id,
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    occupied = {p.current_slot_code for p in others if p.current_slot_code}
+    eff_rule = effective_deck_rule(
+        pallet.product.deck_rule,
+        pallet.template.deck_rule if pallet.template else None,
+        pallet.is_dangerous_goods,
+    )
+
+    try:
+        validate_slot_placement(
+            slot_code=to_slot_code,
+            deck_rule=eff_rule,
+            slots_required=pallet.slots_required,
+            pallet_weight_kg=0,
+            current_weight_kg=0,
+            max_payload_kg=fleet.profile.max_payload_kg,
+            main_deck_slots=main_slots,
+            lower_deck_slots=lower_slots,
+            occupied_slots=occupied,
+        )
+    except PackingValidationError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    old_slot = pallet.current_slot_code or ""
+    pallet.current_slot_code = to_slot_code
+
+    if pallet.current_manifest_id:
+        mi = (
+            await db.execute(
+                select(CargoManifestItem).where(
+                    CargoManifestItem.manifest_id == pallet.current_manifest_id,
+                    CargoManifestItem.pallet_id == pallet.pallet_id,
+                )
+            )
+        ).scalar_one_or_none()
+        if mi:
+            mi.slot_code = to_slot_code
+
+    db.add(
+        CargoPalletEvent(
+            pallet_id=pallet.pallet_id,
+            event_type="MOVED_SLOT",
+            actor_pilot_id=pilot_id,
+            manifest_id=pallet.current_manifest_id,
+            from_location=_event_slot_loc(fleet.registration, old_slot),
+            to_location=_event_slot_loc(fleet.registration, to_slot_code),
+        )
+    )
+    await db.commit()
+    return await get_fleet_deck(db, fleet.id)
+
+
+async def unload_to_warehouse(
+    db: AsyncSession, fleet_id: int, pilot_id: int, pallet_ids: list[str]
+) -> dict[str, Any]:
+    fleet = (
+        await db.execute(select(CargoFleet).where(CargoFleet.id == fleet_id))
+    ).scalar_one_or_none()
+    if fleet is None:
+        raise HTTPException(status_code=404, detail="Aircraft not found")
+    if pilot_id not in (fleet.claimed_by_pilot_id, fleet.claimed_by_copilot_id):
+        raise HTTPException(status_code=403, detail="You do not hold this aircraft claim")
+
+    for pid in pallet_ids:
+        pallet = (
+            await db.execute(
+                select(CargoPallet).where(CargoPallet.pallet_id == pid).with_for_update()
+            )
+        ).scalar_one_or_none()
+        if pallet is None or pallet.current_fleet_id != fleet.id:
+            continue
+        old_loc = _event_slot_loc(fleet.registration, pallet.current_slot_code or "")
+        old_manifest_id = pallet.current_manifest_id
+        still_reserved = (
+            pallet.reserved_by_pilot_id is not None
+            and (pallet.reserved_expires_at is None or pallet.reserved_expires_at > datetime.utcnow())
+        )
+        pallet.status = "RESERVED" if still_reserved else "OPEN"
+        pallet.current_icao = fleet.current_icao
+        pallet.current_fleet_id = None
+        pallet.current_slot_code = None
+        pallet.current_manifest_id = None
+
+        if old_manifest_id:
+            await db.execute(
+                delete(CargoManifestItem).where(
+                    CargoManifestItem.manifest_id == old_manifest_id,
+                    CargoManifestItem.pallet_id == pallet.pallet_id,
+                )
+            )
+        db.add(
+            CargoPalletEvent(
+                pallet_id=pallet.pallet_id,
+                event_type="UNLOADED_OPEN",
+                actor_pilot_id=pilot_id,
+                manifest_id=old_manifest_id,
+                from_location=old_loc,
+                to_location=fleet.current_icao,
+                note="Removed during loading",
+            )
+        )
+
+    await db.commit()
+    return await get_fleet_deck(db, fleet.id)
+
+
+async def depart_manifest(
+    db: AsyncSession,
+    manifest_id: int,
+    pilot_id: int,
+    destination_icao: str,
+    *,
+    schedule_id: str | None = None,
+    arrival_pilot_id: int | None = None,
+) -> CargoManifest:
+    manifest = (
+        await db.execute(
+            select(CargoManifest).where(CargoManifest.id == manifest_id).with_for_update()
+        )
+    ).scalar_one_or_none()
+    if manifest is None:
+        raise HTTPException(status_code=404, detail="Manifest not found")
+    if manifest.status != "LOADING":
+        raise HTTPException(status_code=409, detail=f"Manifest is not LOADING (status: {manifest.status})")
+    if manifest.departure_pilot_id != pilot_id:
+        raise HTTPException(status_code=403, detail="Only the departure pilot can confirm depart")
+
+    fleet = (
+        await db.execute(
+            select(CargoFleet).where(CargoFleet.id == manifest.fleet_id).with_for_update()
+        )
+    ).scalar_one()
+
+    if arrival_pilot_id and arrival_pilot_id != pilot_id and manifest.mode != "LIVE":
+        raise HTTPException(
+            status_code=400, detail="2 pilots on a single leg is only allowed in LIVE mode"
+        )
+
+    pallets = list(
+        (
+            await db.execute(
+                select(CargoPallet).where(
+                    CargoPallet.current_fleet_id == fleet.id,
+                    CargoPallet.status == "IN_PLANE",
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    if not pallets:
+        raise HTTPException(status_code=400, detail="Cannot depart with 0 loaded pallets")
+
+    # Freeze snapshots so historical stats survive 3-month pallet cleanup
+    now = datetime.utcnow()
+    manifest.destination_icao = destination_icao.upper()
+    if schedule_id:
+        manifest.schedule_id = schedule_id
+    manifest.arrival_pilot_id = arrival_pilot_id if (manifest.mode == "LIVE" and arrival_pilot_id) else pilot_id
+    manifest.total_pallets = len(pallets)
+    manifest.total_weight_kg = sum(p.weight_kg for p in pallets)
+    manifest.has_notoc = any(
+        p.is_dangerous_goods or bool(p.product.notoc_code) for p in pallets
+    )
+    manifest.status = "IN_FLIGHT"
+    manifest.departed_at = now
+    fleet.status = "IN_FLIGHT"
+
+    for p in pallets:
+        loc = _event_slot_loc(fleet.registration, p.current_slot_code or "")
+        db.add(
+            CargoPalletEvent(
+                pallet_id=p.pallet_id,
+                event_type="DEPARTED",
+                actor_pilot_id=pilot_id,
+                manifest_id=manifest.id,
+                from_location=loc,
+                to_location=loc,
+                note=f"{manifest.origin_icao} -> {manifest.destination_icao}",
+            )
+        )
+
+    await db.commit()
+    await db.refresh(manifest)
+    return manifest
+
+
+async def complete_manifest(
+    db: AsyncSession,
+    manifest_id: int,
+    pilot_id: int,
+    arrival_icao: str,
+    *,
+    landing_fpm: int | None = None,
+    departure_pirep_id: int | None = None,
+    arrival_pirep_id: int | None = None,
+    carry_over_pallet_ids: list[str] | None = None,
+) -> CargoManifest:
+    manifest = (
+        await db.execute(
+            select(CargoManifest).where(CargoManifest.id == manifest_id).with_for_update()
+        )
+    ).scalar_one_or_none()
+    if manifest is None:
+        raise HTTPException(status_code=404, detail="Manifest not found")
+    if manifest.status not in ("IN_FLIGHT", "AWAITING_PIREP"):
+        raise HTTPException(
+            status_code=409,
+            detail=f"Manifest cannot be completed from status '{manifest.status}'",
+        )
+    if pilot_id not in (manifest.departure_pilot_id, manifest.arrival_pilot_id):
+        raise HTTPException(status_code=403, detail="Not assigned to this manifest")
+
+    fleet = (
+        await db.execute(
+            select(CargoFleet).where(CargoFleet.id == manifest.fleet_id).with_for_update()
+        )
+    ).scalar_one()
+
+    arr_icao = arrival_icao.upper()
+    abs_fpm = abs(landing_fpm) if landing_fpm is not None else None
+    carry_set = set(carry_over_pallet_ids or [])
+    now = datetime.utcnow()
+
+    items = list(
+        (
+            await db.execute(
+                select(CargoManifestItem).where(CargoManifestItem.manifest_id == manifest.id)
+            )
+        )
+        .scalars()
+        .all()
+    )
+
+    for item in items:
+        pallet = (
+            await db.execute(
+                select(CargoPallet)
+                .where(CargoPallet.pallet_id == item.pallet_id)
+                .with_for_update()
+            )
+        ).scalar_one_or_none()
+        if pallet is None:
+            continue
+
+        # Per-pallet landing check (only affects pallets with a configured limit)
+        max_fpm = pallet.product.max_landing_fpm
+        if max_fpm is not None and abs_fpm is not None:
+            item.landing_check = "PASS" if abs_fpm <= max_fpm else "FAIL"
+        elif max_fpm is None:
+            item.landing_check = "NOT_SET"
+
+        from_loc = _event_slot_loc(fleet.registration, pallet.current_slot_code or item.slot_code)
+
+        if pallet.destination_icao == arr_icao:
+            item.unloaded_action = "DELIVERED"
+            pallet.status = "DELIVERED"
+            pallet.current_icao = arr_icao
+            pallet.current_fleet_id = None
+            pallet.current_slot_code = None
+            pallet.current_manifest_id = None
+            pallet.delivered_at = now
+            db.add(
+                CargoPalletEvent(
+                    pallet_id=pallet.pallet_id,
+                    event_type="DELIVERED",
+                    actor_pilot_id=pilot_id,
+                    manifest_id=manifest.id,
+                    from_location=from_loc,
+                    to_location=arr_icao,
+                )
+            )
+        elif pallet.pallet_id in carry_set:
+            item.unloaded_action = "CARRIED_OVER"
+            pallet.current_manifest_id = None
+        else:
+            item.unloaded_action = "DROPPED_OPEN"
+            pallet.status = "OPEN"
+            pallet.current_icao = arr_icao
+            pallet.current_fleet_id = None
+            pallet.current_slot_code = None
+            pallet.current_manifest_id = None
+            pallet.reserved_by_pilot_id = None
+            pallet.reserved_expires_at = None
+            db.add(
+                CargoPalletEvent(
+                    pallet_id=pallet.pallet_id,
+                    event_type="UNLOADED_OPEN",
+                    actor_pilot_id=pilot_id,
+                    manifest_id=manifest.id,
+                    from_location=from_loc,
+                    to_location=arr_icao,
+                    note="Dropped off short of destination",
+                )
+            )
+
+    manifest.destination_icao = arr_icao
+    manifest.landing_fpm = abs_fpm
+    if departure_pirep_id is not None:
+        manifest.departure_pirep_id = departure_pirep_id
+    if arrival_pirep_id is not None and manifest.mode == "LIVE":
+        manifest.arrival_pirep_id = arrival_pirep_id
+    manifest.status = "COMPLETED"
+    manifest.arrived_at = now
+
+    fleet.current_icao = arr_icao
+    fleet.status = "READY"
+    fleet.claimed_by_pilot_id = None
+    fleet.claimed_by_copilot_id = None
+    fleet.claimed_at = None
+    fleet.claim_expires_at = None
+
+    await db.commit()
+    await db.refresh(manifest)
+    return manifest
+
+
+async def run_cleanup(db: AsyncSession) -> dict[str, int]:
+    """Expire overdue reservations, pallets, claims, and purge old finished pallets."""
+    settings_map = await load_settings_map(db)
+    retention_months = int(settings_map.get("retention_months", 3))
+    now = datetime.utcnow()
+
+    # 1. Release expired reservations
+    res_pallets = list(
+        (
+            await db.execute(
+                select(CargoPallet).where(
+                    CargoPallet.status == "RESERVED",
+                    CargoPallet.reserved_expires_at.is_not(None),
+                    CargoPallet.reserved_expires_at < now,
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    for p in res_pallets:
+        p.status = "OPEN"
+        p.reserved_by_pilot_id = None
+        p.reserved_expires_at = None
+        db.add(
+            CargoPalletEvent(
+                pallet_id=p.pallet_id,
+                event_type="RESERVATION_RELEASED",
+                from_location=p.current_icao,
+                to_location=p.current_icao,
+                note="Reservation TTL expired",
+            )
+        )
+
+    # 2. Mark expired warehouse pallets
+    exp_pallets = list(
+        (
+            await db.execute(
+                select(CargoPallet).where(
+                    CargoPallet.status.in_(("OPEN", "RESERVED")),
+                    CargoPallet.expires_at.is_not(None),
+                    CargoPallet.expires_at < now,
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    for p in exp_pallets:
+        p.status = "EXPIRED"
+        p.reserved_by_pilot_id = None
+        p.reserved_expires_at = None
+        db.add(
+            CargoPalletEvent(
+                pallet_id=p.pallet_id,
+                event_type="EXPIRED",
+                from_location=p.current_icao,
+                to_location=p.current_icao,
+                note="Tier expiry reached",
+            )
+        )
+
+    # 3. Auto-release expired aircraft claims (preserving CARRIED_OVER through-cargo)
+    exp_fleet = list(
+        (
+            await db.execute(
+                select(CargoFleet).where(
+                    CargoFleet.status == "CLAIMED",
+                    CargoFleet.claim_expires_at.is_not(None),
+                    CargoFleet.claim_expires_at < now,
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    for fl in exp_fleet:
+        await _release_loading_manifest_safely(db, fl, None, "Claim timer expired")
+        fl.status = "READY"
+        fl.claimed_by_pilot_id = None
+        fl.claimed_by_copilot_id = None
+        fl.claimed_at = None
+        fl.claim_expires_at = None
+
+    # 4. Delete DELIVERED / EXPIRED pallets older than retention_months from COALESCE(delivered_at, updated_at)
+    cutoff = now - timedelta(days=retention_months * 30)
+    del_res = await db.execute(
+        delete(CargoPallet).where(
+            CargoPallet.status.in_(("DELIVERED", "EXPIRED")),
+            func.coalesce(CargoPallet.delivered_at, CargoPallet.updated_at) < cutoff,
+        )
+    )
+
+    await db.commit()
+    return {
+        "reservations_released": len(res_pallets),
+        "pallets_expired": len(exp_pallets),
+        "claims_auto_released": len(exp_fleet),
+        "old_pallets_deleted": del_res.rowcount or 0,
+    }
+
+
+async def get_admin_overview(db: AsyncSession) -> dict[str, Any]:
+    settings_map = await load_settings_map(db)
+    status_counts = dict(
+        (
+            await db.execute(
+                select(CargoPallet.status, func.count(CargoPallet.pallet_id)).group_by(
+                    CargoPallet.status
+                )
+            )
+        ).all()
+    )
+    fleet_counts = dict(
+        (
+            await db.execute(
+                select(CargoFleet.status, func.count(CargoFleet.id)).group_by(CargoFleet.status)
+            )
+        ).all()
+    )
+    active_airports = (
+        await db.execute(
+            select(func.count(CargoAirport.icao)).where(CargoAirport.is_active.is_(True))
+        )
+    ).scalar_one()
+    active_tiers = (
+        await db.execute(
+            select(func.count(CargoProductTier.id)).where(CargoProductTier.is_active.is_(True))
+        )
+    ).scalar_one()
+    active_templates = (
+        await db.execute(
+            select(func.count(CargoPalletTemplate.id)).where(
+                CargoPalletTemplate.is_active.is_(True)
+            )
+        )
+    ).scalar_one()
+
+    open_c = status_counts.get("OPEN", 0)
+    res_c = status_counts.get("RESERVED", 0)
+    inp_c = status_counts.get("IN_PLANE", 0)
+
+    return {
+        "generation_enabled": settings_map.get("generation_enabled", "1") == "1",
+        "active_pallets": open_c + res_c + inp_c,
+        "global_active_pallet_cap": int(settings_map.get("global_active_pallet_cap", 1000)),
+        "open_pallets": open_c,
+        "reserved_pallets": res_c,
+        "in_plane_pallets": inp_c,
+        "delivered_pallets": status_counts.get("DELIVERED", 0),
+        "expired_pallets": status_counts.get("EXPIRED", 0),
+        "ready_fleet": fleet_counts.get("READY", 0),
+        "claimed_fleet": fleet_counts.get("CLAIMED", 0),
+        "in_flight_fleet": fleet_counts.get("IN_FLIGHT", 0),
+        "active_airports": active_airports,
+        "active_tiers": active_tiers,
+        "active_templates": active_templates,
+    }

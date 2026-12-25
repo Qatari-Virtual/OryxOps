@@ -346,6 +346,9 @@ Claims an organization aircraft / assigns crew to an IF v3 schedule (`live:sched
 }
 ```
 - **Error Responses:** `404 AIRCRAFT_NOT_FOUND`, `409 AIRCRAFT_ALREADY_CLAIMED`.
+- **`schedule_id` is an Infinite Flight schedule UUID** (`live_flight_schedule.if_schedule_id`), never the local `live_flight_schedule.id`. An unknown ID returns `404`.
+- **Without `schedule_id`:** the aircraft's active schedule is used. If it has none, an ad-hoc schedule is created, which needs `callsign`, `origin_icao` and `destination_icao` (`422` otherwise).
+- **Claiming twice returns `409`, also for the same pilot,** because the schedule already has crew. To move a pilot to another schedule, release the old one first (see `docs/pilot-operations-domain.md`, section 3.1).
 
 #### `POST /api/v1/fleet/aircraft/{registration_or_id}/release`
 Releases an active aircraft claim / unassigns crew from the IF v3 schedule.

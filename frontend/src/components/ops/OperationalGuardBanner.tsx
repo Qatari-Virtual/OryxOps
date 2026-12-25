@@ -12,44 +12,47 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
+import type { GuardAlertType } from "@/types/ops";
 
 export interface OperationalGuardBannerProps {
+  alertType?: Exclude<GuardAlertType, "idle_parked">;
   aircraftRegistration?: string;
-  /** `null` when the stop duration is unknown. */
+  /** Pass null when the duration is not known. */
   stoppedMinutes?: number | null;
-  alertType?: "stopped_at_tod" | "takeoff_deadline_expired";
-  /** Warning only: hides the reminder and force-release controls. */
-  readOnly?: boolean;
   escalationSecondsRemaining?: number;
+  /** The reminder button is only shown when this is set. */
   onSendReminder?: () => void;
+  /** The force-release button is only shown when this is set. */
   onForceRelease?: () => void;
   className?: string;
 }
 
 export function formatEscalationCountdown(totalSeconds: number): string {
   const safeSeconds = Math.max(0, Math.floor(totalSeconds));
-  const minutes = Math.floor(safeSeconds / 60);
+  const hours = Math.floor(safeSeconds / 3600);
+  const minutes = Math.floor((safeSeconds % 3600) / 60);
   const seconds = safeSeconds % 60;
 
-  return `${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}`;
+  return (hours > 0 ? [hours, minutes, seconds] : [minutes, seconds])
+    .map((part) => String(part).padStart(2, "0"))
+    .join(":");
 }
 
 export function OperationalGuardBanner({
+  alertType = "stopped_at_tod",
   aircraftRegistration = "A7-BAB",
   stoppedMinutes = 18,
-  alertType = "stopped_at_tod",
-  readOnly = false,
   escalationSecondsRemaining = 12 * 60,
   onSendReminder,
   onForceRelease,
   className,
 }: OperationalGuardBannerProps) {
+  const isTakeoffAlert = alertType === "takeoff_deadline_expired";
   const [secondsRemaining, setSecondsRemaining] = React.useState(
     Math.max(0, Math.floor(escalationSecondsRemaining)),
   );
   const [feedback, setFeedback] = React.useState("");
   const [released, setReleased] = React.useState(false);
-  const isTakeoff = alertType === "takeoff_deadline_expired";
 
   React.useEffect(() => {
     setSecondsRemaining(Math.max(0, Math.floor(escalationSecondsRemaining)));
@@ -80,7 +83,7 @@ export function OperationalGuardBanner({
     <Card
       variant="accent-stripe"
       className={cn(
-        "border-l-4 border-l-rose-500 p-5 sm:p-6",
+        "border-l-4 border-l-rose-500! p-5 sm:p-6",
         className,
       )}
     >
@@ -97,7 +100,9 @@ export function OperationalGuardBanner({
 
             <div className="min-w-0">
               <div className="mb-2 flex flex-wrap items-center gap-2">
-                <Badge variant="stopped">{isTakeoff ? "TAKEOFF DEADLINE" : "STOPPED"}</Badge>
+                <Badge variant="stopped">
+                  {isTakeoffAlert ? "TAKEOFF DEADLINE" : "STOPPED"}
+                </Badge>
                 <Badge variant="burgundy">ESCALATION</Badge>
               </div>
 
@@ -111,18 +116,18 @@ export function OperationalGuardBanner({
                     Aircraft <strong className="text-foreground">{aircraftRegistration}</strong>{" "}
                     has been released from the pilot.
                   </>
-                ) : isTakeoff ? (
+                ) : isTakeoffAlert ? (
                   <>
                     Aircraft <strong className="text-foreground">{aircraftRegistration}</strong>{" "}
                     {secondsRemaining > 0
-                      ? "has not taken off yet. Take off before the timer ends or both legs are released."
-                      : "has not taken off and its takeoff deadline has passed. Both legs are due for release."}
+                      ? "must take off before the timer ends, or both legs are released."
+                      : "did not take off in time. Both legs are about to be released."}
                   </>
                 ) : (
                   <>
                     Aircraft <strong className="text-foreground">{aircraftRegistration}</strong>{" "}
                     {stoppedMinutes === null ? (
-                      "is stopped at top of descent."
+                      "is stopped in flight."
                     ) : (
                       <>
                         has been airborne-stopped for{" "}
@@ -159,6 +164,7 @@ export function OperationalGuardBanner({
                   Automatic unassignment in
                 </p>
                 <p
+                  role="timer"
                   className="font-mono text-2xl font-bold tabular-nums tracking-tight text-foreground"
                   data-testid="escalation-countdown"
                 >
@@ -173,28 +179,32 @@ export function OperationalGuardBanner({
           </div>
         )}
 
-        {!released && !readOnly && (
+        {!released && (onSendReminder || onForceRelease) && (
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-            <Button
-              type="button"
-              variant="outline"
-              onClick={handleReminder}
-              className="w-full sm:w-auto"
-              icon={<RiDiscordLine aria-hidden="true" />}
-            >
-              Send Discord Pilot Reminder
-            </Button>
+            {onSendReminder && (
+              <Button
+                type="button"
+                variant="outline"
+                onClick={handleReminder}
+                className="w-full sm:w-auto"
+                icon={<RiDiscordLine aria-hidden="true" />}
+              >
+                Send Discord Pilot Reminder
+              </Button>
+            )}
 
-            <HoldToConfirmButton
-              onConfirm={handleForceRelease}
-              duration={1500}
-              className="w-full border-rose-500/50 bg-rose-600 text-white hover:bg-rose-700 hover:text-white focus-visible:ring-rose-500 sm:w-auto"
-            >
-              <span className="inline-flex items-center gap-2">
-                <RiLockUnlockLine aria-hidden="true" />
-                Hold to Force Release Airframe
-              </span>
-            </HoldToConfirmButton>
+            {onForceRelease && (
+              <HoldToConfirmButton
+                onConfirm={handleForceRelease}
+                duration={1500}
+                className="w-full border-rose-500/50 bg-rose-600 text-white hover:bg-rose-700 hover:text-white focus-visible:ring-rose-500 sm:w-auto"
+              >
+                <span className="inline-flex items-center gap-2">
+                  <RiLockUnlockLine aria-hidden="true" />
+                  Hold to Force Release Airframe
+                </span>
+              </HoldToConfirmButton>
+            )}
           </div>
         )}
 

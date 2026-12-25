@@ -1,0 +1,415 @@
+# Qatar Airways Cargo VA — Copy-Paste GitHub Issues
+
+> Every issue follows the `AGENTS.md` template. **`TASK-C1` and `TASK-C2` (backend) are already complete.**  
+> **Start with `TASK-C0`**, then assign **`C3.1–C3.7`** (Admin UI) and **`C4.1–C4.7`** (Pilot UI) completely in parallel.
+
+---
+
+## `TASK-C0`: Cargo Shared Types & RTK Query API Hooks
+
+```markdown
+TASK-C0: Cargo Shared Types & RTK Query API Hooks
+
+## Overview & Operational Context
+Create the shared TypeScript interfaces and RTK Query API slices for Cargo v2 so all Admin UI (`C3.1–C3.7`) and Pilot UI (`C4.1–C4.7`) tasks can build in parallel without merge conflicts.
+
+## Specifications & Requirements
+- **Types (`frontend/src/types/cargo.ts`):** Mirror all Pydantic schemas from `backend/app/schemas/cargo.py`.
+- **Pilot API (`frontend/src/store/api/cargoApi.ts`):** Inject into `frontend/src/store/api/oryxOpsApi.ts` with cache tags `CargoFleet`, `CargoWarehouse`, `CargoDeck`, `CargoManifest`.
+- **Admin API (`frontend/src/store/api/cargoAdminApi.ts`):** Inject into `oryxOpsApi.ts` with tag `CargoAdmin`.
+- **State Rule:** RTK Query only (`injectEndpoints`); zero `createAsyncThunk`.
+
+## Dependencies
+- Backend complete (`backend/app/api/endpoints/cargo.py` & `backend/app/schemas/cargo.py`).
+
+## Files Affected
+- `frontend/src/types/cargo.ts`
+- `frontend/src/store/api/cargoApi.ts`
+- `frontend/src/store/api/cargoAdminApi.ts`
+
+## Acceptance Criteria (AC)
+- [ ] All endpoints in `backend/app/api/endpoints/cargo.py` have matching typed RTK Query hooks.
+- [ ] Cache tags invalidate cleanly after mutations (reserve, claim, load, depart, complete, admin CRUD).
+- [ ] `npm test` and `npx tsc --noEmit` pass with zero errors.
+```
+
+---
+
+## Part A — Admin DB Management UI (`C3.1–C3.7`, Replaces phpMyAdmin)
+
+### `TASK-C3.1`: Cargo Admin Shell & Route (`/cargo/admin`)
+```markdown
+TASK-C3.1: Cargo Admin Shell & Route (`/cargo/admin`)
+
+## Overview & Operational Context
+Create the staff-only tabbed shell at `/cargo/admin` that hosts all Cargo v2 database management tabs (replacing phpMyAdmin safely).
+
+## Specifications & Requirements
+- Mount 7 tabs using existing `Tabs` primitive: Overview, Settings, Airports, Tiers & Templates, Fleet, Pallets & Events, Manifests.
+- Render placeholder cards for tabs not yet merged so the shell compiles independently.
+- Register `/cargo/admin` under `AdminRoute` in `App.tsx` and add a nav link in `Layout.tsx`.
+- **Brand & Theme:** Al-Annabi burgundy tokens, light/dark surface compliance. Zero Unicode emojis; use `@remixicon/react` (`RiBox3Line`, `RiSettings3Line`, `RiFlightTakeoffLine`, `RiPlaneLine`, `RiStackLine`, `RiFileList3Line`).
+
+## Dependencies
+- `TASK-C0`
+
+## Files Affected
+- `frontend/src/pages/cargo/CargoAdmin.tsx`
+- `frontend/src/pages/cargo/__tests__/CargoAdmin.test.tsx`
+- `frontend/src/App.tsx` (1 route)
+- `frontend/src/components/layout/Layout.tsx` (1 nav link)
+
+## Acceptance Criteria (AC)
+- [ ] Non-staff users are blocked by `AdminRoute`.
+- [ ] Keyboard arrow navigation switches between all 7 tabs.
+- [ ] `npm test` and `npx tsc --noEmit` pass with zero errors.
+```
+
+### `TASK-C3.2`: Admin Overview & Generator Controls Tab
+```markdown
+TASK-C3.2: Admin Overview & Generator Controls Tab
+
+## Overview & Operational Context
+Give staff a single glance at Cargo v2 health and 1-click triggers to run the pallet generator or 3-month cleanup job.
+
+## Specifications & Requirements
+- KPI tiles via `BentoGrid` (`active_pallets` vs `global_active_pallet_cap` with `Progress`, fleet counts, airport/tier/template counts).
+- Pause/resume banner via `GlowCard` when `generation_enabled` is false.
+- Actions: `Run Batch Now` (optional `origin_icao` & `batches` inputs) and `Run Cleanup Now` (`HoldToConfirmButton`).
+- **Brand & Theme:** Al-Annabi burgundy tokens, light/dark compliance, `font-mono` metrics. Zero emojis; `@remixicon/react` only.
+
+## Dependencies
+- `TASK-C0`, `TASK-C3.1`
+
+## Files Affected
+- `frontend/src/components/cargo/admin/AdminOverviewTab.tsx`
+- `frontend/src/components/cargo/admin/__tests__/AdminOverviewTab.test.tsx`
+
+## Acceptance Criteria (AC)
+- [ ] Displays live stats from `GET /api/cargo/admin/overview`.
+- [ ] Shows created pallet count or `skipped_reason` after generator run.
+- [ ] Cleanup requires 1.5s hold via `HoldToConfirmButton`.
+- [ ] `npm test` and `npx tsc --noEmit` pass with zero errors.
+```
+
+### `TASK-C3.3`: Admin Settings Inline Editor Tab
+```markdown
+TASK-C3.3: Admin Settings Inline Editor Tab
+
+## Overview & Operational Context
+Allow staff to edit all 16 `cargo_v2_settings` keys (batch sizes, `hub_destination_weight`, `q_prime_spawn_chance`, `dg_spawn_chance`, claim timers, retention months) inline.
+
+## Specifications & Requirements
+- Reuse `Table` (`variant="burgundy"`, `density="compact"`), `Input`, `Button`, and `Badge`.
+- Show `setting_key` (`font-mono`), `description`, editable `setting_value`, `updated_at`, and per-row Save button.
+- Show clear inline success/error feedback after `PATCH /api/cargo/admin/settings/{key}`.
+- **Brand & Theme:** Al-Annabi burgundy tokens, light/dark compliance. Zero emojis; `@remixicon/react` only.
+
+## Dependencies
+- `TASK-C0`, `TASK-C3.1`
+
+## Files Affected
+- `frontend/src/components/cargo/admin/AdminSettingsTab.tsx`
+- `frontend/src/components/cargo/admin/__tests__/AdminSettingsTab.test.tsx`
+
+## Acceptance Criteria (AC)
+- [ ] All 16 settings render and save cleanly.
+- [ ] Unsaved rows are clearly indicated; Save disables when unchanged.
+- [ ] `npm test` and `npx tsc --noEmit` pass with zero errors.
+```
+
+### `TASK-C3.4`: Admin Airports CRUD Tab
+```markdown
+TASK-C3.4: Admin Airports CRUD Tab
+
+## Overview & Operational Context
+Allow staff to browse, search, add, edit, and toggle all 59+ airports in `cargo_v2_airports`.
+
+## Specifications & Requirements
+- Search bar using `ShimmerInput`, tier filter (`ALL` / `HUB` / `MAJOR` / `SPOKE`), and `Table` (`variant="burgundy"`, `density="compact"`, `mono` ICAOs).
+- `Add Airport` modal using `Dialog` (`icao`, `tier`, `pallet_capacity`, `is_active`).
+- Inline edit for `tier`, `pallet_capacity`, and active toggle via `PATCH /api/cargo/admin/airports/{icao}`.
+- **Brand & Theme:** Al-Annabi burgundy tokens, light/dark compliance. Zero emojis; `@remixicon/react` only.
+
+## Dependencies
+- `TASK-C0`, `TASK-C3.1`
+
+## Files Affected
+- `frontend/src/components/cargo/admin/AdminAirportsTab.tsx`
+- `frontend/src/components/cargo/admin/__tests__/AdminAirportsTab.test.tsx`
+
+## Acceptance Criteria (AC)
+- [ ] Search & tier filter work cleanly across all airports.
+- [ ] Create modal validates 4-letter uppercase ICAO and non-negative capacity.
+- [ ] `npm test` and `npx tsc --noEmit` pass with zero errors.
+```
+
+### `TASK-C3.5`: Admin Product Tiers & Pallet Templates Tab
+```markdown
+TASK-C3.5: Admin Product Tiers & Pallet Templates Tab
+
+## Overview & Operational Context
+Let staff tune the 12 `cargo_v2_product_tiers` and manage the 24+ `cargo_v2_pallet_templates` (including optional per-template weight, deck rule, slots, and export ICAO overrides).
+
+## Specifications & Requirements
+- Inner `Tabs` toggle: `Product Tiers (12)` and `Pallet Templates`.
+- **Tiers table:** Show `id_prefix`, `name`, `deck_rule`, `min/max_weight_kg`, `expiry_days`, `max_landing_fpm`, `spawn_weight` + live calculated `%` share across active tiers, `is_active` toggle.
+- **Templates table:** Filter by tier, show thumbnail from `/api/cargo/assets/{image_id}`, `display_name`, optional overrides (`NULL` shown as `Inherit`), Add/Edit `Dialog`, and delete with confirmation.
+- **Brand & Theme:** Al-Annabi burgundy tokens, light/dark compliance. Zero emojis; `@remixicon/react` only.
+
+## Dependencies
+- `TASK-C0`, `TASK-C3.1`
+
+## Files Affected
+- `frontend/src/components/cargo/admin/AdminTiersAndTemplatesTab.tsx`
+- `frontend/src/components/cargo/admin/__tests__/AdminTiersAndTemplatesTab.test.tsx`
+
+## Acceptance Criteria (AC)
+- [ ] Live spawn `%` recalculates when `spawn_weight` or `is_active` changes.
+- [ ] Blank optional override fields send `null` so templates inherit from parent tier.
+- [ ] `npm test` and `npx tsc --noEmit` pass with zero errors.
+```
+
+### `TASK-C3.6`: Admin Fleet (`LIVE` & `VIRTUAL`) Tab
+```markdown
+TASK-C3.6: Admin Fleet (`LIVE` & `VIRTUAL`) Tab
+
+## Overview & Operational Context
+Allow staff to add the 25–28 `VIRTUAL` B77F frames at `OTHH`, upgrade a `VIRTUAL` frame to `LIVE` by attaching `live_aircraft_id`, set `MAINTENANCE`/`RETIRED`, and force-release stuck claims.
+
+## Specifications & Requirements
+- `Table` (`variant="burgundy"`, `density="compact"`, `mono`) showing `registration`, `type_icao`, `mode`, `current_icao`, `status` (`StatusPill`), `claimed_by_pilot_id`, `claim_expires_at`.
+- `Add Aircraft` `Dialog` (`registration`, `type_icao` default `B77F`, `mode`, optional `live_aircraft_id`, `current_icao` default `OTHH`).
+- `Force Release` action using `HoldToConfirmButton` (calls `POST /api/cargo/admin/fleet/{id}/force-release`).
+- **Brand & Theme:** Al-Annabi burgundy tokens, light/dark compliance. Zero emojis; `@remixicon/react` only.
+
+## Dependencies
+- `TASK-C0`, `TASK-C3.1`
+
+## Files Affected
+- `frontend/src/components/cargo/admin/AdminFleetTab.tsx`
+- `frontend/src/components/cargo/admin/__tests__/AdminFleetTab.test.tsx`
+
+## Acceptance Criteria (AC)
+- [ ] Staff can add `VIRTUAL` B77Fs and upgrade to `LIVE` via `Dialog`.
+- [ ] `Force Release` requires 1.5s hold and refreshes the table via cache invalidation.
+- [ ] `npm test` and `npx tsc --noEmit` pass with zero errors.
+```
+
+### `TASK-C3.7`: Admin Pallets, Event Timeline & Manifests Tabs
+```markdown
+TASK-C3.7: Admin Pallets, Event Timeline & Manifests Tabs
+
+## Overview & Operational Context
+Provide full visibility and safe admin control over individual pallets, their event timelines, and historical/active manifests.
+
+## Specifications & Requirements
+- **`AdminPalletsTab.tsx`:** Filter by `status`, `current_icao`, `search` (`ShimmerInput`), paginated `Table`, click row to open right-side `Sheet` showing `VerticalTimeline` from `GET /api/cargo/pallets/{id}/events`. Admin actions: edit status/ICAO, delete test row (`HoldToConfirmButton`).
+- **`AdminManifestsTab.tsx`:** Filter by `status`/`fleet_id`, show `schedule_id`, `mode`, pilots, frozen `total_pallets` / `total_weight_kg` / `has_notoc`, `landing_fpm`, PIREP IDs; click row to inspect items in a `Sheet`.
+- **Brand & Theme:** Al-Annabi burgundy tokens, light/dark compliance, `font-mono`. Zero emojis; `@remixicon/react` only.
+
+## Dependencies
+- `TASK-C0`, `TASK-C3.1`
+
+## Files Affected
+- `frontend/src/components/cargo/admin/AdminPalletsTab.tsx`
+- `frontend/src/components/cargo/admin/AdminManifestsTab.tsx`
+- `frontend/src/components/cargo/admin/__tests__/AdminPalletsTab.test.tsx`
+
+## Acceptance Criteria (AC)
+- [ ] Clicking a pallet opens its full `VerticalTimeline` event history.
+- [ ] Clicking a manifest shows its `cargo_v2_manifest_items` and NOTOC items.
+- [ ] `npm test` and `npx tsc --noEmit` pass with zero errors.
+```
+
+---
+
+## Part B — Pilot Cargo Frontend (`C4.1–C4.7`)
+
+### `TASK-C4.1`: Cargo Ready Fleet Board (`/cargo`)
+```markdown
+TASK-C4.1: Cargo Ready Fleet Board (`/cargo`)
+
+## Overview & Operational Context
+Show pilots all active `LIVE` and `VIRTUAL` B77F freighters, where each is parked, its claim status, and let them claim an aircraft to open `/cargo/dispatch/:fleetId`.
+
+## Specifications & Requirements
+- KPI strip via `BentoGrid` (Ready, Claimed, In-Flight, Open Pallets).
+- Filter `Tabs`: `All`, `LIVE`, `VIRTUAL`, `Ready Only`.
+- Airframe cards via `Card` (`variant="fleet"`, watermark `B77F`), `StatusPill`, registration (`font-mono`), `current_icao`, claim countdown if claimed, and `Claim & Load` / `Open Deck` CTA.
+- **Brand & Theme:** Al-Annabi burgundy tokens, light/dark compliance. Zero emojis; `@remixicon/react` only.
+
+## Dependencies
+- `TASK-C0`
+
+## Files Affected
+- `frontend/src/pages/cargo/CargoFleet.tsx`
+- `frontend/src/pages/cargo/__tests__/CargoFleet.test.tsx`
+- `frontend/src/App.tsx` (1 route)
+
+## Acceptance Criteria (AC)
+- [ ] Claiming a `READY` frame navigates directly to `/cargo/dispatch/:fleetId`.
+- [ ] `LIVE` vs `VIRTUAL` badge is clearly displayed on every card.
+- [ ] `npm test` and `npx tsc --noEmit` pass with zero errors.
+```
+
+### `TASK-C4.2`: Global Cargo Warehouse Page (`/cargo/warehouse`)
+```markdown
+TASK-C4.2: Global Cargo Warehouse Page (`/cargo/warehouse`)
+
+## Overview & Operational Context
+Let pilots browse open pallets across all 59 airports, filter by route/tier/modifiers, and reserve up to 60 pallets for up to 7 days.
+
+## Specifications & Requirements
+- Filters: `origin_icao`, `current_icao`, `destination_icao`, `product_id`, `deck_rule`, `is_q_prime`, `is_dangerous_goods`, `reserved_by_me`, and `ShimmerInput` search.
+- Paginated `Table` (`variant="burgundy"`, `density="compact"`, `mono` IDs/ICAOs/weights) with Reserve / Unreserve button.
+- Show clear reservation counter (`X / 60 reserved`).
+- **Brand & Theme:** Al-Annabi burgundy tokens, light/dark compliance. Zero emojis; `@remixicon/react` only.
+
+## Dependencies
+- `TASK-C0`
+
+## Files Affected
+- `frontend/src/pages/cargo/CargoWarehouse.tsx`
+- `frontend/src/pages/cargo/__tests__/CargoWarehouse.test.tsx`
+- `frontend/src/App.tsx` (1 route)
+
+## Acceptance Criteria (AC)
+- [ ] Filters call `GET /api/cargo/warehouse` with matching query params.
+- [ ] Reserve & Unreserve update UI immediately via RTK Query cache invalidation.
+- [ ] `npm test` and `npx tsc --noEmit` pass with zero errors.
+```
+
+### `TASK-C4.3`: B77F Top-Down Deck Map Component
+```markdown
+TASK-C4.3: B77F Top-Down Deck Map Component
+
+## Overview & Operational Context
+Build the interactive top-down B77F loading grid (`27` Main Deck `MD-01..MD-27` + `10` Lower Deck `LD-01..LD-10`) showing payload utilization and visually enforcing `MAIN_ONLY` / DG placement rules.
+
+## Specifications & Requirements
+- Payload utilization `Progress` bar (`total_weight_kg / max_payload_kg`, `font-mono` + lbs).
+- Drop-target slots for all `MD-01..MD-27` and `LD-01..LD-10`; highlight valid vs blocked (`MAIN_ONLY` / DG over `LD-*`) slots while dragging.
+- Clicking a loaded slot selects that pallet for the `PalletInspector`; supports dragging a loaded pallet to another slot (`onMoveSlot`).
+- **Brand & Theme:** Al-Annabi burgundy tokens, light/dark compliance. Zero emojis; `@remixicon/react` only.
+
+## Dependencies
+- `TASK-C0`
+
+## Files Affected
+- `frontend/src/components/cargo/B77FDeckMap.tsx`
+- `frontend/src/components/cargo/__tests__/B77FDeckMap.test.tsx`
+
+## Acceptance Criteria (AC)
+- [ ] Renders 27 Main Deck + 10 Lower Deck slots cleanly on desktop and tablet.
+- [ ] Visually blocks dropping `MAIN_ONLY` / DG pallets into `LD-*` slots.
+- [ ] `npm test` and `npx tsc --noEmit` pass with zero errors.
+```
+
+### `TASK-C4.4`: Warehouse Bay Grid & Auto-Pack Component
+```markdown
+TASK-C4.4: Warehouse Bay Grid & Auto-Pack Component
+
+## Overview & Operational Context
+Render available & reserved pallets at the aircraft's current airport as draggable bay cards (matching the dispatch mockup) with a multi-select `Auto-Pack Selected` shortcut.
+
+## Specifications & Requirements
+- Card grid showing `/api/cargo/assets/{image_id}` (with clean Remix Icon fallback if 404), `pallet_id` (`font-mono`), `display_name`, `tier_name`, `weight_kg`, `destination_icao`, and `effective_deck_rule` / `Q-Prime` / `DG` badges.
+- Draggable to `B77FDeckMap` slots.
+- Multi-select checkboxes + `Auto-Pack Selected` button invoking `onAutoPack(palletIds)`.
+- **Brand & Theme:** Al-Annabi burgundy tokens, light/dark compliance. Zero emojis; `@remixicon/react` only.
+
+## Dependencies
+- `TASK-C0`
+
+## Files Affected
+- `frontend/src/components/cargo/WarehouseBayGrid.tsx`
+- `frontend/src/components/cargo/__tests__/WarehouseBayGrid.test.tsx`
+
+## Acceptance Criteria (AC)
+- [ ] Clicking a card selects it for `PalletInspector`.
+- [ ] Multi-select + `Auto-Pack Selected` passes the exact selected IDs.
+- [ ] `npm test` and `npx tsc --noEmit` pass with zero errors.
+```
+
+### `TASK-C4.5`: Pallet Inspector & Event Timeline Card
+```markdown
+TASK-C4.5: Pallet Inspector & Event Timeline Card
+
+## Overview & Operational Context
+Build the right-hand Pallet Inspector card showing full details of the selected pallet plus its expandable tracking timeline (`cargo_v2_pallet_events`).
+
+## Specifications & Requirements
+- Larger preview image from `/api/cargo/assets/{image_id}` (with graceful Remix Icon fallback).
+- Tabular `font-mono` details: `pallet_id`, `display_name`, `tier_name`, `effective_deck_rule`, `weight_kg`, `origin_icao -> destination_icao`, `notoc_code`, `expires_at`.
+- Expandable `VerticalTimeline` loading `GET /api/cargo/pallets/{pallet_id}/events`.
+- Empty state when no pallet is selected.
+- **Brand & Theme:** Al-Annabi burgundy tokens, light/dark compliance. Zero emojis; `@remixicon/react` only.
+
+## Dependencies
+- `TASK-C0`
+
+## Files Affected
+- `frontend/src/components/cargo/PalletInspector.tsx`
+- `frontend/src/components/cargo/__tests__/PalletInspector.test.tsx`
+
+## Acceptance Criteria (AC)
+- [ ] Displays all metadata and handles missing image files gracefully.
+- [ ] Renders `VerticalTimeline` events in chronological order.
+- [ ] `npm test` and `npx tsc --noEmit` pass with zero errors.
+```
+
+### `TASK-C4.6`: Manifest / NOTOC Slide-Over Sheet
+```markdown
+TASK-C4.6: Manifest / NOTOC Slide-Over Sheet
+
+## Overview & Operational Context
+Show the written Loadsheet, NOTOC special-cargo warnings, and a 1-click `Copy Payload for SimBrief` button inside a slide-out `Sheet`.
+
+## Specifications & Requirements
+- Reuse `Sheet`, `GlowCard` (when `has_notoc` is true), `Table`, `Badge`, and `Button`.
+- Show `schedule_id`, `origin_icao -> destination_icao`, `total_pallets`, `total_weight_kg` + `total_weight_lbs`, full slot list, and NOTOC section.
+- `Copy Payload for SimBrief` copies exact payload weight to clipboard with confirmation feedback.
+- Include `Confirm Load / Depart` form (`destination_icao`, optional `arrival_pilot_id` for `LIVE` mode).
+- **Brand & Theme:** Al-Annabi burgundy tokens, light/dark compliance. Zero emojis; `@remixicon/react` only.
+
+## Dependencies
+- `TASK-C0`
+
+## Files Affected
+- `frontend/src/components/cargo/ManifestNotocSheet.tsx`
+- `frontend/src/components/cargo/__tests__/ManifestNotocSheet.test.tsx`
+
+## Acceptance Criteria (AC)
+- [ ] Traps focus and closes on `Escape`.
+- [ ] Highlights NOTOC items when `has_notoc` is true.
+- [ ] Copy button writes exact payload kg/lbs to clipboard.
+- [ ] `npm test` and `npx tsc --noEmit` pass with zero errors.
+```
+
+### `TASK-C4.7`: Cargo Dispatch Page Assembly (`/cargo/dispatch/:fleetId`)
+```markdown
+TASK-C4.7: Cargo Dispatch Page Assembly (`/cargo/dispatch/:fleetId`)
+
+## Overview & Operational Context
+Assemble `B77FDeckMap`, `WarehouseBayGrid`, `PalletInspector`, and `ManifestNotocSheet` into the full interactive Cargo Loading Dispatch page matching the approved mockup.
+
+## Specifications & Requirements
+- Top bar showing aircraft reg + `LIVE`/`VIRTUAL` badge, `current_icao`, claim expiry timer, `Generate Manifest & NOTOC` CTA (`#6A0C2C` burgundy), and `Release Claim` (`HoldToConfirmButton`).
+- Wire all mutations: `load`, `move-slot`, `unload-to-warehouse`, `depart`, `complete` (with `landing_fpm` input & `carry_over_pallet_ids` toggles for multi-stop chains).
+- Register `/cargo/dispatch/:fleetId` in `App.tsx`.
+- **Brand & Theme:** Al-Annabi burgundy tokens, light/dark compliance. Zero emojis; `@remixicon/react` only.
+
+## Dependencies
+- `TASK-C0`, `TASK-C4.3`, `TASK-C4.4`, `TASK-C4.5`, `TASK-C4.6`
+
+## Files Affected
+- `frontend/src/pages/cargo/CargoDispatch.tsx`
+- `frontend/src/pages/cargo/__tests__/CargoDispatch.test.tsx`
+- `frontend/src/App.tsx` (1 route)
+
+## Acceptance Criteria (AC)
+- [ ] Full flow works end-to-end against sandbox API: load -> move -> auto-pack -> depart -> manifest/NOTOC -> complete.
+- [ ] Displays clear error banner on invalid slot, weight overflow, or 409 conflict.
+- [ ] `npm test` and `npx tsc --noEmit` pass with zero errors.
+```
