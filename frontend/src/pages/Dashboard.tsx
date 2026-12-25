@@ -1,9 +1,11 @@
 import * as React from "react";
 import { Link } from "react-router-dom";
-import { RiArrowRightLine, RiPlaneLine } from "@remixicon/react";
+import { RiArrowRightLine } from "@remixicon/react";
 
 import { OperationalGuardBanner } from "@/components/ops/OperationalGuardBanner";
 import { FlightAssignment } from "@/components/ops/FlightAssignment";
+import { SadOryx } from "@/components/ops/SadOryx";
+import { ReleaseButton, TakeoffTimer } from "@/components/ops/TakeoffRelease";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -66,6 +68,12 @@ export default function Dashboard() {
 
   const current = mine.data?.assignment;
   const alert = findPilotAlert(guards.data ?? [], pilotId, current?.registration);
+  const statuses =
+    current?.legs.map((leg, index) =>
+      getLegStatus(leg, index, current, alert, network.data?.flights ?? []),
+    ) ?? [];
+  // Neither a countdown nor a release makes sense in flight.
+  const airborne = statuses.some((leg) => leg.status === "airborne");
 
   return (
     <div className="mx-auto max-w-4xl space-y-5 px-4 py-6 sm:px-6 sm:py-8">
@@ -97,30 +105,34 @@ export default function Dashboard() {
       ) : mine.data !== undefined ? (
         current ? (
           <div className="space-y-4">
+            {current.takeoffDeadlineAt && current.legs.length === 2 && !airborne && (
+              <TakeoffTimer deadline={current.takeoffDeadlineAt} />
+            )}
             <FlightAssignment
               flyIn={flyIn}
               assignment={current}
-              statuses={current.legs.map((leg, index) =>
-                getLegStatus(leg, index, current, alert, network.data?.flights ?? []),
-              )}
+              statuses={statuses}
               callsign={user?.callsign ?? ""}
             />
-            {/* Shaped like a leg panel: a hairline on phones, a card from md up. */}
-            <Link
-              to="/fleet"
-              className="group flex items-center justify-between border-t border-border px-1 py-4 font-bold text-foreground transition-colors hover:text-primary md:rounded-2xl md:border md:bg-card md:px-3"
-            >
-              Book more flights
-              <RiArrowRightLine
-                className="size-5 text-primary transition-transform group-hover:translate-x-1"
-                aria-hidden="true"
-              />
-            </Link>
+            {/* Shaped like leg panels: hairlines on phones, cards from md up. */}
+            <div className="grid md:grid-cols-[minmax(0,1fr)_auto] md:gap-3">
+              <Link
+                to="/fleet"
+                className="group flex items-center justify-between border-t border-border px-1 py-4 font-bold text-foreground transition-colors hover:text-primary md:rounded-2xl md:border md:bg-card md:px-3"
+              >
+                Book more flights
+                <RiArrowRightLine
+                  className="size-5 text-primary transition-transform group-hover:translate-x-1"
+                  aria-hidden="true"
+                />
+              </Link>
+              {!airborne && <ReleaseButton registration={current.registration} pilotId={pilotId} />}
+            </div>
           </div>
         ) : (
           <Card className="flex flex-col items-center gap-3 p-8 text-center">
-            <RiPlaneLine className="size-6 text-muted-foreground" aria-hidden="true" />
-            <p className="text-sm font-semibold text-foreground">No active airframe assigned</p>
+            <SadOryx />
+            <p className="text-sm font-semibold text-foreground">No flights booked? Our oryx is heartbroken.</p>
             <Link to="/fleet" className={buttonVariants()}>
               Find Available Aircraft
             </Link>

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 from datetime import datetime, timezone
+from types import SimpleNamespace
 
 from fastapi import HTTPException, status
 from pydantic import BaseModel
@@ -265,33 +266,57 @@ async def release_airframe(
     schedule_id: int | str | None = None,
     reason: str | None = None,
 ) -> ReleaseAirframeResponse:
-    """Release an airframe in OryxGate, clear local DB lock/booking, and record an audit log."""
-    ac = await _resolve_aircraft(db, aircraft_id)
-    if ac.current_pilot_id is not None and ac.current_pilot_id != pilot.id:
+    """Release the pilot's schedules in OryxGate, then tidy up the local DB if it knows the airframe."""
+    try:
+        ac = await _resolve_aircraft(db, aircraft_id)
+    except HTTPException:
+        ac = None
+    if ac is not None and ac.current_pilot_id is not None and ac.current_pilot_id != pilot.id:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="You do not hold the claim for this aircraft",
         )
 
-    registration_or_id = ac.if_aircraft_id or ac.registration
+    registration_or_id = (ac.if_aircraft_id or ac.registration) if ac else aircraft_id.strip()
+    if_user_id = (getattr(pilot, "ifuserid", None) or "").strip().lower()
+    holds_local_claim = ac is not None and ac.current_pilot_id == pilot.id
     now = datetime.now(timezone.utc)
 
     try:
-        gate_res = await oryxgate.release_aircraft(
-            registration_or_id,
-            pilot_if_user_id=getattr(pilot, "ifuserid", None),
-            schedule_id=str(schedule_id) if schedule_id is not None else None,
-            reason=reason,
-        )
+        data = await oryxgate.get_fleet_schedules(registration_or_id=registration_or_id)
+        key = registration_or_id.lower()
+        crewed = [
+            schedule.id
+            for schedule in data.schedules
+            if schedule.id
+            and key in ((schedule.registration or "").lower(), (schedule.aircraft_id or "").lower())
+            and if_user_id
+            and any((member.user_id or "").lower() == if_user_id for member in schedule.crew)
+        ]
+        if not crewed and not holds_local_claim:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="You are not assigned to this aircraft",
+            )
+        # One call per schedule, so both legs of a 2-leg assignment go.
+        targets = [str(schedule_id)] if schedule_id is not None else crewed or [None]
+        for target in targets:
+            gate_res = await oryxgate.release_aircraft(
+                registration_or_id,
+                pilot_if_user_id=getattr(pilot, "ifuserid", None),
+                schedule_id=target,
+                reason=reason,
+            )
     except OryxGateNotFoundError as exc:
-        await _clear_local_claim(db, ac, pilot.id, now)
-        await db.commit()
-        logger.info(
-            "AUDIT stale_airframe_lock_cleared aircraft_id=%s registration=%s pilot_id=%s",
-            ac.id,
-            ac.registration,
-            pilot.id,
-        )
+        if ac is not None:
+            await _clear_local_claim(db, ac, pilot.id, now)
+            await db.commit()
+            logger.info(
+                "AUDIT stale_airframe_lock_cleared aircraft_id=%s registration=%s pilot_id=%s",
+                ac.id,
+                ac.registration,
+                pilot.id,
+            )
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=str(exc),
@@ -312,19 +337,32 @@ async def release_airframe(
             detail=str(exc),
         ) from exc
 
-    await _clear_local_claim(db, ac, pilot.id, now)
-    await db.commit()
-    logger.info(
-        "AUDIT airframe_released aircraft_id=%s registration=%s pilot_id=%s reason=%s",
-        ac.id,
-        ac.registration,
-        pilot.id,
-        reason,
-    )
+    if ac is None:
+        registration = gate_res.registration or registration_or_id.upper()
+        await close_takeoff_monitors(
+            db, SimpleNamespace(registration=registration, if_aircraft_id=gate_res.aircraft_id), now
+        )
+        await db.commit()
+        logger.info(
+            "AUDIT airframe_released registration=%s pilot_id=%s reason=%s",
+            registration,
+            pilot.id,
+            reason,
+        )
+    else:
+        await _clear_local_claim(db, ac, pilot.id, now)
+        await db.commit()
+        logger.info(
+            "AUDIT airframe_released aircraft_id=%s registration=%s pilot_id=%s reason=%s",
+            ac.id,
+            ac.registration,
+            pilot.id,
+            reason,
+        )
 
     return ReleaseAirframeResponse(
         aircraft_id=gate_res.aircraft_id,
-        registration=gate_res.registration or ac.registration,
+        registration=gate_res.registration or (ac.registration if ac else registration),
         status=gate_res.status,
         released_schedule_id=gate_res.released_schedule_id,
         released_at=now,
