@@ -1,8 +1,8 @@
 # Qatar Airways Cargo VA — Database Schema Spec (`cargo_v2_*`)
 
 > **Target DB:** Sandbox (`CA_DATABASE_URL` → `u848011415_qatari_sandbox`)  
-> **Status:** Draft — finalizing table by table before writing `backend/migrations/002_cargo_v2.sql`.  
-> **Retention Rule:** Single active `cargo_v2_pallets` table (no separate archive table). A cleanup command deletes `DELIVERED` or `EXPIRED` pallets older than **3 months from `created_at`**.  
+> **Status:** Finalized (all 10 tables locked) — implemented in `backend/migrations/002_cargo_v2.sql`.  
+> **Retention Rule:** Single `cargo_v2_pallets` table (no separate archive table). A cleanup command deletes `DELIVERED` or `EXPIRED` pallets older than **3 months from `COALESCE(delivered_at, updated_at)`**.  
 > **Isolation:** All tables use the `cargo_v2_` prefix so legacy cargo tables are untouched.
 
 ---
@@ -13,10 +13,11 @@
 3. `cargo_v2_fleet` — **LOCKED**
 4. `cargo_v2_product_tiers` — **LOCKED**
 5. `cargo_v2_pallets` — **LOCKED**
-6. `cargo_v2_manifests` — *drafted below, awaiting review*
-7. `cargo_v2_manifest_items` — *pending*
-8. `cargo_v2_pallet_events` — *pending*
-9. `cargo_v2_settings` — *last (after all other tables)*
+6. `cargo_v2_manifests` — **LOCKED**
+7. `cargo_v2_manifest_items` — **LOCKED**
+8. `cargo_v2_pallet_events` — **LOCKED**
+9. `cargo_v2_settings` — **LOCKED**
+10. `cargo_v2_pallet_templates` — **LOCKED**
 
 ---
 
@@ -78,7 +79,7 @@ Tracks every Cargo airframe — both **`LIVE`** (~5 max, linked to real IF Live 
 | `registration` | `VARCHAR(12)` | NO | — | **UNIQUE** | Tail registration (e.g., `A7-BFA`, `A7-VFA`). |
 | `type_icao` | `VARCHAR(8)` | NO | — | FK → `cargo_v2_aircraft_profiles(type_icao)` | Aircraft model (`B77F`). |
 | `mode` | `ENUM('LIVE', 'VIRTUAL', 'RETIRED')` | NO | `'VIRTUAL'` | INDEX | `LIVE` = 2 pilots/leg allowed; `VIRTUAL` = 1 pilot/leg; `RETIRED` = inactive. |
-| `live_aircraft_id` | `INT UNSIGNED` | YES | `NULL` | UNIQUE | Optional link to existing `live_aircraft` / OryxGate ID for `LIVE` frames. |
+| `live_aircraft_id` | `VARCHAR(36)` | YES | `NULL` | UNIQUE | Optional link to IF v3 / OryxGate persistent aircraft UUID for `LIVE` frames. |
 | `current_icao` | `CHAR(4)` | NO | `'OTHH'` | INDEX | Current parked airport ICAO. |
 | `status` | `ENUM('READY', 'CLAIMED', 'IN_FLIGHT', 'MAINTENANCE')` | NO | `'READY'` | INDEX | Current operational status of the frame. |
 | `claimed_by_pilot_id` | `INT UNSIGNED` | YES | `NULL` | INDEX | Primary/departure pilot who currently claimed the frame (`NULL` when `READY`). |
@@ -144,9 +145,12 @@ Single shared pool of **all** pallets (both active and recently finished). A cle
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | `pallet_id` | `VARCHAR(32)` | NO | — | **PRIMARY KEY** | Unique ID (`<id_prefix><7 digits>`, e.g., `Qrlive1000001`). |
 | `product_id` | `SMALLINT UNSIGNED` | NO | — | FK → `cargo_v2_product_tiers(id)` | Product tier for this pallet. |
-| `image_id` | `VARCHAR(64)` | NO | — | — | Image ID mapped via `backend/app/assets/cargo/` JSON (allows specific visuals per pallet inside a tier). |
+| `template_id` | `INT UNSIGNED` | YES | `NULL` | FK → `cargo_v2_pallet_templates(id)` | Optional template linking to specific item name & image. |
+| `image_id` | `VARCHAR(64)` | NO | — | — | Image ID mapped in `backend/app/assets/cargo/` (copied from template or tier). |
 | `origin_icao` | `CHAR(4)` | NO | — | INDEX | Airport where the pallet originally spawned. |
-| `current_location` | `VARCHAR(24)` | NO | — | INDEX | 4-letter airport ICAO (`OTHH`) when at a warehouse, OR `<REG>_<SLOT>` (`A7-BFA_M12`, `A7-BFA_L03`) when loaded on a deck. |
+| `current_icao` | `CHAR(4)` | YES | `NULL` | INDEX | 4-letter airport ICAO when at a warehouse (`OPEN`/`RESERVED`), or `NULL` when loaded on a deck (`IN_PLANE`). |
+| `current_fleet_id` | `INT UNSIGNED` | YES | `NULL` | FK → `cargo_v2_fleet(id)` | Aircraft holding this pallet when `status = 'IN_PLANE'`. |
+| `current_slot_code` | `VARCHAR(16)` | YES | `NULL` | UNIQUE with `current_fleet_id` | Standardized deck slot code (`MD-01`..`MD-27`, `LD-01`..`LD-10`) when `status = 'IN_PLANE'`. |
 | `destination_icao` | `CHAR(4)` | NO | — | INDEX | Target final delivery airport. |
 | `weight_kg` | `SMALLINT UNSIGNED` | NO | — | — | Pallet weight in kg. |
 | `slots_required` | `TINYINT UNSIGNED` | NO | `1` | — | Deck slots consumed (default `1`). |
@@ -155,24 +159,24 @@ Single shared pool of **all** pallets (both active and recently finished). A cle
 | `status` | `ENUM('OPEN', 'RESERVED', 'IN_PLANE', 'DELIVERED', 'EXPIRED')` | NO | `'OPEN'` | INDEX | `OPEN`/`RESERVED`/`IN_PLANE` = active; `DELIVERED`/`EXPIRED` = retained 3 months then deleted. |
 | `reserved_by_pilot_id` | `INT UNSIGNED` | YES | `NULL` | INDEX | Pilot holding reservation (max `60` pallets total per pilot). |
 | `reserved_expires_at` | `DATETIME` | YES | `NULL` | INDEX | Reservation expiry (up to `7 days`). |
-| `pirep_id` | `INT UNSIGNED` | YES | `NULL` | INDEX | Linked PIREP ID for the active leg (tracks takeoff/approval before unload). |
+| `current_manifest_id` | `INT UNSIGNED` | YES | `NULL` | FK → `cargo_v2_manifests(id)` | Active leg manifest when `status = 'IN_PLANE'` (links cleanly to both PIREPs on split `LIVE` legs). |
 | `expires_at` | `DATETIME` | YES | `NULL` | INDEX | Optional cargo expiry from tier rule (`NULL` = never expires). |
-| `delivered_at` | `DATETIME` | YES | `NULL` | — | Timestamp when delivered to `destination_icao`. |
-| `created_at` | `DATETIME` | NO | `CURRENT_TIMESTAMP` | INDEX | Generation timestamp (also drives 3-month cleanup). |
-| `updated_at` | `DATETIME` | NO | `CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP` | — | Last updated timestamp. |
+| `delivered_at` | `DATETIME` | YES | `NULL` | INDEX | Timestamp when delivered to `destination_icao`. |
+| `created_at` | `DATETIME` | NO | `CURRENT_TIMESTAMP` | — | Generation timestamp. |
+| `updated_at` | `DATETIME` | NO | `CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP` | INDEX | Last updated timestamp (also used with `delivered_at` for 3-month cleanup). |
 
 ### Indexes
 - `PRIMARY KEY (pallet_id)`
-- `INDEX idx_pallets_warehouse (current_location, status, destination_icao)`
+- `UNIQUE KEY uq_pallets_fleet_slot (current_fleet_id, current_slot_code)`
+- `INDEX idx_pallets_warehouse (current_icao, status, destination_icao)`
 - `INDEX idx_pallets_reserved (reserved_by_pilot_id, status, reserved_expires_at)`
-- `INDEX idx_pallets_pirep (pirep_id)`
+- `INDEX idx_pallets_manifest (current_manifest_id)`
 - `INDEX idx_pallets_expiry (status, expires_at)`
-- `INDEX idx_pallets_cleanup (status, created_at)`
+- `INDEX idx_pallets_cleanup (status, delivered_at, updated_at)`
 
 ### Notes
-- `status` includes `DELIVERED` and `EXPIRED` so finished rows stay queryable for 3 months in this single table, then get purged by the cleanup job using `idx_pallets_cleanup`.
-- Prefix queries like `WHERE current_location LIKE 'A7-BFA_%'` use `idx_pallets_warehouse` natively.
-- Dropping a pallet off early (where new airport `!= destination_icao`, after `pirep_id` is approved) sets `status = 'OPEN'`, `current_location = new_icao`, and `pirep_id = NULL`.
+- `status` includes `DELIVERED` and `EXPIRED` so finished rows stay queryable for 3 months in this single table, then get purged using `COALESCE(delivered_at, updated_at)`.
+- Dropping a pallet off early (where new airport `!= destination_icao`, after PIREP approval) sets `status = 'OPEN'`, `current_icao = new_icao`, `current_fleet_id = NULL`, `current_slot_code = NULL`, and `current_manifest_id = NULL`.
 - Effective `deck_rule` is computed on the fly: `'MAIN_ONLY'` if `is_dangerous_goods = 1`, else `cargo_v2_product_tiers.deck_rule`.
 
 ---
@@ -184,6 +188,7 @@ Tracks each cargo flight leg on a frame — route, pilot(s), mode (`LIVE`/`VIRTU
 | Column | Type | Null | Default | Key / Constraint | Description |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | `id` | `INT UNSIGNED` | NO | AUTO_INCREMENT | **PRIMARY KEY** | Manifest ID. |
+| `schedule_id` | `VARCHAR(64)` | NO | — | **UNIQUE** | IF v3 `Schedule.id` (UUID) for `LIVE`, or generated local ID (e.g., `v-sch-00001`) for `VIRTUAL`. |
 | `fleet_id` | `INT UNSIGNED` | NO | — | FK → `cargo_v2_fleet(id)` | Aircraft flying this leg. |
 | `mode` | `ENUM('LIVE', 'VIRTUAL')` | NO | `'VIRTUAL'` | INDEX | Mode snapshot for this leg (`LIVE` allows 2 pilots; `VIRTUAL` = 1 pilot). |
 | `departure_pilot_id` | `INT UNSIGNED` | NO | — | INDEX | Primary / takeoff pilot (`pilots.id`). |
@@ -191,22 +196,139 @@ Tracks each cargo flight leg on a frame — route, pilot(s), mode (`LIVE`/`VIRTU
 | `origin_icao` | `CHAR(4)` | NO | — | INDEX | Departure airport ICAO. |
 | `destination_icao` | `CHAR(4)` | NO | — | INDEX | Arrival airport ICAO. |
 | `status` | `ENUM('LOADING', 'IN_FLIGHT', 'AWAITING_PIREP', 'COMPLETED', 'CANCELLED')` | NO | `'LOADING'` | INDEX | Lifecycle of this leg. |
-| `total_pallets` | `SMALLINT UNSIGNED` | NO | `0` | — | Snapshot count of loaded pallets. |
-| `total_weight_kg` | `INT UNSIGNED` | NO | `0` | — | Snapshot total payload in kg (also feeds SimBrief copy). |
-| `has_notoc` | `TINYINT(1)` | NO | `0` | — | `1` if any pallet has `is_dangerous_goods = 1` or a NOTOC code. |
-| `landing_fpm` | `SMALLINT UNSIGNED` | YES | `NULL` | — | Touchdown rate in fpm retrieved from OryxGate API. |
-| `pirep_id` | `INT UNSIGNED` | YES | `NULL` | INDEX | Linked Crew Center PIREP ID (nullable until filed). |
-| `departed_at` | `DATETIME` | YES | `NULL` | — | Takeoff timestamp. |
+| `total_pallets` | `SMALLINT UNSIGNED` | NO | `0` | — | Frozen snapshot count of pallets on this leg (survives 3-month cleanup). |
+| `total_weight_kg` | `INT UNSIGNED` | NO | `0` | — | Frozen snapshot payload in kg (survives 3-month cleanup; feeds SimBrief copy). |
+| `has_notoc` | `TINYINT(1)` | NO | `0` | — | Frozen snapshot: `1` if any DG/NOTOC pallet was carried on this leg. |
+| `landing_fpm` | `SMALLINT UNSIGNED` | YES | `NULL` | — | Always store `abs(landing_fpm)`. Pilot-submitted from PIREP (IF API values checked via OryxGate cache only). |
+| `departure_pirep_id` | `INT UNSIGNED` | YES | `NULL` | INDEX | Captain / departure pilot's PIREP ID. |
+| `arrival_pirep_id` | `INT UNSIGNED` | YES | `NULL` | INDEX | Optional co-pilot / arrival pilot's PIREP ID (`LIVE` split legs only). |
+| `departed_at` | `DATETIME` | YES | `NULL` | — | Set when pilot clicks **Confirm Load / Depart** (or synced from OryxGate event). |
 | `arrived_at` | `DATETIME` | YES | `NULL` | — | Landing / completion timestamp. |
 | `created_at` | `DATETIME` | NO | `CURRENT_TIMESTAMP` | — | Manifest created timestamp. |
 | `updated_at` | `DATETIME` | NO | `CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP` | — | Last updated timestamp. |
 
 ### Indexes
 - `PRIMARY KEY (id)`
+- `UNIQUE KEY uq_manifests_schedule (schedule_id)`
 - `INDEX idx_manifests_fleet_status (fleet_id, status)`
 - `INDEX idx_manifests_pilots (departure_pilot_id, arrival_pilot_id)`
-- `INDEX idx_manifests_pirep (pirep_id)`
+- `INDEX idx_manifests_pireps (departure_pirep_id, arrival_pirep_id)`
 
 ### Notes
-- `has_notoc` makes it instant to show the NOTOC alert badge on dispatch boards without joining every pallet.
-- In `VIRTUAL` mode, the backend enforces `arrival_pilot_id = departure_pilot_id`.
+- `total_pallets`, `total_weight_kg`, and `has_notoc` are frozen when the leg departs/completes so historical manifest stats remain accurate after the 3-month pallet cleanup.
+- Lifecycle & multi-stop rules live in `docs/cargo-system-plan.md`.
+
+---
+
+## Table 7: `cargo_v2_manifest_items`
+
+Links individual pallets (`cargo_v2_pallets`) to a flight leg (`cargo_v2_manifests`) with the exact deck slot position and the per-pallet landing rule outcome.
+
+| Column | Type | Null | Default | Key / Constraint | Description |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| `id` | `INT UNSIGNED` | NO | AUTO_INCREMENT | **PRIMARY KEY** | Row ID. |
+| `manifest_id` | `INT UNSIGNED` | NO | — | FK → `cargo_v2_manifests(id)` | Flight leg manifest. |
+| `pallet_id` | `VARCHAR(32)` | NO | — | FK → `cargo_v2_pallets(pallet_id)` **ON DELETE CASCADE** | Individual pallet carried on this leg. |
+| `slot_code` | `VARCHAR(16)` | NO | — | — | Deck slot on the aircraft (e.g., `MD-01`..`MD-27`, `LD-01`..`LD-10`). |
+| `slots_required` | `TINYINT UNSIGNED` | NO | `1` | — | Slots consumed (default `1`; future oversized cargo). |
+| `unloaded_action` | `ENUM('ONBOARD', 'DELIVERED', 'DROPPED_OPEN', 'CARRIED_OVER')` | NO | `'ONBOARD'` | — | What happened to this pallet at the end of the leg. |
+| `landing_check` | `ENUM('PENDING', 'PASS', 'FAIL', 'NOT_SET')` | NO | `'NOT_SET'` | — | Per-pallet landing rule result (`NOT_SET` when tier `max_landing_fpm` is `NULL`). |
+| `created_at` | `DATETIME` | NO | `CURRENT_TIMESTAMP` | — | When pallet was added to this manifest. |
+
+### Indexes
+- `PRIMARY KEY (id)`
+- `UNIQUE KEY uq_manifest_pallet (manifest_id, pallet_id)`
+- `UNIQUE KEY uq_manifest_slot (manifest_id, slot_code)`
+- `INDEX idx_manifest_items_pallet (pallet_id)`
+
+### Notes
+- `uq_manifest_slot` prevents two pallets from colliding on the same slot on the same leg.
+- `ON DELETE CASCADE` on `pallet_id` automatically removes rows when the 3-month cleanup deletes finished pallets.
+
+---
+
+## Table 8: `cargo_v2_pallet_events`
+
+Audit log of pallet lifecycle events (generated, reserved, loaded, moved slot, departed, dropped back to `OPEN`, delivered, expired).
+
+| Column | Type | Null | Default | Key / Constraint | Description |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| `id` | `BIGINT UNSIGNED` | NO | AUTO_INCREMENT | **PRIMARY KEY** | Event ID. |
+| `pallet_id` | `VARCHAR(32)` | NO | — | FK → `cargo_v2_pallets(pallet_id)` **ON DELETE CASCADE** | Pallet affected. |
+| `event_type` | `ENUM('GENERATED', 'RESERVED', 'RESERVATION_RELEASED', 'LOADED', 'MOVED_SLOT', 'UNLOADED_OPEN', 'DEPARTED', 'DELIVERED', 'EXPIRED')` | NO | — | INDEX | Event action. |
+| `actor_pilot_id` | `INT UNSIGNED` | YES | `NULL` | INDEX | Pilot who triggered the event (`NULL` for system/generator). |
+| `manifest_id` | `INT UNSIGNED` | YES | `NULL` | INDEX | Related manifest ID, if any. |
+| `from_location` | `VARCHAR(24)` | YES | `NULL` | — | Previous location (`OTHH` or `A7-BFA_MD-05`). |
+| `to_location` | `VARCHAR(24)` | YES | `NULL` | — | New location (`OTHH` or `A7-BFA_MD-05`). |
+| `note` | `VARCHAR(255)` | YES | `NULL` | — | Optional short note (e.g., reason / auto-expiry). |
+| `created_at` | `DATETIME` | NO | `CURRENT_TIMESTAMP` | INDEX | Event timestamp. |
+
+### Indexes
+- `PRIMARY KEY (id)`
+- `INDEX idx_events_pallet (pallet_id, created_at)`
+- `INDEX idx_events_type_time (event_type, created_at)`
+
+### Notes
+- `ON DELETE CASCADE` on `pallet_id` automatically cleans up events when the 3-month cleanup deletes finished pallets.
+
+---
+
+## Table 9: `cargo_v2_settings`
+
+Key/value table for staff-managed cargo generation and operational controls (matches OryxOps' existing `live_settings` pattern so new settings never need a schema migration).
+
+| Column | Type | Null | Default | Key / Constraint | Description |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| `setting_key` | `VARCHAR(64)` | NO | — | **PRIMARY KEY** | Setting identifier (e.g., `generation_enabled`, `hub_destination_weight`). |
+| `setting_value` | `VARCHAR(255)` | NO | — | — | Stored value (parsed by backend as bool/int/float/string). |
+| `description` | `VARCHAR(255)` | YES | `NULL` | — | Plain-English explanation shown in the admin panel. |
+| `updated_by_pilot_id` | `INT UNSIGNED` | YES | `NULL` | — | Last staff member who updated this setting. |
+| `updated_at` | `DATETIME` | NO | `CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP` | — | Last updated timestamp. |
+
+### Initial Seeded Keys (Draft)
+| `setting_key` | Default | Purpose |
+| :--- | :--- | :--- |
+| `generation_enabled` | `1` | Global pause (`0`) / resume (`1`) for automatic pallet generation |
+| `generation_interval_minutes` | `60` | How often the generator runs |
+| `batch_size_min` | `5` | Minimum pallets per spawned batch |
+| `batch_size_max` | `10` | Maximum pallets per spawned batch |
+| `max_batches_per_run` | `3` | Hard cap on batches created per generator run |
+| `global_active_pallet_cap` | `1000` | Global cap on active (`OPEN` + `RESERVED` + `IN_PLANE`) pallets |
+| `hub_destination_weight` | `0.45` | Probability bias (`0.0`–`1.0`) toward routing spawned pallets to `OTHH` |
+| `min_route_distance_nm` | `500` | Minimum allowed generated route distance |
+| `max_route_distance_nm` | `4800` | Maximum allowed generated route distance |
+| `max_reserved_pallets_per_pilot` | `60` | Max pallets a pilot can reserve at once |
+| `reservation_ttl_days` | `7` | Max reservation hold duration in days |
+| `claim_timeout_othh_hours` | `6` | Auto-release timer when frame is claimed at `OTHH` |
+| `claim_timeout_outstation_hours` | `12` | Auto-release timer when frame is claimed outside `OTHH` |
+| `retention_months` | `3` | Months after `COALESCE(delivered_at, updated_at)` before `DELIVERED`/`EXPIRED` pallets are deleted |
+| `q_prime_spawn_chance` | `0.10` | Probability (`0.0`–`1.0`) a generated pallet gets the `Q-Prime (VIC)` rush tag |
+| `dg_spawn_chance` | `0.05` | Probability (`0.0`–`1.0`) a generated pallet gets the `Dangerous Goods (CAO)` tag |
+
+### Indexes
+- `PRIMARY KEY (setting_key)`
+
+---
+
+## Table 10: `cargo_v2_pallet_templates`
+
+Lookup table of individual cargo item names connected to a product tier and image ID, so the generator simply picks an active template when spawning pallets — and staff can add/edit/pause items from `/cargo/admin`.
+
+| Column | Type | Null | Default | Key / Constraint | Description |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| `id` | `INT UNSIGNED` | NO | AUTO_INCREMENT | **PRIMARY KEY** | Template ID. |
+| `product_id` | `SMALLINT UNSIGNED` | NO | — | FK → `cargo_v2_product_tiers(id)` | Parent product tier (e.g., `QR Live`, `QR Aerospace`). |
+| `display_name` | `VARCHAR(100)` | NO | — | — | Specific item name (e.g., `Rolls-Royce Trent 7000`, `Dutch Cut Flowers`). |
+| `image_id` | `VARCHAR(64)` | NO | — | — | Image ID mapped to `backend/app/assets/cargo/` assets. |
+| `deck_rule` | `ENUM('ANY', 'MAIN_ONLY')` | YES | `NULL` | — | Optional override (`NULL` = inherit from `cargo_v2_product_tiers`). |
+| `slots_required` | `TINYINT UNSIGNED` | YES | `NULL` | — | Optional override (`NULL` = inherit from tier). |
+| `min_weight_kg` | `SMALLINT UNSIGNED` | YES | `NULL` | — | Optional override (`NULL` = inherit from tier). |
+| `max_weight_kg` | `SMALLINT UNSIGNED` | YES | `NULL` | — | Optional override (`NULL` = inherit from tier). |
+| `export_icaos` | `JSON` | YES | `NULL` | — | Optional override of preferred origin ICAOs (`NULL` = inherit from tier). |
+| `is_active` | `TINYINT(1)` | NO | `1` | INDEX | `1` = eligible for spawning, `0` = paused by staff. |
+| `created_at` | `DATETIME` | NO | `CURRENT_TIMESTAMP` | — | Created timestamp. |
+| `updated_at` | `DATETIME` | NO | `CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP` | — | Last updated timestamp. |
+
+### Indexes
+- `PRIMARY KEY (id)`
+- `INDEX idx_templates_product_active (product_id, is_active)`

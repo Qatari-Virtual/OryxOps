@@ -72,7 +72,7 @@
 - Each product tier supports its own **landing rule** (e.g., max landing rate `fpm`). Exact numbers are **TBD** after team research — the DB includes a nullable `max_landing_fpm` column ready for later.
 - **Per-Pallet Checking:** On a mixed load, **only the specific pallets** whose rule is broken are affected — **not** the whole flight.
 - **Rule Violation Penalties:** **TBD** (to be decided later with the team).
-- **Landing Rate Source:** Always retrieved via **API (OryxGate)**.
+- **Landing Rate Source:** Store `abs(landing_fpm)` on `cargo_v2_manifests` from the **pilot-submitted PIREP** (per IF v3 data-storage rules, raw API telemetry is never persisted permanently). Live/API landing rate checks run through the **OryxGate cache** on demand.
 
 ---
 
@@ -95,21 +95,47 @@ If a pilot claims a plane and doesn't fly it within the time limit, it automatic
 
 ---
 
-## 4. Cargo Statuses & Drop-Off Rule
+## 4. Cargo Statuses, Flight Lifecycles & Drop-Off Rules
 
-Every active pallet uses **3 simple statuses**:
+### A. Pallet Statuses (`cargo_v2_pallets`)
+| Status | Location Columns | What It Means |
+| :--- | :--- | :--- |
+| **`OPEN`** | `current_icao = 'OTHH'`, fleet/slot = `NULL` | Sitting in the airport warehouse, available for any pilot. |
+| **`RESERVED`** | `current_icao = 'OTHH'`, fleet/slot = `NULL` | Booked/held by a specific pilot (max **60 pallets** total per pilot, **7-day** limit). |
+| **`IN_PLANE`** | `current_icao = NULL`, `current_fleet_id`, `current_slot_code` (`MD-01`..`MD-27` / `LD-01`..`LD-10`) | Loaded inside a specific aircraft deck slot (hidden from warehouse views; DB enforces `UNIQUE(current_fleet_id, current_slot_code)`). |
+| **`DELIVERED`** | `current_icao = destination_icao`, fleet/slot = `NULL` | Unloaded at its final destination after PIREP approval. |
+| **`EXPIRED`** | Last airport ICAO | Past `expires_at` before delivery. |
 
-| Status | What It Means |
-| :--- | :--- |
-| **`OPEN`** | Sitting in the airport warehouse, available for any pilot. |
-| **`RESERVED`** | Booked/held by a specific pilot (max **60 pallets** total per pilot, **7-day** limit). |
-| **`IN_PLANE`** | Loaded inside a specific aircraft. |
+### B. Standardized Slot Code Format
+- **Always use `MD-01`..`MD-27`** (Main Deck) and **`LD-01`..`LD-10`** (Lower Deck) everywhere across `cargo_v2_pallets.current_slot_code`, `cargo_v2_manifest_items.slot_code`, `cargo_packing.py`, and the frontend UI.
+- In `cargo_v2_pallet_events` (`from_location` / `to_location`), combine as `<REG>_<SLOT>` (e.g., `A7-BFA_MD-12`, `A7-BFA_LD-03`).
 
-*(Once a pallet is delivered or expires, it moves to history/archived so active warehouse views stay clean.)*
+### C. Manifest / Leg Statuses (`cargo_v2_manifests`)
+| Status | Meaning | Trigger |
+| :--- | :--- | :--- |
+| **`LOADING`** | Pilot claimed plane and is loading pallets onto the deck | Auto-created when manifest opens / first pallet is loaded |
+| **`IN_FLIGHT`** | Plane has departed with this manifest's cargo | Pilot clicks **Confirm Load / Depart** *(optional `LIVE`: OryxGate `TAKEOFF` event)* |
+| **`AWAITING_PIREP`** | Landed; waiting for PIREP approval before unloading | Pilot files PIREP (`departure_pirep_id` / `arrival_pirep_id` saved) *(or OryxGate `LANDING` event)* |
+| **`COMPLETED`** | PIREP(s) approved & cargo unloaded (`DELIVERED` / `DROPPED_OPEN` / `CARRIED_OVER`) | Staff approves PIREP & pilot unloads; frame returns to `READY` |
+| **`CANCELLED`** | Aborted before departure | Pilot cancels or `6h`/`12h` claim expires; pallets return to `OPEN` / `RESERVED` |
 
-### Drop-Off Rule
-- A pilot **cannot** drop cargo off at an airport if they want to keep it private/locked.
-- If a pallet is unloaded or dropped off at an airport (short of its destination), it goes back to **`OPEN`** so other pilots can pick it up.
+### C. Unified `schedule_id` (`LIVE` & `VIRTUAL`)
+- **`LIVE` mode:** Uses the real IF v3 `Schedule.id` (UUID) created via OryxGate (`flightType: 3` Cargo, `isTimeless: true`).
+- **`VIRTUAL` mode:** Uses a generated local ID (e.g., `v-sch-00001`) stored in the exact same `schedule_id` column.
+
+### D. Direct, Hub & Multi-Stop Chain Flights
+Every flight leg is **1 manifest** with its own `schedule_id`, and every pallet tracks its own `destination_icao`:
+- **Direct (`KLAX → LEMD`):** 1 manifest; pallets deliver at `LEMD`.
+- **Hub Round-Trip (`OTHH → EGLL → OTHH`):** 2 manifests; outbound delivers to `EGLL`, return loads `OTHH`-bound cargo (supported by `hub_destination_weight`).
+- **Multi-Stop Chain (`OTHH → LEMD → KPAE → NZAA → OTHH`):** After PIREP approval at each stop, pallets matching the arrival airport become `DELIVERED`. Through-cargo **stays `IN_PLANE`** (recorded as `CARRIED_OVER` in `cargo_v2_manifest_items` so every leg keeps an accurate historical loadsheet) — or can be unloaded early back to `OPEN`.
+
+### E. Drop-Off, Snapshot & 3-Month Retention Rules
+- A pilot **cannot** drop cargo off at an airport if they want to keep it private/locked. Unloading short of `destination_icao` returns the pallet to **`OPEN`** at the new airport (`current_icao = new_icao`, `current_fleet_id = NULL`, `current_slot_code = NULL`, `current_manifest_id = NULL`).
+- **Frozen Manifest Snapshots:** `total_pallets`, `total_weight_kg`, and `has_notoc` are frozen on `cargo_v2_manifests` when a leg departs/completes so historical pilot tonnage and leg stats **never zero out** when old pallets are deleted.
+- **Single-Table Retention:** Finished (`DELIVERED` or `EXPIRED`) pallets stay in `cargo_v2_pallets` for **3 months from `COALESCE(delivered_at, updated_at)`** (NOT `created_at`, so a non-expiring `QR General` pallet isn't purged days after delivery). `ON DELETE CASCADE` on `cargo_v2_manifest_items.pallet_id` and `cargo_v2_pallet_events.pallet_id` automatically purges matching child rows.
+- **Backend Guard Reminders:**
+  - When `slots_required > 1` is eventually enabled, `cargo_packing.py` must check adjacent occupied slots (since `UNIQUE(manifest_id, slot_code)` only blocks the first slot).
+  - When the `6h`/`12h` claim auto-release timer fires on a `LOADING` manifest, only return newly loaded pallets to `OPEN`/`RESERVED` — **do not** dump `CARRIED_OVER` through-cargo from a previous chain leg.
 
 ---
 
