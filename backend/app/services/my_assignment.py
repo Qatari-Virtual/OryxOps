@@ -39,7 +39,7 @@ class AssignmentOut(BaseModel):
     aircraft_icao: str | None = None
     aircraft_name: str | None = None
     livery_name: str | None = None
-    # Two legs only, until the takeoff guard closes its monitor (ISO 8601 UTC)
+    # Two legs or more, until the takeoff guard closes its monitor (ISO 8601 UTC)
     takeoff_deadline_at: str | None = None
     legs: list[AssignmentLegOut] = Field(default_factory=list)
 
@@ -50,7 +50,9 @@ class MyAssignmentResponse(BaseModel):
 
 
 def _in_flying_order(legs: list[OrganizationScheduleData]) -> list[OrganizationScheduleData]:
-    """Schedules have no times: swap only when the chain is unambiguous."""
+    """Schedules have no times: swap two only when the chain is unambiguous."""
+    if len(legs) > 2:
+        return sorted(legs, key=lambda leg: leg.sequence or 0)
     if len(legs) == 2:
         first, second = legs
         if (
@@ -118,8 +120,8 @@ async def _route_duration(db: AsyncSession, leg: OrganizationScheduleData) -> in
 async def _takeoff_deadline(
     db: AsyncSession, legs: list[OrganizationScheduleData]
 ) -> str | None:
-    """The deadline the takeoff guard enforces on a 2-leg assignment."""
-    if len(legs) != 2:
+    """The deadline the takeoff guard enforces on a multi-leg assignment."""
+    if len(legs) < 2:
         return None
     result = await db.execute(
         select(GroundTakeoffMonitorState).where(
@@ -195,7 +197,7 @@ async def get_my_assignment(
 
     registration = mine[0].registration.strip().upper()
     legs = _in_flying_order(
-        [s for s in mine if s.registration.strip().upper() == registration][:2]
+        [s for s in mine if s.registration.strip().upper() == registration]
     )
 
     aircraft = await _aircraft_type(db, oryxgate, registration)

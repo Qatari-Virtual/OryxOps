@@ -16,6 +16,8 @@ from app.services.assignment import (
     ReleaseAirframeRequest,
     ReleaseAirframeResponse,
     claim_airframe,
+    claim_round_trip,
+    take_over_flight,
     release_airframe,
 )
 from app.services.my_assignment import MyAssignmentResponse, get_my_assignment
@@ -76,6 +78,16 @@ async def read_my_assignment(
         raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
 
 
+@router.post("/{aircraft_id}/takeover", response_model=ClaimAirframeResponse)
+async def take_over_fleet_flight(
+    aircraft_id: str,
+    pilot: Pilot = Depends(get_current_pilot),
+    oryxgate: OryxGateClient = Depends(get_oryxgate_client),
+) -> ClaimAirframeResponse:
+    """Take over a flight that has been stopped in the air for 6 hours."""
+    return await take_over_flight(oryxgate, pilot, aircraft_id)
+
+
 @router.post("/{aircraft_id}/claim", response_model=ClaimAirframeResponse)
 async def claim_fleet_airframe(
     aircraft_id: str,
@@ -86,6 +98,8 @@ async def claim_fleet_airframe(
 ) -> ClaimAirframeResponse:
     """Atomically claim an airframe in the local DB and OryxGate."""
     payload = body or ClaimAirframeRequest()
+    if payload.schedule_ids:
+        return await claim_round_trip(oryxgate, pilot, aircraft_id, payload.schedule_ids)
     return await claim_airframe(
         db,
         oryxgate,

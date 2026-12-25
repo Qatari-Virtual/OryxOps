@@ -105,7 +105,7 @@ export default function Dashboard() {
       ) : mine.data !== undefined ? (
         current ? (
           <div className="space-y-4">
-            {current.takeoffDeadlineAt && current.legs.length === 2 && !airborne && (
+            {current.takeoffDeadlineAt && current.legs.length >= 2 && !airborne && (
               <TakeoffTimer deadline={current.takeoffDeadlineAt} />
             )}
             <FlightAssignment
