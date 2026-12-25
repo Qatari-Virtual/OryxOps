@@ -6,6 +6,7 @@ import {
   RiArrowRightUpLine,
   RiExternalLinkLine,
   RiFlightTakeoffLine,
+  RiPlaneFill,
 } from "@remixicon/react";
 import * as Flags from "country-flag-icons/react/3x2";
 
@@ -41,6 +42,8 @@ function aircraftPhoto(
 export interface LegStatus {
   status: FlightStatus;
   statusLabel: string;
+  /** Percent of the route flown, when airborne and known. */
+  progress?: number | null;
 }
 
 export interface FlightAssignmentProps {
@@ -173,7 +176,22 @@ function Airport({
   );
 }
 
-function Timeline({ seconds }: { seconds: number | null }) {
+/** Distance flown, drawn on the time bar, so it is an approximation of the time position. */
+function ProgressMarker({ percent }: { percent: number }) {
+  const clamped = Math.min(100, Math.max(0, percent));
+  return (
+    <span
+      role="img"
+      aria-label={`${Math.round(clamped)}% of the route flown`}
+      className="absolute top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full bg-card p-0.5 text-primary shadow ring-1 ring-border"
+      style={{ left: `${clamped}%` }}
+    >
+      <RiPlaneFill className="size-4 rotate-90" aria-hidden="true" />
+    </span>
+  );
+}
+
+function Timeline({ seconds, progress }: { seconds: number | null; progress?: number | null }) {
   if (seconds === null) {
     return (
       <RiArrowRightLine
@@ -220,19 +238,22 @@ function Timeline({ seconds }: { seconds: number | null }) {
       </p>
 
       {/* Segment widths are proportional to their time. */}
-      <div
-        data-testid="timeline-bar"
-        className="flex h-1.5 gap-0.5"
-        aria-hidden="true"
-      >
-        {phases.map((phase) => (
-          <span
-            key={phase.name}
-            data-phase={phase.name}
-            className={`min-w-1.5 basis-0 rounded-full ${phase.bar}`}
-            style={{ flexGrow: phase.minutes }}
-          />
-        ))}
+      <div className="relative">
+        <div
+          data-testid="timeline-bar"
+          className="flex h-1.5 gap-0.5"
+          aria-hidden="true"
+        >
+          {phases.map((phase) => (
+            <span
+              key={phase.name}
+              data-phase={phase.name}
+              className={`min-w-1.5 basis-0 rounded-full ${phase.bar}`}
+              style={{ flexGrow: phase.minutes }}
+            />
+          ))}
+        </div>
+        {progress != null && <ProgressMarker percent={progress} />}
       </div>
 
       <ol
@@ -279,7 +300,8 @@ function LegState({ status, statusLabel }: LegStatus) {
       }`}
     >
       <Icon className="size-4" aria-hidden="true" />
-      {statusLabel}
+      {/* Icon only on phones for Airborne: the plane on the timeline says it too. */}
+      <span className={stopped ? undefined : "sr-only sm:not-sr-only"}>{statusLabel}</span>
     </p>
   );
 }
@@ -378,7 +400,7 @@ export function FlightAssignment({
             />
             {/* Below both airports on phones, between them from md up. */}
             <div className="order-last col-span-2 -mt-2 min-w-0 md:mt-0 md:order-none md:col-span-1 md:pb-2">
-              <Timeline seconds={leg.durationSeconds} />
+              <Timeline seconds={leg.durationSeconds} progress={statuses[index]?.progress} />
             </div>
             <Airport
               code={leg.arrival}

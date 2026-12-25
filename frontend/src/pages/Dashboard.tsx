@@ -38,14 +38,18 @@ function getLegStatus(
   if (index === 0 && alert?.type === "stopped_at_tod" && alert.registration === current.registration) {
     return { status: "stopped" as const, statusLabel: "Stopped" };
   }
-  const flying = flights.some(
+  const flying = flights.find(
     (flight) =>
       flight.isActivelyFlying &&
       flight.registration === current.registration &&
       flight.destinationIcao === leg.arrival,
   );
   return flying
-    ? { status: "airborne" as const, statusLabel: "Airborne" }
+    ? {
+        status: "airborne" as const,
+        statusLabel: "Airborne",
+        progress: flying.routeProgressPercent,
+      }
     : { status: "parked" as const, statusLabel: "Scheduled" };
 }
 
