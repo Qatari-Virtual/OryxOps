@@ -9,9 +9,9 @@ import {
   RiFlightTakeoffLine,
   RiPlaneFill,
 } from "@remixicon/react";
-import * as Flags from "country-flag-icons/react/3x2";
 
 import type { FlightStatus } from "@/components/ui/status-pill";
+import { Airport } from "@/components/ops/Airport";
 import type { AssignedLeg, CurrentAssignment } from "@/types/ops";
 
 const PHOTOS = import.meta.glob<string>("../../assets/aircraft-photos/*.webp", {
@@ -21,10 +21,13 @@ const PHOTOS = import.meta.glob<string>("../../assets/aircraft-photos/*.webp", {
 });
 
 /** Side views. Most are Qatar paint, so other airlines get none. */
-function aircraftPhoto(
+export function aircraftPhoto(
   type: string | null,
-  livery: string | null
+  livery: string | null,
+  name?: string | null
 ): string | undefined {
+  // Crew Center's newer 787-9 entries are told apart by name, so the name decides.
+  if (name?.includes("787-9")) type = "B789";
   if (!type) return undefined;
   if (type !== "CL35" && livery && !/generic|qatar|amiri|retro/i.test(livery))
     return undefined;
@@ -52,7 +55,7 @@ export interface FlightAssignmentProps {
   flyIn?: boolean;
 }
 
-function formatDuration(seconds: number): string {
+export function formatDuration(seconds: number): string {
   const minutes = Math.round(seconds / 60);
   return `${Math.floor(minutes / 60)}h ${String(minutes % 60).padStart(
     2,
@@ -109,69 +112,6 @@ function flightAwareUrl(leg: AssignedLeg): string {
   return `https://www.flightaware.com/live/findflight?${params}`;
 }
 
-function countryName(code: string): string {
-  return new Intl.DisplayNames(["en"], { type: "region" }).of(code) ?? code;
-}
-
-/** As tall as the ICAO code and city beside it; flush with the card edge, rounded inwards. */
-function Flag({
-  country,
-  arrival,
-}: {
-  country: string | null;
-  arrival: boolean;
-}) {
-  const Svg = country
-    ? (Flags as Record<string, Flags.FlagComponent>)[country]
-    : undefined;
-  if (!country || !Svg) return null;
-
-  return (
-    <Svg
-      title={countryName(country)}
-      className={`block h-12 w-14 shrink-0 shadow-sm ring-1 ring-foreground/20 sm:h-16 sm:w-24 ${
-        arrival
-          ? "-mr-4 rounded-l-xl md:-mr-3 md:rounded-bl-none md:rounded-br-2xl"
-          : "-ml-4 rounded-r-xl md:-ml-3 md:rounded-br-none md:rounded-bl-2xl"
-      }`}
-      preserveAspectRatio="xMidYMid slice"
-    />
-  );
-}
-
-function Airport({
-  code,
-  city,
-  country,
-  arrival = false,
-}: {
-  code: string;
-  city: string | null;
-  country: string | null;
-  arrival?: boolean;
-}) {
-  // Departure on the left; the arrival mirrors it on the right.
-  return (
-    <div
-      className={`flex min-w-0 items-center gap-2 sm:gap-3 ${
-        arrival ? "flex-row-reverse text-right" : ""
-      }`}
-    >
-      <Flag country={country} arrival={arrival} />
-      <div className="min-w-0 md:max-w-44">
-        <p className="text-2xl font-bold leading-none tracking-tight text-foreground sm:text-3xl">
-          {code}
-        </p>
-        {city && (
-          <p className="mt-1 font-[family-name:var(--font-artistic)] text-2xl leading-tight text-primary">
-            {city}
-          </p>
-        )}
-      </div>
-    </div>
-  );
-}
-
 const clock = (ms: number) => `${new Date(ms).toISOString().slice(11, 16)}z`;
 
 /** Re-renders the in-flight times as the clock moves. */
@@ -217,6 +157,30 @@ function ProgressMarker({ percent }: { percent: number }) {
     >
       <RiPlaneFill className="size-4 rotate-90" aria-hidden="true" />
     </span>
+  );
+}
+
+/** The same bar for a flight left at its top of descent: only the landing is still to fly. */
+export function LandingTimeline({ seconds }: { seconds: number }) {
+  const { topOfDescent } = flightPhases(seconds);
+  const toLand = shortDuration(Math.round(seconds / 60) - topOfDescent);
+
+  return (
+    <div className="min-w-0 space-y-2 text-center">
+      <p className="whitespace-nowrap text-xs font-bold text-amber-600 sm:text-sm dark:text-amber-400">Landing only</p>
+      {/* Not to scale: a long flight's descent would be too short to see. */}
+      <div className="relative flex h-1.5 gap-0.5" aria-hidden="true">
+        <span className="basis-0 grow-[7] rounded-full bg-muted-foreground/25" />
+        <span className="basis-0 grow-[3] rounded-full bg-amber-500" />
+        <span className="absolute left-[70%] top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full bg-card p-0.5 text-amber-600 shadow ring-1 ring-amber-500">
+          <RiPlaneFill className="size-4 rotate-90" />
+        </span>
+      </div>
+      <p className="flex items-center justify-center gap-0.5 whitespace-nowrap text-xs font-semibold tabular-nums text-amber-600 sm:justify-end sm:gap-1 dark:text-amber-400">
+        <RiArrowRightDownLine className="size-4" aria-hidden="true" />
+        {toLand} to land
+      </p>
+    </div>
   );
 }
 
@@ -422,7 +386,7 @@ export function FlightAssignment({
   const { registration, aircraftIcao, aircraftName, liveryName, legs } =
     assignment;
   const type = aircraftIcao && aircraftIcao !== "XXXX" ? aircraftIcao : null;
-  const photo = aircraftPhoto(type, liveryName);
+  const photo = aircraftPhoto(type, liveryName, aircraftName);
   const airborne = statuses.some((leg) => leg.status === "airborne");
 
   return (

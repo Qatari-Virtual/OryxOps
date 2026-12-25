@@ -17,7 +17,10 @@ from app.schemas.telemetry import (
     ActiveScheduleData,
     LiveAircraft,
     LiveFleetData,
-    OryxGateMeta,
+    FleetSchedulesData,
+    OrganizationScheduleData,
+    PilotData,
+    ScheduleCrewData,
     StoppedAircraft,
     StoppedFleetData,
 )
@@ -46,25 +49,15 @@ class _FakeResult:
 
 
 class FakeAsyncDB:
-    """Minimal async DB stub returning pre-configured query result batches in order."""
+    """Answers the two Crew Center lookups: aircraft types and route durations."""
 
-    def __init__(self, *, aircraft=None, schedules=None, bookings=None):
-        self._batches = [
-            aircraft or [],
-            schedules or [],
-            bookings or [],
-        ]
-        self._index = 0
-        self.executed_statements = []
+    def __init__(self, *, types=(), routes=()):
+        self.types = list(types)
+        self.routes = list(routes)
 
     async def execute(self, statement):
-        self.executed_statements.append(statement)
-        if self._index < len(self._batches):
-            items = self._batches[self._index]
-            self._index += 1
-        else:
-            items = []
-        return _FakeResult(items)
+        name = statement.column_descriptions[0]["entity"].__name__
+        return _FakeResult(self.types if name == "Aircraft" else self.routes)
 
 
 def _make_app(mock_client, db: FakeAsyncDB) -> FastAPI:
@@ -83,75 +76,46 @@ def _make_app(mock_client, db: FakeAsyncDB) -> FastAPI:
     return app
 
 
-def _db_aircraft(
-    *,
-    id: int,
-    registration: str,
-    icao: str,
-    name: str,
-    liveryname: str = "Qatar Airways",
-    current_airport: str = "OTHH",
-    home_base: str = "OTHH",
-    if_aircraft_id: str | None = None,
-):
-    return SimpleNamespace(
-        id=id,
+def _plane(registration, *, state="ON_GROUND", on_ground=True, stopped=False, livery="l-a359"):
+    return LiveAircraft(
+        aircraft_id=f"if-{registration}",
         registration=registration,
-        if_aircraft_id=if_aircraft_id,
-        current_airport=current_airport,
-        home_base=home_base,
-        aircraft_type=SimpleNamespace(
-            icao=icao,
-            name=name,
-            liveryname=liveryname,
-        ),
+        livery_content_id=livery,
+        state=state,
+        is_on_ground=on_ground,
+        is_stopped=stopped,
     )
 
 
-def _db_schedule(
-    *,
-    id: int,
-    aircraft_id: int,
-    departure: str,
-    arrival: str,
-    flight_number: str,
-    scheduled_departure: datetime,
-    scheduled_arrival: datetime,
-    status: str = "approved",
-    actual_arrival: datetime | None = None,
-):
-    return SimpleNamespace(
-        id=id,
-        aircraft_id=aircraft_id,
-        departure=departure,
-        arrival=arrival,
-        flight_number=flight_number,
-        scheduled_departure=scheduled_departure,
-        scheduled_arrival=scheduled_arrival,
+def _leg(registration, sequence, departure="OTHH", arrival="LOWW", *, crew=(), status="Scheduled"):
+    return OrganizationScheduleData(
+        id=f"s-{registration}-{sequence}",
+        aircraft_id=f"if-{registration}",
+        registration=registration,
+        callsign=f"QR{sequence}",
+        origin_icao=departure,
+        destination_icao=arrival,
         status=status,
-        actual_arrival=actual_arrival,
+        crew=[ScheduleCrewData(user_id=u) for u in crew],
+        sequence=sequence,
     )
 
 
-def _db_booking(
-    *,
-    id: int,
-    schedule_id: int,
-    status: str = "booked",
-    departure_pilot_id: int | None = 42,
-    arrival_pilot_id: int | None = None,
-    released_at: datetime | None = None,
-    released_by: int | None = None,
-):
-    return SimpleNamespace(
-        id=id,
-        schedule_id=schedule_id,
-        status=status,
-        departure_pilot_id=departure_pilot_id,
-        arrival_pilot_id=arrival_pilot_id,
-        released_at=released_at,
-        released_by=released_by,
+def _client(*, planes, schedules=(), stopped=()):
+    client = AsyncMock()
+    client.get_live_fleet.return_value = LiveFleetData(aircraft=list(planes))
+    client.get_stopped_fleet.return_value = StoppedFleetData(
+        count=len(stopped), stopped_aircraft=list(stopped)
     )
+    client.get_fleet_schedules.return_value = FleetSchedulesData(schedules=list(schedules))
+    return client
+
+
+def _fetch(client, db=None, query=""):
+    app = _make_app(client, db or FakeAsyncDB())
+    response = TestClient(app).get(f"/api/v1/fleet/available{query}")
+    assert response.status_code == 200, response.text
+    return response.json()["aircraft"]
 
 
 class AvailabilityApiTests(unittest.TestCase):
@@ -179,207 +143,134 @@ class AvailabilityApiTests(unittest.TestCase):
                     self.assertNotIn(banned, mod)
             self.assertNotIn("api.infiniteflight.com", source)
 
-    def test_excludes_aircraft_with_claimed_next_route(self):
-        now = datetime.now(timezone.utc)
-        mock_client = AsyncMock()
-        mock_client.get_live_fleet.return_value = LiveFleetData(
-            meta=OryxGateMeta(cached=False, timestamp="2026-12-17T12:00:00Z"),
-            aircraft=[
-                LiveAircraft(
-                    aircraft_id="if-1",
-                    registration="A7-APA",
-                    state="PARKED",
-                    is_on_ground=True,
-                    is_stopped=False,
-                ),
-                LiveAircraft(
-                    aircraft_id="if-2",
-                    registration="A7-APB",
-                    state="PARKED",
-                    is_on_ground=True,
-                    is_stopped=False,
-                ),
+    def test_offers_round_trips_that_end_at_the_hub(self):
+        client = _client(
+            planes=[_plane("A7-APA"), _plane("A7-APB")],
+            schedules=[
+                _leg("A7-APA", 1, "OTHH", "KJFK", crew=["someone"]),
+                _leg("A7-APA", 2, "KJFK", "OTHH", crew=["someone"]),
+                _leg("A7-APA", 3, "OTHH", "LOWW"),
+                _leg("A7-APA", 4, "LOWW", "OTHH"),
+                _leg("A7-APA", 5, "OTHH", "EGLL"),
+                _leg("A7-APA", 6, "EGLL", "OTHH", status="Cancelled"),
+                _leg("A7-APA", 7, "OTHH", "OMDB"),
+                _leg("A7-APA", 8, "OMDB", "OTHH"),
+                # Only an outbound with no way home.
+                _leg("A7-APB", 1, "OTHH", "LOWW"),
             ],
         )
-        mock_client.get_stopped_fleet.return_value = StoppedFleetData(
-            count=0,
-            stopped_aircraft=[],
+
+        items = _fetch(client)
+
+        self.assertEqual([i["registration"] for i in items], ["A7-APA"])
+        trips = items[0]["trips"]
+        self.assertEqual(
+            [[leg["schedule_id"] for leg in trip["legs"]] for trip in trips],
+            [["s-A7-APA-3", "s-A7-APA-4"], ["s-A7-APA-7", "s-A7-APA-8"]],
+        )
+        self.assertEqual(trips[0]["flights_ahead"], 2)
+        self.assertEqual(trips[0]["legs"][0]["departure_city"], "Doha")
+
+    def test_a_four_leg_rotation_home_is_one_trip(self):
+        client = _client(
+            planes=[_plane("A7BFA")],
+            schedules=[
+                _leg("A7BFA", 1, "OTHH", "WMKK"),
+                _leg("A7BFA", 2, "WMKK", "UACC"),
+                _leg("A7BFA", 3, "UACC", "VHHH"),
+                _leg("A7BFA", 4, "VHHH", "OTHH"),
+            ],
         )
 
-        db = FakeAsyncDB(
-            aircraft=[
-                _db_aircraft(id=1, registration="A7-APA", icao="A359", name="Airbus A350-900", current_airport="OTHH"),
-                _db_aircraft(id=2, registration="A7-APB", icao="A359", name="Airbus A350-900", current_airport="OTHH"),
+        trips = _fetch(client)[0]["trips"]
+
+        self.assertEqual([len(trip["legs"]) for trip in trips], [4])
+
+    def test_orders_by_flights_ahead_and_leaves_out_flying_and_retired(self):
+        def pair(reg, first):
+            return [_leg(reg, first, "OTHH", "LOWW"), _leg(reg, first + 1, "LOWW", "OTHH")]
+
+        client = _client(
+            planes=[
+                _plane("A7-APA"),
+                _plane("A7-APB"),
+                _plane("A7-APC", state="IN_FLIGHT", on_ground=False),
+                _plane("A7BFC"),
             ],
             schedules=[
-                _db_schedule(
-                    id=10,
-                    aircraft_id=1,
-                    departure="OTHH",
-                    arrival="EGLL",
-                    flight_number="QR001",
-                    scheduled_departure=now + timedelta(hours=1),
-                    scheduled_arrival=now + timedelta(hours=8),
-                ),
-                _db_schedule(
-                    id=20,
-                    aircraft_id=2,
-                    departure="OTHH",
-                    arrival="OMDB",
-                    flight_number="QR1002",
-                    scheduled_departure=now + timedelta(hours=2),
-                    scheduled_arrival=now + timedelta(hours=3),
-                ),
-            ],
-            bookings=[
-                _db_booking(id=100, schedule_id=10, status="booked", departure_pilot_id=55),
+                _leg("A7-APA", 1, crew=["x"]),
+                *pair("A7-APA", 2),
+                *pair("A7-APB", 1),
+                *pair("A7-APC", 1),
+                *pair("A7BFC", 1),
             ],
         )
 
-        client = TestClient(_make_app(mock_client, db))
-        res = client.get("/api/v1/fleet/available")
+        self.assertEqual([i["registration"] for i in _fetch(client)], ["A7-APB", "A7-APA"])
 
-        self.assertEqual(res.status_code, 200)
-        mock_client.get_live_fleet.assert_awaited_once()
-        mock_client.get_stopped_fleet.assert_awaited_once()
-
-        body = res.json()
-        self.assertEqual(body["count"], 1)
-        self.assertEqual(len(body["aircraft"]), 1)
-        self.assertEqual(body["aircraft"][0]["registration"], "A7-APB")
-        self.assertEqual(body["aircraft"][0]["next_schedule"]["flight_number"], "QR1002")
-        self.assertFalse(body["aircraft"][0]["released_from_stopped"])
-
-    def test_flags_aircraft_recently_released_from_stopped_tod(self):
-        now = datetime.now(timezone.utc)
-        mock_client = AsyncMock()
-        mock_client.get_live_fleet.return_value = LiveFleetData(
-            aircraft=[
-                LiveAircraft(
-                    aircraft_id="if-stopped",
-                    registration="A7-BAB",
-                    state="STOPPED",
-                    is_on_ground=False,
-                    is_stopped=True,
-                ),
-                LiveAircraft(
-                    aircraft_id="if-parked",
-                    registration="A7-APC",
-                    state="PARKED",
-                    is_on_ground=True,
-                    is_stopped=False,
-                ),
-            ],
-        )
-        mock_client.get_stopped_fleet.return_value = StoppedFleetData(
-            count=1,
-            stopped_aircraft=[
+    def test_lists_stopped_aircraft_first(self):
+        client = _client(
+            planes=[_plane("A7-APA"), _plane("A7-APZ", state="STOPPED", on_ground=False, stopped=True)],
+            schedules=[_leg("A7-APA", 1, "LOWW", "OTHH")],
+            stopped=[
                 StoppedAircraft(
-                    aircraft_id="if-stopped",
-                    registration="A7-BAB",
+                    aircraft_id="if-A7-APZ",
+                    registration="A7-APZ",
                     stopped_at_tod=True,
-                ),
+                    stopped_display_time="7.0h ago",
+                    stopped_duration_seconds=7 * 3600,
+                    last_pilot=PilotData(username="Hamza"),
+                    active_schedule=ActiveScheduleData(origin_icao="OTHH", destination_icao="LOWW", callsign="QR9"),
+                )
             ],
         )
 
-        db = FakeAsyncDB(
-            aircraft=[
-                _db_aircraft(id=1, registration="A7-BAB", icao="B77W", name="Boeing 777-300ER", current_airport="OTHH"),
-                _db_aircraft(id=2, registration="A7-APC", icao="A321", name="Airbus A321neo", current_airport="OTHH"),
-            ],
-            schedules=[
-                _db_schedule(
-                    id=11,
-                    aircraft_id=1,
-                    departure="OTHH",
-                    arrival="KJFK",
-                    flight_number="QR701",
-                    scheduled_departure=now + timedelta(hours=1),
-                    scheduled_arrival=now + timedelta(hours=15),
+        items = _fetch(client)
+
+        self.assertEqual([i["registration"] for i in items], ["A7-APZ", "A7-APA"])
+        stopped = items[0]
+        self.assertTrue(stopped["is_stopped"] and stopped["stopped_at_tod"])
+        self.assertEqual((stopped["stopped_for"], stopped["last_pilot"]), ("7.0h ago", "Hamza"))
+        self.assertEqual(stopped["trips"][0]["legs"][0]["flight_number"], "QR9")
+
+    def test_hides_stopped_flights_that_cannot_be_taken_over_yet_or_anymore(self):
+        def stopped(reg, hours, pilot="old"):
+            return StoppedAircraft(
+                registration=reg,
+                stopped_duration_seconds=hours * 3600,
+                last_pilot=PilotData(user_id=pilot),
+                active_schedule=ActiveScheduleData(
+                    id=f"s-{reg}-1", origin_icao="OTHH", destination_icao="LOWW"
                 ),
-            ],
-            bookings=[
-                _db_booking(
-                    id=101,
-                    schedule_id=11,
-                    status="released",
-                    departure_pilot_id=None,
-                    released_at=now - timedelta(minutes=10),
-                    released_by=None,
-                ),
-            ],
-        )
-
-        client = TestClient(_make_app(mock_client, db))
-        res = client.get("/api/v1/fleet/available")
-
-        self.assertEqual(res.status_code, 200)
-        body = res.json()
-        self.assertEqual(body["count"], 2)
-        by_reg = {item["registration"]: item for item in body["aircraft"]}
-        self.assertTrue(by_reg["A7-BAB"]["released_from_stopped"])
-        self.assertFalse(by_reg["A7-APC"]["released_from_stopped"])
-
-    def test_category_search_and_hub_filters(self):
-        mock_client = AsyncMock()
-        mock_client.get_live_fleet.return_value = LiveFleetData(
-            aircraft=[
-                LiveAircraft(aircraft_id="if-w", registration="A7-ALA", state="PARKED", is_on_ground=True),
-                LiveAircraft(aircraft_id="if-n", registration="A7-AHA", state="PARKED", is_on_ground=True),
-                LiveAircraft(aircraft_id="if-c", registration="A7-BFA", state="PARKED", is_on_ground=True),
-                LiveAircraft(aircraft_id="if-away", registration="A7-ALB", state="PARKED", is_on_ground=True),
-            ],
-        )
-        mock_client.get_stopped_fleet.return_value = StoppedFleetData(count=0, stopped_aircraft=[])
-
-        def _base_db():
-            return FakeAsyncDB(
-                aircraft=[
-                    _db_aircraft(id=1, registration="A7-ALA", icao="A35K", name="Airbus A350-1000", current_airport="OTHH"),
-                    _db_aircraft(id=2, registration="A7-AHA", icao="A21N", name="Airbus A321neo", current_airport="OTHH"),
-                    _db_aircraft(
-                        id=3,
-                        registration="A7-BFA",
-                        icao="B77F",
-                        name="Boeing 777F",
-                        liveryname="Qatar Airways Cargo",
-                        current_airport="OTHH",
-                    ),
-                    _db_aircraft(id=4, registration="A7-ALB", icao="A35K", name="Airbus A350-1000", current_airport="EGLL"),
-                ],
-                schedules=[],
-                bookings=[],
             )
 
-        # Category: Widebody
-        res_wide = TestClient(_make_app(mock_client, _base_db())).get("/api/v1/fleet/available?category=Widebody")
-        self.assertEqual(res_wide.status_code, 200)
-        self.assertEqual([a["registration"] for a in res_wide.json()["aircraft"]], ["A7-ALA", "A7-ALB"])
+        regs = ["A7-NEW", "A7-OLD", "A7-GONE"]
+        client = _client(
+            planes=[_plane(r, state="STOPPED", on_ground=False, stopped=True) for r in regs],
+            schedules=[
+                _leg("A7-OLD", 1, crew=["old"]),
+                # Its crew is no longer the pilot who stopped.
+                _leg("A7-GONE", 1, crew=["rescuer"]),
+            ],
+            stopped=[stopped("A7-NEW", 5.9), stopped("A7-OLD", 6), stopped("A7-GONE", 30)],
+        )
 
-        # Category: Narrowbody
-        res_narrow = TestClient(_make_app(mock_client, _base_db())).get("/api/v1/fleet/available?category=Narrowbody")
-        self.assertEqual(res_narrow.status_code, 200)
-        self.assertEqual([a["registration"] for a in res_narrow.json()["aircraft"]], ["A7-AHA"])
+        self.assertEqual([i["registration"] for i in _fetch(client)], ["A7-OLD"])
 
-        # Category: Cargo
-        res_cargo = TestClient(_make_app(mock_client, _base_db())).get("/api/v1/fleet/available?category=Cargo")
-        self.assertEqual(res_cargo.status_code, 200)
-        self.assertEqual([a["registration"] for a in res_cargo.json()["aircraft"]], ["A7-BFA"])
+    def test_adds_crew_center_type_and_route_duration(self):
+        client = _client(planes=[_plane("A7-APA")], schedules=[_leg("A7-APA", 1, "LOWW", "OTHH")])
+        db = FakeAsyncDB(
+            types=[SimpleNamespace(ifliveryid="L-A359", icao="A359", name="Airbus A350-900", liveryname="Qatar Airways")],
+            routes=[SimpleNamespace(fltnum="QR1", duration=20400)],
+        )
 
-        # Search by registration
-        res_search_reg = TestClient(_make_app(mock_client, _base_db())).get("/api/v1/fleet/available?search=A7-BFA")
-        self.assertEqual(res_search_reg.status_code, 200)
-        self.assertEqual([a["registration"] for a in res_search_reg.json()["aircraft"]], ["A7-BFA"])
+        item = _fetch(client, db)[0]
 
-        # Search by ICAO
-        res_search_icao = TestClient(_make_app(mock_client, _base_db())).get("/api/v1/fleet/available?search=A21N")
-        self.assertEqual(res_search_icao.status_code, 200)
-        self.assertEqual([a["registration"] for a in res_search_icao.json()["aircraft"]], ["A7-AHA"])
-
-        # Hub filter (OTHH)
-        res_hub = TestClient(_make_app(mock_client, _base_db())).get("/api/v1/fleet/available?hub=OTHH")
-        self.assertEqual(res_hub.status_code, 200)
-        self.assertEqual([a["registration"] for a in res_hub.json()["aircraft"]], ["A7-ALA", "A7-AHA", "A7-BFA"])
+        self.assertEqual(
+            (item["aircraft_icao"], item["livery_name"], item["category"]),
+            ("A359", "Qatar Airways", "Widebody"),
+        )
+        self.assertEqual(item["trips"][0]["legs"][0]["duration_seconds"], 20400)
 
     def test_oryxgate_timeout_returns_504_and_error_returns_502(self):
         mock_timeout = AsyncMock()

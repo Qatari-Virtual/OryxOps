@@ -485,7 +485,7 @@ The `/` route is a single-glance home view. In order, top to bottom:
 2. **`OperationalGuardBanner`:** only when an active guard alert of type `stopped_at_tod` or `takeoff_deadline_expired` matches the pilot. An alert matches when `pilotId` equals the signed-in pilot, or it has no `pilotId` and its `registration` equals the assigned airframe. No handlers are passed, so it shows no reminder or force-release buttons (those belong to `TASK-7.10`).
 3. **Takeoff countdown** (`TASK-7.2`, two legs only): one line right above the legs, `Takeoff required within 01h 42m` with a timer icon, the time in tabular monospace, rounded up to the minute. Plain coloured text, no badge: amber above 30 minutes, rose at 30 or less, then `Takeoff deadline passed`. Hidden once a leg is airborne.
 4. **`FlightAssignment`** (`components/ops/FlightAssignment.tsx`): no enclosing card around the whole assignment and no section subtitles.
-   - **Airframe:** a large registration on the left, close under the page title; on the right the side view for that ICAO type (`assets/aircraft-photos/`, one `<ICAO>.webp` per type, trimmed and 900 px wide; an A332 in a cargo livery uses `A332F`). No livery or model name is written out (the photo keeps the model as its alternative text). On phones the registration spans the screen and the aircraft overlaps its lower edge, in front of it. The photos show Qatar paint, so none is shown for another airline's livery or a type without one.
+   - **Airframe:** a large registration on the left, close under the page title; on the right the side view for that ICAO type (`assets/aircraft-photos/`, one `<ICAO>.webp` per type, trimmed and 900 px wide; an A332 in a cargo livery uses `A332F`; an aircraft named `787-9`, such as `Boeing 787-9 (2026)`, uses `B789` whatever its ICAO code). No livery or model name is written out (the photo keeps the model as its alternative text). On phones the registration spans the screen and the aircraft overlaps its lower edge, in front of it. The photos show Qatar paint, so none is shown for another airline's livery or a type without one.
    - **Contrails:** while a leg is airborne, two thin sky-blue trails stream from under the aircraft towards its tail (the nose points left), behind the picture. They drift slowly; still under `prefers-reduced-motion`. None otherwise, or without a picture.
    - **Fly-in:** the aircraft enters from the right when the assignment first loads (`.animate-fly-in`), never on a refetch or when cached data is shown again. Off under `prefers-reduced-motion`.
    - **One panel per leg** (no visible "Leg 1" / "Leg 2" text; each keeps that accessible name): flight number, origin, timeline, destination, and Oryxie's two links. On phones there are no cards: legs are separated by a hairline, departure sits left and destination right with flags to the screen edges, and the timeline runs full width below them.
@@ -524,6 +524,24 @@ The `/` route is a single-glance home view. In order, top to bottom:
 **`OperationalGuardBanner`:** the action buttons appear only when their handler is passed; `stoppedMinutes={null}` when the duration is unknown (the alerts API does not report it).
 
 ---
+
+### 4.5 Available Fleet (`frontend/src/pages/Fleet.tsx`, `TASK-7.5`)
+
+The `/fleet` route: the aircraft a pilot can take, by the rules of Oryxie's "See Available Flights". Follows section 3.2 and looks like My Scheduled Flights (section 4.4). The staff registry with location sync stays at `/admin/fleet` (`pages/admin/FleetRegistry.tsx`).
+
+1. **Header:** `Available Fleet` title.
+2. **Filters:** underline `Tabs` by state (`All`, `Available`, `Queued` when every trip comes after other pilots' flights, `Stopped`, each with its count) and a `ShimmerInput` search over registration, aircraft type, airport ICAO, city and flight number.
+3. **One panel per aircraft** (hairline on phones, card from md up), in the server's order: stopped aircraft first, then by flights ahead.
+   - Large registration and the side view (same rules as 4.4). Only the aircraft type (not the livery) is written, centred over the side view (just above it on phones). Trip tabs sit under the registration, beside the picture, to keep the panel short.
+   - Stopped: only flights stopped for at least 6 hours. Amber `Stopped at TOD` with `RiAlertLine` and how long ago, then `Last pilot`. Their `Claim` takes the flight over (`POST /api/v1/fleet/{registration}/takeover`), and a refusal shows the server's reason. They use the same flight row as every card, with the dashboard's timeline bar in the middle as `Landing only`: climb and cruise greyed, the descent in amber with the plane at its start, and `30m to land` (the §4.4 estimate, not to scale). This applies to every stopped flight: a flight is only flagged stopped once it reaches TOD (`pilot-operations-domain.md`), and `stopped_at_tod` is false merely when OryxGate could not read its track. Without a route duration there is an arrow and no time.
+   - On the ground: the rotations nobody has taken. With more than one, underline tabs named after the far airport pick between them. `1 flight ahead` / `2 flights ahead` when other pilots' routes come first.
+   - A trip is listed flight by flight, one row under the other, exactly what `Claim` takes: flight number first, then departure and arrival with the flight's length above the arrow between them. Each airport is the shared `components/ops/Airport` block also used by My Scheduled Flights, in its `compact` size: flag shaped towards its text, ICAO code over the city, arrival mirrored. No large flags or route header. From `sm`, a bracket joins the rows to `Claim` beside the list (no line for a single flight); on phones `Claim` is a full-width button under it, and each row puts its flags at the screen edges with flight number and length between the airports. OryxGate schedules have no departure time, so none is shown.
+   - The registration sits at the top of the panel.
+   - `Claim`: `POST /api/v1/fleet/{registration}/claim` with every leg's `schedule_ids`; on success the pilot is taken to `/`. On `409` the panel says another pilot claimed it first; other failures show the server's reason. Both are `role="alert"` inside the panel.
+
+**States:** `Skeleton` while loading; an error with `Retry` when the request fails; `No aircraft available` / `No aircraft match` when empty.
+
+**Data:** `useGetAvailableFleetQuery` (`GET /api/v1/fleet/available`, polled every 60 s); filtering happens in the browser. A successful claim invalidates `AvailableFleet` and `ActiveBooking`.
 
 ## 5. Responsive Breakpoint Rules
 
