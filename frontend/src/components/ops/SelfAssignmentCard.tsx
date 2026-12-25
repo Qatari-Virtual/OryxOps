@@ -7,6 +7,7 @@ import {
   RiPlaneLine,
   RiShieldCheckLine,
   RiTimeLine,
+  RiTimerLine,
   RiUserLine,
 } from "@remixicon/react";
 import { QA, GB } from "country-flag-icons/react/3x2";
@@ -34,6 +35,7 @@ import {
   type FlightStatus,
 } from "@/components/ui/status-pill";
 import { HoldToConfirmButton } from "@/components/kokonut/hold-to-confirm";
+import { cn } from "@/lib/utils";
 import type { ActiveBooking, RouteLeg } from "@/types/ops";
 
 export interface SelfAssignmentPilot {
@@ -58,6 +60,8 @@ export interface SelfAssignment extends Pick<ActiveBooking, "registration" | "ho
   aircraft: string;
   /** Up to two legs in flying order. Empty when the aircraft is claimed but not booked. */
   legs: SelfAssignmentLeg[];
+  /** Shows a countdown. Leave it out for 1-leg bookings and after takeoff. */
+  takeoffDeadlineAt?: string | null;
 }
 
 export interface SelfAssignmentCardProps {
@@ -143,6 +147,43 @@ function Airport({
       <p className="mt-1 break-words text-[10px] text-muted-foreground sm:text-xs">{label}</p>
       <p className="mt-2 whitespace-nowrap text-xs font-semibold text-foreground sm:text-sm">{time}</p>
     </div>
+  );
+}
+
+const URGENT_MINUTES = 30;
+
+export function TakeoffCountdown({ deadline }: { deadline: string }) {
+  const [now, setNow] = React.useState(() => Date.now());
+
+  React.useEffect(() => {
+    const interval = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(interval);
+  }, []);
+
+  const minutesLeft = Math.max(0, Math.ceil((Date.parse(deadline) - now) / 60_000));
+  const pad = (value: number) => String(value).padStart(2, "0");
+
+  return (
+    <Badge
+      role="timer"
+      variant={minutesLeft > URGENT_MINUTES ? "tod" : "stopped"}
+      className={cn(
+        "gap-1.5 py-1",
+        minutesLeft <= URGENT_MINUTES && "bg-rose-600 text-white",
+      )}
+    >
+      <RiTimerLine className="size-4 shrink-0" aria-hidden="true" />
+      {minutesLeft > 0 ? (
+        <span>
+          Takeoff required within{" "}
+          <span className="font-mono tabular-nums">
+            {`${pad(Math.floor(minutesLeft / 60))}h ${pad(minutesLeft % 60)}m`}
+          </span>
+        </span>
+      ) : (
+        <span>Takeoff deadline passed</span>
+      )}
+    </Badge>
   );
 }
 
@@ -353,6 +394,12 @@ export function SelfAssignmentCard({
                   All times UTC
                 </span>
               </div>
+
+              {assignment.takeoffDeadlineAt && (
+                <div className="mb-3">
+                  <TakeoffCountdown deadline={assignment.takeoffDeadlineAt} />
+                </div>
+              )}
 
               {assignment.legs.length > 0 ? (
                 <div className="space-y-3">

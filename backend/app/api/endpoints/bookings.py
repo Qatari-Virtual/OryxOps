@@ -22,6 +22,7 @@ from app.services.booking_service import (
     create_booking,
     get_booking,
     get_bookings,
+    get_takeoff_deadlines,
     mark_no_show,
     take_over_booking,
     dispatch_booking,
@@ -127,7 +128,12 @@ async def list_bookings(
         ids = [int(x) for x in schedule_ids.split(",") if x.strip()]
         bookings = [b for b in bookings if b.schedule_id in ids]
 
-    return [map_booking_to_out(b) for b in bookings]
+    deadlines = await get_takeoff_deadlines(db, bookings)
+    items = [map_booking_to_out(b) for b in bookings]
+    for item in items:
+        if item.id in deadlines:
+            item.takeoff_deadline_at = f"{deadlines[item.id].isoformat()}Z"
+    return items
 
 
 @router.post("", response_model=Union[BookingOut, list[BookingOut]])

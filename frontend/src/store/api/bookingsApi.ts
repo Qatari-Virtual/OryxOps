@@ -46,6 +46,13 @@ function toActiveBooking(rows: Booking[]): ActiveBooking | null {
   const lead = active.find((row) => row.status === "dispatched") ?? active[0];
   if (!lead) return null;
 
+  const legs = active.filter(
+    (row) =>
+      row.booked_at === lead.booked_at &&
+      row.aircraft_registration === lead.aircraft_registration,
+  );
+  const deadline = legs.find((row) => row.takeoff_deadline_at)?.takeoff_deadline_at;
+
   return {
     bookingId: lead.id,
     aircraftId: null,
@@ -54,13 +61,8 @@ function toActiveBooking(rows: Booking[]): ActiveBooking | null {
     homeBase: null,
     status: lead.status,
     bookedAt: toIsoUtc(lead.booked_at),
-    legs: active
-      .filter(
-        (row) =>
-          row.booked_at === lead.booked_at &&
-          row.aircraft_registration === lead.aircraft_registration,
-      )
-      .map(toRouteLeg),
+    legs: legs.map(toRouteLeg),
+    takeoffDeadlineAt: deadline ? toIsoUtc(deadline) : null,
   };
 }
 
