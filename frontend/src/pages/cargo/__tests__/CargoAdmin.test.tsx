@@ -38,8 +38,28 @@ function renderCargoAdmin() {
 
 describe("CargoAdmin shell", () => {
   beforeEach(() => {
-    vi.spyOn(globalThis, "fetch").mockResolvedValue(
-      new Response(
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url =
+        typeof input === "string"
+          ? input
+          : input instanceof URL
+            ? input.toString()
+            : input.url;
+      if (url.includes("/admin/settings")) {
+        return new Response(
+          JSON.stringify([
+            {
+              setting_key: "generation_enabled",
+              setting_value: "1",
+              description: "Auto generation toggle",
+              updated_by_pilot_id: 1,
+              updated_at: "2026-12-25T08:20:00Z",
+            },
+          ]),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      return new Response(
         JSON.stringify({
           generation_enabled: true,
           active_pallets: 10,
@@ -57,8 +77,8 @@ describe("CargoAdmin shell", () => {
           active_templates: 24,
         }),
         { status: 200, headers: { "Content-Type": "application/json" } },
-      ),
-    );
+      );
+    });
   });
 
   afterEach(() => {
@@ -96,7 +116,7 @@ describe("CargoAdmin shell", () => {
     });
 
     expect(settingsTab).toHaveAttribute("data-state", "active");
-    expect(screen.getAllByText(/TASK-C3\.3/i).length).toBeGreaterThan(0);
+    expect(await screen.findByText("generation_enabled")).toBeInTheDocument();
 
     const fleetTab = screen.getByRole("tab", { name: "Fleet" });
     fireEvent.mouseDown(fleetTab, { button: 0 });

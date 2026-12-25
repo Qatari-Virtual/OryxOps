@@ -17,6 +17,7 @@ import {
 } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import AdminOverviewTab from "@/components/cargo/admin/AdminOverviewTab";
+import AdminSettingsTab from "@/components/cargo/admin/AdminSettingsTab";
 
 interface AdminTabSpec {
   value: string;
@@ -127,6 +128,8 @@ export default function CargoAdmin() {
           <TabsContent key={value} value={value} className="mt-0">
             {value === "overview" ? (
               <AdminOverviewTab />
+            ) : value === "settings" ? (
+              <AdminSettingsTab />
             ) : (
               <Card variant="accent-stripe">
                 <CardHeader>
