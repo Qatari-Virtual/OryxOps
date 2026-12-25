@@ -20,7 +20,11 @@ const PILOT_NAV = [
   ["Routes & Book", "/bookings"],
   ["Live Ops", "/operations"],
 ];
-const STAFF_NAV = [...PILOT_NAV, ["Guard Console", "/admin/track"]];
+const STAFF_NAV = [
+  ...PILOT_NAV,
+  ["Guard Console", "/admin/track"],
+  ["Cargo Admin", "/cargo/admin"],
+];
 
 const pilot = { callsign: "QRV123", name: "Test Pilot", has_pilot_access: true };
 

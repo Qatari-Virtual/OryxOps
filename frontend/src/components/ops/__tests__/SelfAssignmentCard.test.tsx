@@ -1,7 +1,39 @@
 
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import { SelfAssignmentCard } from "../SelfAssignmentCard";
+import { SelfAssignmentCard, TakeoffCountdown } from "../SelfAssignmentCard";
+
+describe("TakeoffCountdown", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime("2027-01-15T10:00:00Z");
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("uses tabular monospace numerals", () => {
+    render(<TakeoffCountdown deadline="2027-01-15T11:42:00Z" />);
+    expect(screen.getByRole("timer")).toHaveTextContent("Takeoff required within 01h 42m");
+    expect(screen.getByText("01h 42m")).toHaveClass("font-mono", "tabular-nums");
+  });
+
+  it("turns from amber to rose at 30 minutes, then reports the passed deadline", () => {
+    render(<TakeoffCountdown deadline="2027-01-15T10:31:00Z" />);
+    const badge = screen.getByRole("timer");
+    expect(badge).toHaveTextContent("00h 31m");
+    expect(badge).toHaveClass("text-status-tod");
+
+    act(() => void vi.advanceTimersByTime(60_000));
+    expect(badge).toHaveTextContent("00h 30m");
+    expect(badge).toHaveClass("bg-rose-600");
+    expect(badge).not.toHaveClass("text-status-tod");
+
+    act(() => void vi.advanceTimersByTime(30 * 60_000));
+    expect(badge).toHaveTextContent("Takeoff deadline passed");
+  });
+});
 
 describe("SelfAssignmentCard", () => {
   afterEach(() => {

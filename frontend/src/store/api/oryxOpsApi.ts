@@ -5,16 +5,57 @@ import {
   type FetchArgs,
   type FetchBaseQueryError,
 } from "@reduxjs/toolkit/query/react";
-
 import { BASE_URL } from "../../api/client";
 import { logout } from "../slices/authSlice";
 
-// Resolved against the page so `Request` also accepts it outside a browser (tests).
+function getStoredToken(): string | null {
+  if (typeof localStorage === "undefined") return null;
+  const token = localStorage.getItem("token");
+  if (!token || token === "undefined" || token === "null") {
+    return null;
+  }
+  return token;
+}
+
+/**
+ * Strips `undefined`, `null`, and empty-string fields before passing query params
+ * to `fetchBaseQuery` so optional filters never serialize as `?search=undefined`.
+ */
+export function cleanQueryParams(
+  params?: object | void,
+): Record<string, string | number | boolean> | undefined {
+  if (!params) return undefined;
+  const cleaned: Record<string, string | number | boolean> = {};
+  for (const [key, value] of Object.entries(params)) {
+    if (value !== undefined && value !== null && value !== "") {
+      cleaned[key] = value as string | number | boolean;
+    }
+  }
+  return Object.keys(cleaned).length > 0 ? cleaned : undefined;
+}
+
+function resolveBaseUrl(baseUrl: string): string {
+  if (/^https?:\/\//i.test(baseUrl)) {
+    return baseUrl;
+  }
+  if (
+    typeof window !== "undefined" &&
+    window.location?.origin &&
+    window.location.origin !== "null"
+  ) {
+    return `${window.location.origin}${baseUrl.startsWith("/") ? "" : "/"}${baseUrl}`;
+  }
+  return `http://localhost${baseUrl.startsWith("/") ? "" : "/"}${baseUrl}`;
+}
+
 const rawBaseQuery = fetchBaseQuery({
-  baseUrl: new URL(BASE_URL, window.location.origin).toString(),
+  baseUrl: resolveBaseUrl(BASE_URL),
   prepareHeaders: (headers, { getState }) => {
-    const { token } = (getState() as { auth: { token: string | null } }).auth;
-    if (token) headers.set("Authorization", `Bearer ${token}`);
+    const stateToken = (getState() as { auth?: { token?: string | null } })?.auth?.token;
+    const token = stateToken || getStoredToken();
+    if (token) {
+      headers.set("Authorization", `Bearer ${token}`);
+    }
     return headers;
   },
 });
@@ -30,10 +71,21 @@ const baseQuery: BaseQueryFn<string | FetchArgs, unknown, FetchBaseQueryError> =
   return result;
 };
 
-/** Base API for Phase 2+ server data. Add endpoints with `injectEndpoints`, one file per domain. */
 export const oryxOpsApi = createApi({
   reducerPath: "oryxOpsApi",
   baseQuery,
-  tagTypes: ["AvailableFleet", "ActiveBooking", "Telemetry", "ACARS", "GuardAlerts", "Schedules"],
+  tagTypes: [
+    "AvailableFleet",
+    "ActiveBooking",
+    "Telemetry",
+    "ACARS",
+    "GuardAlerts",
+    "Schedules",
+    "CargoFleet",
+    "CargoWarehouse",
+    "CargoDeck",
+    "CargoManifest",
+    "CargoAdmin",
+  ],
   endpoints: () => ({}),
 });

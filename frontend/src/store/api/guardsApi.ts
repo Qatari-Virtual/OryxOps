@@ -1,27 +1,24 @@
-import type { GuardAlert, GuardAlertType } from "@/types/ops";
 import { oryxOpsApi } from "./oryxOpsApi";
+import type { GuardAlert, GuardAlertType } from "../../types/ops";
 
-/** `GuardAlertOut` from TASK-6.8. */
-interface GuardAlertsResponse {
-  alerts: {
-    alert_id: string;
-    alert_type: GuardAlertType;
-    aircraft_id: string;
-    registration: string;
-    pilot_id: number | null;
-    pilot_callsign: string | null;
-    status: string;
-    escalates_at: string | null;
-    seconds_remaining: number;
-    last_reminded_at: string | null;
-  }[];
+interface GuardAlertOut {
+  alert_id: string;
+  alert_type: GuardAlertType;
+  aircraft_id: string;
+  registration: string;
+  pilot_id: number | null;
+  pilot_callsign: string | null;
+  status: string;
+  escalates_at: string | null;
+  seconds_remaining: number;
+  last_reminded_at: string | null;
 }
 
 export const guardsApi = oryxOpsApi.injectEndpoints({
-  endpoints: (build) => ({
-    getGuardAlerts: build.query<GuardAlert[], void>({
+  endpoints: (builder) => ({
+    getGuardAlerts: builder.query<GuardAlert[], void>({
       query: () => "/v1/guards/alerts",
-      transformResponse: (response: GuardAlertsResponse) =>
+      transformResponse: (response: { alerts: GuardAlertOut[] }) =>
         response.alerts.map((alert) => ({
           alertId: alert.alert_id,
           type: alert.alert_type,

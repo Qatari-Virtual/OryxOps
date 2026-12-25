@@ -1,0 +1,371 @@
+from datetime import datetime
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field
+
+AirportTier = Literal["HUB", "MAJOR", "SPOKE"]
+DeckRule = Literal["ANY", "MAIN_ONLY"]
+FleetMode = Literal["LIVE", "VIRTUAL", "RETIRED"]
+FleetStatus = Literal["READY", "CLAIMED", "IN_FLIGHT", "MAINTENANCE"]
+PalletStatus = Literal["OPEN", "RESERVED", "IN_PLANE", "DELIVERED", "EXPIRED"]
+ManifestStatus = Literal["LOADING", "IN_FLIGHT", "AWAITING_PIREP", "COMPLETED", "CANCELLED"]
+UnloadedAction = Literal["ONBOARD", "DELIVERED", "DROPPED_OPEN", "CARRIED_OVER"]
+LandingCheck = Literal["PENDING", "PASS", "FAIL", "NOT_SET"]
+
+
+# ---------------------------------------------------------------------------
+# Airports
+# ---------------------------------------------------------------------------
+class CargoAirportOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    icao: str
+    tier: AirportTier
+    pallet_capacity: int
+    is_active: bool
+    created_at: datetime
+    updated_at: datetime
+
+
+class CargoAirportCreate(BaseModel):
+    icao: str = Field(..., min_length=4, max_length=4)
+    tier: AirportTier = "SPOKE"
+    pallet_capacity: int = Field(50, ge=0, le=2000)
+    is_active: bool = True
+
+
+class CargoAirportUpdate(BaseModel):
+    tier: AirportTier | None = None
+    pallet_capacity: int | None = Field(None, ge=0, le=2000)
+    is_active: bool | None = None
+
+
+# ---------------------------------------------------------------------------
+# Aircraft Profiles & Fleet
+# ---------------------------------------------------------------------------
+class CargoAircraftProfileOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    type_icao: str
+    display_name: str
+    main_deck_slots: int
+    lower_deck_slots: int
+    max_payload_kg: int
+    max_range_nm: int
+    is_active: bool
+
+
+class CargoFleetOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    registration: str
+    type_icao: str
+    mode: FleetMode
+    live_aircraft_id: str | None = None
+    current_icao: str
+    status: FleetStatus
+    claimed_by_pilot_id: int | None = None
+    claimed_by_copilot_id: int | None = None
+    claimed_at: datetime | None = None
+    claim_expires_at: datetime | None = None
+    profile: CargoAircraftProfileOut | None = None
+
+
+class CargoFleetCreate(BaseModel):
+    registration: str = Field(..., min_length=2, max_length=12)
+    type_icao: str = Field("B77F", min_length=2, max_length=8)
+    mode: FleetMode = "VIRTUAL"
+    live_aircraft_id: str | None = Field(None, max_length=36)
+    current_icao: str = Field("OTHH", min_length=4, max_length=4)
+    status: FleetStatus = "READY"
+
+
+class CargoFleetUpdate(BaseModel):
+    mode: FleetMode | None = None
+    live_aircraft_id: str | None = Field(None, max_length=36)
+    current_icao: str | None = Field(None, min_length=4, max_length=4)
+    status: FleetStatus | None = None
+
+
+class CargoClaimRequest(BaseModel):
+    copilot_pilot_id: int | None = None
+
+
+# ---------------------------------------------------------------------------
+# Product Tiers & Pallet Templates
+# ---------------------------------------------------------------------------
+class CargoProductTierOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    id_prefix: str
+    name: str
+    next_seq: int
+    asset_key: str
+    deck_rule: DeckRule
+    slots_required: int
+    min_weight_kg: int
+    max_weight_kg: int
+    export_icaos: list[str] | None = None
+    expiry_days: int | None = None
+    max_landing_fpm: int | None = None
+    notoc_code: str | None = None
+    spawn_weight: int
+    is_active: bool
+
+
+class CargoProductTierUpdate(BaseModel):
+    deck_rule: DeckRule | None = None
+    slots_required: int | None = Field(None, ge=1, le=10)
+    min_weight_kg: int | None = Field(None, ge=50, le=50000)
+    max_weight_kg: int | None = Field(None, ge=50, le=50000)
+    export_icaos: list[str] | None = None
+    expiry_days: int | None = Field(None, ge=1, le=365)
+    max_landing_fpm: int | None = Field(None, ge=50, le=1000)
+    notoc_code: str | None = Field(None, max_length=16)
+    spawn_weight: int | None = Field(None, ge=0, le=1000)
+    is_active: bool | None = None
+
+
+class CargoPalletTemplateOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    product_id: int
+    display_name: str
+    image_id: str
+    deck_rule: DeckRule | None = None
+    slots_required: int | None = None
+    min_weight_kg: int | None = None
+    max_weight_kg: int | None = None
+    export_icaos: list[str] | None = None
+    is_active: bool
+
+
+class CargoPalletTemplateCreate(BaseModel):
+    product_id: int
+    display_name: str = Field(..., min_length=1, max_length=100)
+    image_id: str = Field(..., min_length=1, max_length=64)
+    deck_rule: DeckRule | None = None
+    slots_required: int | None = Field(None, ge=1, le=10)
+    min_weight_kg: int | None = Field(None, ge=50, le=50000)
+    max_weight_kg: int | None = Field(None, ge=50, le=50000)
+    export_icaos: list[str] | None = None
+    is_active: bool = True
+
+
+class CargoPalletTemplateUpdate(BaseModel):
+    display_name: str | None = Field(None, min_length=1, max_length=100)
+    image_id: str | None = Field(None, min_length=1, max_length=64)
+    deck_rule: DeckRule | None = None
+    slots_required: int | None = Field(None, ge=1, le=10)
+    min_weight_kg: int | None = Field(None, ge=50, le=50000)
+    max_weight_kg: int | None = Field(None, ge=50, le=50000)
+    export_icaos: list[str] | None = None
+    is_active: bool | None = None
+
+
+# ---------------------------------------------------------------------------
+# Pallets & Events
+# ---------------------------------------------------------------------------
+class CargoPalletOut(BaseModel):
+    pallet_id: str
+    product_id: int
+    tier_name: str
+    id_prefix: str
+    template_id: int | None = None
+    display_name: str
+    image_id: str
+    origin_icao: str
+    current_icao: str | None = None
+    current_fleet_id: int | None = None
+    current_slot_code: str | None = None
+    destination_icao: str
+    weight_kg: int
+    slots_required: int
+    effective_deck_rule: DeckRule
+    notoc_code: str | None = None
+    is_q_prime: bool
+    is_dangerous_goods: bool
+    status: PalletStatus
+    reserved_by_pilot_id: int | None = None
+    reserved_expires_at: datetime | None = None
+    current_manifest_id: int | None = None
+    expires_at: datetime | None = None
+    delivered_at: datetime | None = None
+    created_at: datetime
+    updated_at: datetime
+
+
+class CargoPalletEventOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    pallet_id: str
+    event_type: str
+    actor_pilot_id: int | None = None
+    manifest_id: int | None = None
+    from_location: str | None = None
+    to_location: str | None = None
+    note: str | None = None
+    created_at: datetime
+
+
+class CargoPalletAdminUpdate(BaseModel):
+    status: PalletStatus | None = None
+    current_icao: str | None = Field(None, min_length=4, max_length=4)
+    reserved_by_pilot_id: int | None = None
+    reserved_expires_at: datetime | None = None
+
+
+class CargoWarehouseResponse(BaseModel):
+    items: list[CargoPalletOut]
+    total: int
+    page: int
+    page_size: int
+
+
+# ---------------------------------------------------------------------------
+# Loading / Deck / Manifests
+# ---------------------------------------------------------------------------
+class CargoLoadItem(BaseModel):
+    pallet_id: str
+    slot_code: str | None = None
+
+
+class CargoLoadRequest(BaseModel):
+    items: list[CargoLoadItem] = Field(..., min_length=1, max_length=37)
+    auto_pack: bool = False
+
+
+class CargoMoveSlotRequest(BaseModel):
+    pallet_id: str
+    to_slot_code: str
+
+
+class CargoUnloadToWarehouseRequest(BaseModel):
+    pallet_ids: list[str] = Field(..., min_length=1, max_length=37)
+
+
+class CargoDepartRequest(BaseModel):
+    destination_icao: str = Field(..., min_length=4, max_length=4)
+    schedule_id: str | None = Field(None, max_length=64)
+    arrival_pilot_id: int | None = None
+
+
+class CargoCompleteRequest(BaseModel):
+    arrival_icao: str = Field(..., min_length=4, max_length=4)
+    landing_fpm: int | None = None
+    departure_pirep_id: int | None = None
+    arrival_pirep_id: int | None = None
+    carry_over_pallet_ids: list[str] = Field(default_factory=list)
+
+
+class CargoManifestItemOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    manifest_id: int
+    pallet_id: str
+    slot_code: str
+    slots_required: int
+    unloaded_action: UnloadedAction
+    landing_check: LandingCheck
+    created_at: datetime
+
+
+class CargoManifestOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    schedule_id: str
+    fleet_id: int
+    mode: Literal["LIVE", "VIRTUAL"]
+    departure_pilot_id: int
+    arrival_pilot_id: int
+    origin_icao: str
+    destination_icao: str
+    status: ManifestStatus
+    total_pallets: int
+    total_weight_kg: int
+    has_notoc: bool
+    landing_fpm: int | None = None
+    departure_pirep_id: int | None = None
+    arrival_pirep_id: int | None = None
+    departed_at: datetime | None = None
+    arrived_at: datetime | None = None
+    created_at: datetime
+    updated_at: datetime
+
+
+class CargoManifestDetailOut(CargoManifestOut):
+    items: list[CargoManifestItemOut] = Field(default_factory=list)
+    notoc_items: list[CargoManifestItemOut] = Field(default_factory=list)
+    total_weight_lbs: int = 0
+
+
+class CargoDeckOut(BaseModel):
+    fleet: CargoFleetOut
+    manifest: CargoManifestOut | None = None
+    main_deck_slots: list[str]
+    lower_deck_slots: list[str]
+    loaded_pallets: list[CargoPalletOut]
+    total_weight_kg: int
+    total_weight_lbs: int
+    max_payload_kg: int
+    has_notoc: bool
+
+
+# ---------------------------------------------------------------------------
+# Settings & Admin Overview
+# ---------------------------------------------------------------------------
+class CargoSettingOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    setting_key: str
+    setting_value: str
+    description: str | None = None
+    updated_by_pilot_id: int | None = None
+    updated_at: datetime
+
+
+class CargoSettingUpdate(BaseModel):
+    setting_value: str = Field(..., min_length=1, max_length=255)
+
+
+class CargoAdminOverviewOut(BaseModel):
+    generation_enabled: bool
+    active_pallets: int
+    global_active_pallet_cap: int
+    open_pallets: int
+    reserved_pallets: int
+    in_plane_pallets: int
+    delivered_pallets: int
+    expired_pallets: int
+    ready_fleet: int
+    claimed_fleet: int
+    in_flight_fleet: int
+    active_airports: int
+    active_tiers: int
+    active_templates: int
+
+
+class CargoGeneratorRunRequest(BaseModel):
+    origin_icao: str | None = Field(None, min_length=4, max_length=4)
+    batches: int | None = Field(None, ge=1, le=20)
+    ignore_paused: bool = False
+
+
+class CargoGeneratorRunOut(BaseModel):
+    batches_created: int
+    pallets_created: int
+    skipped_reason: str | None = None
+    pallet_ids: list[str] = Field(default_factory=list)
+
+
+class CargoCleanupRunOut(BaseModel):
+    reservations_released: int
+    pallets_expired: int
+    claims_auto_released: int
+    old_pallets_deleted: int

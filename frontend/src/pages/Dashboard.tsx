@@ -82,7 +82,6 @@ export default function Dashboard() {
           aircraftRegistration={alert.registration}
           escalationSecondsRemaining={alert.secondsRemaining}
           stoppedMinutes={null}
-          readOnly
         />
       )}
 

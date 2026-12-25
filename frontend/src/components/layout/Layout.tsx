@@ -3,6 +3,7 @@ import { Outlet, Link, NavLink, useLocation } from "react-router-dom";
 import {
   RiArrowLeftDoubleLine,
   RiArrowRightDoubleLine,
+  RiBox3Line,
   RiFlightTakeoffLine,
   RiMenuLine,
   RiMoonLine,
@@ -36,6 +37,7 @@ const pilotNavItems: NavItem[] = [
 
 const staffNavItems: NavItem[] = [
   { path: "/admin/track", label: "Guard Console", icon: RiShieldCheckLine },
+  { path: "/cargo/admin", label: "Cargo Admin", icon: RiBox3Line },
 ];
 
 // Tailwind `lg`, where the sidebar replaces the drawer.

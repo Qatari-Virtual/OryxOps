@@ -12,6 +12,11 @@ describe("formatEscalationCountdown", () => {
     expect(formatEscalationCountdown(0)).toBe("00:00");
   });
 
+  it("adds hours from one hour up", () => {
+    expect(formatEscalationCountdown(3599)).toBe("59:59");
+    expect(formatEscalationCountdown(5400)).toBe("01:30:00");
+  });
+
   it("does not display negative time", () => {
     expect(formatEscalationCountdown(-10)).toBe("00:00");
   });
@@ -35,6 +40,24 @@ describe("OperationalGuardBanner", () => {
     expect(screen.getByText("A7-BAB")).toBeInTheDocument();
     expect(screen.getByText(/18 minutes/)).toBeInTheDocument();
     expect(screen.getByTestId("escalation-countdown")).toHaveTextContent("12:12");
+  });
+
+  it("describes an expired takeoff deadline", () => {
+    render(
+      <OperationalGuardBanner
+        alertType="takeoff_deadline_expired"
+        escalationSecondsRemaining={0}
+      />,
+    );
+    expect(screen.getByText("TAKEOFF DEADLINE")).toBeInTheDocument();
+    expect(screen.getByText(/did not take off in time/i)).toBeInTheDocument();
+    expect(screen.queryByText("STOPPED")).not.toBeInTheDocument();
+  });
+
+  it("shows no staff actions without handlers, and no made-up duration", () => {
+    render(<OperationalGuardBanner stoppedMinutes={null} />);
+    expect(screen.queryByRole("button")).not.toBeInTheDocument();
+    expect(screen.getByText(/is stopped in flight/i)).toBeInTheDocument();
   });
 
   it("counts down once per second", () => {

@@ -250,6 +250,33 @@ To maintain visual harmony, high-contrast readability, and alignment with Qatar 
 
 ---
 
+### 3.2 Page Design Guidelines
+
+Set while designing My Scheduled Flights (section 4.4). Apply them to other pilot-facing pages.
+
+**Content**
+- Show only what the pilot acts on. No section subtitles, explanatory captions ("estimated", "assigned") or labels that repeat what is already visible ("Leg 1").
+- No summary tiles that do not help with the current task.
+- No badge or pill for the normal state. Show a state only when it matters ("Airborne", "Stopped"), as plain coloured text with an icon.
+- Prefer a symbol to a word where it reads at once (up-right arrow for climb, down-right for descent), keeping the word for screen readers.
+
+**Layout and space**
+- Compact: no large empty areas, no tall cards. Keep related things close (a heading sits right above what it names).
+- No card wrapped around other cards.
+- Phones: no card boxes. Separate items with a hairline and use the full width; images and flags may bleed to the screen edges.
+- Padding above and below a row is equal.
+- A route reads left to right on every screen: departure left, destination right, mirrored.
+
+**Type and imagery**
+- The one identifier that matters (registration) is very large and heavy; on phones it spans the screen with the aircraft overlapping it.
+- ICAO codes are large and bold. City names use `--font-artistic` in `--primary`.
+- Real artwork (the landing site's aircraft side views, country flags) instead of decorative panels, watermarks or gradients.
+- A flag flush with a card edge is rounded only on its inner top corner and the outer corner that follows the card.
+
+**Charts and motion**
+- A time bar is drawn to scale. No icon, ticks or legend dots; labels are small and quiet, with one accent colour (amber) for the action point.
+- Motion is rare: one entrance on first load (never on refetch), off under `prefers-reduced-motion`.
+
 ## 4. Component Architecture: shadcn/ui + Kokonut UI
 
 The component architecture is divided into two synergistic layers:
@@ -455,7 +482,7 @@ The authenticated shell exposes only the MVP pilot views plus one staff route (`
 The `/` route is a single-glance home view. In order, top to bottom:
 
 1. **Header:** `My Scheduled Flights` title.
-2. **`OperationalGuardBanner`:** only when an active guard alert of type `stopped_at_tod` or `takeoff_deadline_expired` matches the pilot. An alert matches when `pilotId` equals the signed-in pilot, or it has no `pilotId` and its `registration` equals the assigned airframe. Rendered with `readOnly` (no reminder or force-release controls; those belong to `TASK-7.2` and `TASK-7.10`).
+2. **`OperationalGuardBanner`:** only when an active guard alert of type `stopped_at_tod` or `takeoff_deadline_expired` matches the pilot. An alert matches when `pilotId` equals the signed-in pilot, or it has no `pilotId` and its `registration` equals the assigned airframe. No handlers are passed, so it shows no reminder or force-release buttons (those belong to `TASK-7.10`).
 3. **`FlightAssignment`** (`components/ops/FlightAssignment.tsx`): no enclosing card around the whole assignment and no section subtitles.
    - **Airframe:** a large registration on the left, close under the page title; on the right the side view for that ICAO type from the landing site (`assets/aircraft-photos/`). No livery or model name is written out (the photo keeps the model as its alternative text). On phones the registration spans the screen and the aircraft overlaps its lower edge, in front of it. The photos show Qatar paint, so none is shown for another airline's livery or a type without one.
    - **Fly-in:** the aircraft enters from the right when the assignment first loads (`.animate-fly-in`), never on a refetch or when cached data is shown again. Off under `prefers-reduced-motion`.
@@ -478,7 +505,7 @@ The `/` route is a single-glance home view. In order, top to bottom:
 | No crew assignment | "No active airframe assigned" with a `Find Available Aircraft` link to `/fleet` |
 | Assigned | Airframe and one or two legs |
 
-**Leg status pill:** `Stopped` (leg 1, matching `stopped_at_tod` alert), `Airborne` (the airframe is actively flying to that leg's arrival), otherwise `Scheduled`.
+**Leg state:** `Stopped` (leg 1, matching `stopped_at_tod` alert) or `Airborne` (the airframe is actively flying to that leg's arrival); nothing otherwise. On phones `Airborne` is an icon only.
 
 **Data (RTK Query, injected into `store/api/oryxOpsApi.ts`)**
 
@@ -490,7 +517,7 @@ The `/` route is a single-glance home view. In order, top to bottom:
 
 **Database use:** the page reads live state through OryxGate and keeps database reads to a minimum. Flight hours and aircraft type are left off until OryxGate provides them.
 
-**`OperationalGuardBanner` additions:** `alertType`, `readOnly`, `stoppedMinutes={null}` when the duration is unknown (the alerts API does not report it).
+**`OperationalGuardBanner`:** the action buttons appear only when their handler is passed; `stoppedMinutes={null}` when the duration is unknown (the alerts API does not report it).
 
 ---
 

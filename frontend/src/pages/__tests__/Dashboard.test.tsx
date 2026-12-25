@@ -219,7 +219,7 @@ describe("Dashboard (My Scheduled Flights)", () => {
 
     const banner = await screen.findByRole("alert");
     expect(banner).toHaveTextContent(/A7-ANN/);
-    expect(banner).toHaveTextContent(/stopped at top of descent/i);
+    expect(banner).toHaveTextContent(/is stopped in flight/i);
     expect(screen.getByTestId("escalation-countdown")).toHaveTextContent("12:00");
     expect(screen.queryByRole("button", { name: /force release/i })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /reminder/i })).not.toBeInTheDocument();
@@ -240,7 +240,7 @@ describe("Dashboard (My Scheduled Flights)", () => {
     });
     renderDashboard();
 
-    expect(await screen.findByRole("alert")).toHaveTextContent(/takeoff deadline has passed/i);
+    expect(await screen.findByRole("alert")).toHaveTextContent(/did not take off in time/i);
   });
 
   it("ignores alerts that belong to another pilot", async () => {

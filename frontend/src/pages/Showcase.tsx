@@ -1822,7 +1822,6 @@ export default function Showcase() {
               aircraftRegistration="A7-AJH"
               alertType="takeoff_deadline_expired"
               stoppedMinutes={null}
-              readOnly
             />
           </div>
         </section>

@@ -4,7 +4,7 @@
     "qr_general_01": {
       "tier": "Qrgeneral",
       "display_name": "General Freight Pallet",
-      "file": "qr_general_01.png"
+      "file": "qr_general_01.webp"
     },
     "qr_general_02": {
       "tier": "Qrgeneral",
@@ -24,7 +24,7 @@
     "qr_pharma_01": {
       "tier": "Qrpharma",
       "display_name": "Envirotainer Vaccines",
-      "file": "qr_pharma_01.png"
+      "file": "qr_pharma_01.webp"
     },
     "qr_pharma_02": {
       "tier": "Qrpharma",
@@ -84,7 +84,7 @@
     "qr_live_01": {
       "tier": "Qrlive",
       "display_name": "Racehorse Air Stall",
-      "file": "qr_live_01.png"
+      "file": "qr_live_01.webp"
     },
     "qr_live_02": {
       "tier": "Qrlive",
@@ -94,7 +94,7 @@
     "qr_aerospace_01": {
       "tier": "Qraerospace",
       "display_name": "Rolls-Royce Jet Engine",
-      "file": "qr_aerospace_01.png"
+      "file": "qr_aerospace_01.webp"
     },
     "qr_aerospace_02": {
       "tier": "Qraerospace",
@@ -104,7 +104,7 @@
     "qr_energylift_01": {
       "tier": "Qrenergylift",
       "display_name": "Industrial Turbine Skids",
-      "file": "qr_energylift_01.png"
+      "file": "qr_energylift_01.webp"
     },
     "qr_energylift_02": {
       "tier": "Qrenergylift",
@@ -114,7 +114,7 @@
     "qr_drive_01": {
       "tier": "Qrdrive",
       "display_name": "Supercar Air Deck Rack",
-      "file": "qr_drive_01.png"
+      "file": "qr_drive_01.webp"
     },
     "qr_drive_02": {
       "tier": "Qrdrive",
