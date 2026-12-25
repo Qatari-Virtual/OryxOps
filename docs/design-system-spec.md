@@ -21,6 +21,8 @@ OryxOps is an executive-tier aviation operations console. Its visual language me
 
 The design system is powered by semantic CSS variables defined in `frontend/src/style.css` (or `globals.css`). Components use semantic CSS tokens rather than hardcoded hex colors, enabling automatic light and dark mode adaptation.
 
+Dark mode is the `.dark` class on `<html>`, set by the header toggle. Tailwind `dark:` utilities follow that class, not the operating system (`@custom-variant dark` in `style.css`).
+
 ### 2.1 Brand Tokens (Al-Annabi & Champagne Gold)
 
 ```mermaid
@@ -248,6 +250,33 @@ To maintain visual harmony, high-contrast readability, and alignment with Qatar 
 
 ---
 
+### 3.2 Page Design Guidelines
+
+Set while designing My Scheduled Flights (section 4.4). Apply them to other pilot-facing pages.
+
+**Content**
+- Show only what the pilot acts on. No section subtitles, explanatory captions ("estimated", "assigned") or labels that repeat what is already visible ("Leg 1").
+- No summary tiles that do not help with the current task.
+- No badge or pill for the normal state. Show a state only when it matters ("Airborne", "Stopped"), as plain coloured text with an icon.
+- Prefer a symbol to a word where it reads at once (up-right arrow for climb, down-right for descent), keeping the word for screen readers.
+
+**Layout and space**
+- Compact: no large empty areas, no tall cards. Keep related things close (a heading sits right above what it names).
+- No card wrapped around other cards.
+- Phones: no card boxes. Separate items with a hairline and use the full width; images and flags may bleed to the screen edges.
+- Padding above and below a row is equal.
+- A route reads left to right on every screen: departure left, destination right, mirrored.
+
+**Type and imagery**
+- The one identifier that matters (registration) is very large and heavy; on phones it spans the screen with the aircraft overlapping it.
+- ICAO codes are large and bold. City names use `--font-artistic` in `--primary`.
+- Real artwork (the landing site's aircraft side views, country flags) instead of decorative panels, watermarks or gradients.
+- A flag flush with a card edge is rounded only on its inner top corner and the outer corner that follows the card.
+
+**Charts and motion**
+- A time bar is drawn to scale. No icon, ticks or legend dots; labels are small and quiet, with one accent colour (amber) for the action point.
+- Motion is rare: one entrance on first load (never on refetch), off under `prefers-reduced-motion`.
+
 ## 4. Component Architecture: shadcn/ui + Kokonut UI
 
 The component architecture is divided into two synergistic layers:
@@ -429,7 +458,7 @@ The authenticated shell exposes only the MVP pilot views plus one staff route (`
 
 | Label | Route | Icon | Visible to |
 | :--- | :--- | :--- | :--- |
-| My Flight | `/` | `RiFlightTakeoffLine` | Pilots with portal access |
+| My Scheduled Flights | `/` | `RiFlightTakeoffLine` | Pilots with portal access |
 | Available Fleet | `/fleet` | `RiPlaneLine` | Pilots with portal access |
 | Routes & Book | `/bookings` | `RiRouteLine` | Pilots with portal access |
 | Live Ops | `/operations` | `RiRadarLine` | Pilots with portal access |
@@ -445,6 +474,50 @@ The authenticated shell exposes only the MVP pilot views plus one staff route (`
   - `/efb` and `/efb/*` redirect to `/`.
   - Signed-in users without portal access see a "Pilot access required" notice in place. The guard must not redirect them, because `/efb` now resolves to `/` and would loop.
   - Other legacy pages (`/calendar`, `/shop`, `/transfers`, `/handbook`, `/admin/*`) are unlinked but still routable until `TASK-8.5` prunes them.
+
+---
+
+### 4.4 My Scheduled Flights Dashboard (`frontend/src/pages/Dashboard.tsx`, `TASK-7.1`)
+
+The `/` route is a single-glance home view. In order, top to bottom:
+
+1. **Header:** `My Scheduled Flights` title.
+2. **`OperationalGuardBanner`:** only when an active guard alert of type `stopped_at_tod` or `takeoff_deadline_expired` matches the pilot. An alert matches when `pilotId` equals the signed-in pilot, or it has no `pilotId` and its `registration` equals the assigned airframe. No handlers are passed, so it shows no reminder or force-release buttons (those belong to `TASK-7.10`).
+3. **`FlightAssignment`** (`components/ops/FlightAssignment.tsx`): no enclosing card around the whole assignment and no section subtitles.
+   - **Airframe:** a large registration on the left, close under the page title; on the right the side view for that ICAO type from the landing site (`assets/aircraft-photos/`). No livery or model name is written out (the photo keeps the model as its alternative text). On phones the registration spans the screen and the aircraft overlaps its lower edge, in front of it. The photos show Qatar paint, so none is shown for another airline's livery or a type without one.
+   - **Fly-in:** the aircraft enters from the right when the assignment first loads (`.animate-fly-in`), never on a refetch or when cached data is shown again. Off under `prefers-reduced-motion`.
+   - **One panel per leg** (no visible "Leg 1" / "Leg 2" text; each keeps that accessible name): flight number, origin, timeline, destination, and Oryxie's two links. On phones there are no cards: legs are separated by a hairline, departure sits left and destination right with flags to the screen edges, and the timeline runs full width below them.
+   - **State:** no badge while a leg is only scheduled; "Airborne" or "Stopped" appears as plain coloured text with an icon.
+   - **Airports:** a flag as tall as the ICAO code and city together, flush with the outer edge of the card and rounded on its inner side only. From md up it also sits on the lower edge of the card, which has no bottom border, and its two diagonal corners are rounded: the inner top one, and the outer bottom one that follows the card; the city under the code in `--font-artistic` (Playball, Google Fonts), coloured `--primary`.
+   - **Flags:** every country (`country-flag-icons`), 3:2, with a hairline ring so white fields stay visible.
+   - **Flight number:** links to the Crew Center route search (`crew.qatarivirtual.com/routes/search`) with only `dep` and `arr` filled, in a new tab.
+   - **Timeline** (only when the route duration is known): total time and a slim bar drawn to scale in time (no icon, ticks or legend dots; the TOD time is amber), split into Climb, AP+ (the pilot can close Infinite Flight) and descent from TOD; climb is labelled with an up-right arrow and TOD with a down-right arrow (names kept for screen readers). Climb is 25 min (at most a quarter of the flight), descent 30 min (at most 30 %), AP+ the rest; these are estimates. While the leg is airborne, a plane marker sits on the bar at the live `route_progress_percent` (distance flown, so only approximately the time position).
+   - **Links** (same URLs as Oryxie, new tab): SimBrief `system/dispatch.php?orig&dest&type&callsign&airline=QRV` (left out when the type is unknown) and FlightAware `live/findflight?origin&destination`.
+4. **Book more flights:** below the legs, when a flight is assigned. One link to `/fleet`, shaped like a leg panel (a hairline on phones, a card from md up). The empty state keeps its own `Find Available Aircraft` button instead.
+
+**States**
+
+| State | Card |
+| :--- | :--- |
+| Assignment loading | `Skeleton` placeholder |
+| Assignment request failed (OryxGate down) | Error message with a `Retry` button. It must not claim the pilot is unassigned. |
+| Pilot has no Infinite Flight user ID | Message that the account is not linked to Infinite Flight |
+| No crew assignment | "No active airframe assigned" with a `Find Available Aircraft` link to `/fleet` |
+| Assigned | Airframe and one or two legs |
+
+**Leg state:** `Stopped` (leg 1, matching `stopped_at_tod` alert) or `Airborne` (the airframe is actively flying to that leg's arrival); nothing otherwise. On phones `Airborne` is an icon only.
+
+**Data (RTK Query, injected into `store/api/oryxOpsApi.ts`)**
+
+| Hook | Endpoint |
+| :--- | :--- |
+| `useGetMyAssignmentQuery` | `GET /api/v1/fleet/my-assignment`: the live crew assignment from OryxGate (see `pilot-operations-domain.md` section 4.2), polled every 30 s. OryxOps bookings are not read. |
+| `useGetGuardAlertsQuery` | `GET /api/v1/guards/alerts` (`TASK-6.8`), polled every 30 s |
+| `useGetLiveTelemetryQuery` | `GET /api/v1/telemetry/live`, polled every 30 s |
+
+**Database use:** the page reads live state through OryxGate and keeps database reads to a minimum. Flight hours and aircraft type are left off until OryxGate provides them.
+
+**`OperationalGuardBanner`:** the action buttons appear only when their handler is passed; `stoppedMinutes={null}` when the duration is unknown (the alerts API does not report it).
 
 ---
 
