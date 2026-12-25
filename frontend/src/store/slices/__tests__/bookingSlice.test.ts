@@ -38,11 +38,11 @@ describe("bookingSlice createBooking", () => {
     const store = createTestStore();
     const post = vi.spyOn(api, "post").mockResolvedValueOnce(createBriefing());
 
-    const pending = store.dispatch(createBooking({ aircraftId: "A7-APA", routeIds: [1] }));
+    const pending = store.dispatch(createBooking({ scheduleIds: [11] }));
     expect(store.getState().booking.creating).toBe(true);
     await pending;
 
-    expect(post).toHaveBeenCalledWith("/v1/bookings", { aircraft_id: "A7-APA", route_ids: [1] });
+    expect(post).toHaveBeenCalledWith("/v1/bookings", { schedule_ids: [11] });
     const state = store.getState().booking;
     expect(state.creating).toBe(false);
     expect(state.briefing?.route).toBe("OTHH-EGLL");
@@ -57,12 +57,9 @@ describe("bookingSlice createBooking", () => {
         createBriefing({ route: "OTHH-EGLL-OTHH", takeoff_deadline_at: DEADLINE }),
       );
 
-    await store.dispatch(createBooking({ aircraftId: "A7-APA", routeIds: [1, 2] }));
+    await store.dispatch(createBooking({ scheduleIds: [11, 12] }));
 
-    expect(post).toHaveBeenCalledWith("/v1/bookings", {
-      aircraft_id: "A7-APA",
-      route_ids: [1, 2],
-    });
+    expect(post).toHaveBeenCalledWith("/v1/bookings", { schedule_ids: [11, 12] });
     expect(store.getState().booking.takeoffDeadlineAt).toBe(DEADLINE);
   });
 
@@ -72,8 +69,8 @@ describe("bookingSlice createBooking", () => {
       .mockResolvedValueOnce(createBriefing({ takeoff_deadline_at: DEADLINE }))
       .mockRejectedValueOnce(new ApiError("You already have an active booking", 409));
 
-    await store.dispatch(createBooking({ aircraftId: "A7-APA", routeIds: [1, 2] }));
-    const result = await store.dispatch(createBooking({ aircraftId: "A7-APB", routeIds: [3] }));
+    await store.dispatch(createBooking({ scheduleIds: [11, 12] }));
+    const result = await store.dispatch(createBooking({ scheduleIds: [21] }));
 
     expect(createBooking.rejected.match(result)).toBe(true);
     const state = store.getState().booking;
@@ -88,7 +85,7 @@ describe("bookingSlice createBooking", () => {
       .mockResolvedValueOnce(createBriefing({ takeoff_deadline_at: DEADLINE }))
       .mockResolvedValueOnce({ aircraft_id: "if-ac-1", registration: "A7-APA" });
 
-    await store.dispatch(createBooking({ aircraftId: "A7-APA", routeIds: [1, 2] }));
+    await store.dispatch(createBooking({ scheduleIds: [11, 12] }));
     await store.dispatch(releaseAirframe({ aircraftId: "if-ac-1" }));
 
     expect(store.getState().booking.briefing).toBeNull();

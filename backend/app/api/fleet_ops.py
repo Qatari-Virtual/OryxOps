@@ -76,9 +76,6 @@ async def claim_fleet_airframe(
         pilot,
         aircraft_id,
         schedule_id=payload.schedule_id,
-        callsign=payload.callsign,
-        origin_icao=payload.origin_icao,
-        destination_icao=payload.destination_icao,
     )
 
 

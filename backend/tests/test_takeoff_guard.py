@@ -53,7 +53,7 @@ class TakeoffGuardTests(unittest.TestCase):
         return asyncio.run(run())
 
     def book_two_legs(self):
-        res = self.api.book([1, 2])
+        res = self.api.book([11, 12])
         self.assertEqual(res.status_code, 201, res.text)
 
     def statuses(self):
@@ -70,7 +70,7 @@ class TakeoffGuardTests(unittest.TestCase):
         self.gate.release_aircraft.assert_awaited_once()
         self.run_guard()  # already closed: not released twice
         self.gate.release_aircraft.assert_awaited_once()
-        self.assertEqual(self.api.book([1, 2], pilot_id=2).status_code, 201)
+        self.assertEqual(self.api.book([11, 12], pilot_id=2).status_code, 201)
 
     def test_only_a_takeoff_in_the_booked_aircraft_counts(self):
         self.api.update(LiveAircraft, 1, if_organization_aircraft_id="org-ac-1")
@@ -95,7 +95,7 @@ class TakeoffGuardTests(unittest.TestCase):
 
     def test_monitors_without_a_two_leg_booking_are_left_alone(self):
         """Other services write to the same table, also for 1-leg assignments."""
-        self.assertEqual(self.api.book([1]).status_code, 201)
+        self.assertEqual(self.api.book([11]).status_code, 201)
         with Session(self.api.engine) as s:
             for n in (1, 2):
                 s.add(

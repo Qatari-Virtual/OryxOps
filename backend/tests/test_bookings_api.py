@@ -26,11 +26,7 @@ from app.models.live_models import (
     LiveAircraft,
     LiveFlightBooking,
     LiveFlightSchedule,
-    LiveFlyingGroup,
-    LiveGroupAircraft,
     Pilot,
-    Route,
-    RouteAircraft,
 )
 from app.schemas.telemetry import ClaimAircraftData, ReleaseAircraftData
 from app.services.oryxgate import (
@@ -178,28 +174,6 @@ class BookingsTestCase(unittest.TestCase):
                     Pilot(id=1, callsign="QRV001", ifuserid="if-user-1"),
                     Pilot(id=2, callsign="QRV002", ifuserid="if-user-2"),
                     Aircraft(id=5, name="Airbus A359", icao="A359"),
-                    Aircraft(id=6, name="Airbus A320", icao="A320"),
-                    # routes.duration is stored in seconds and fltnum can list several numbers.
-                    Route(id=1, fltnum="QR1,QR3", dep="OTHH", arr="EGLL", duration=25200),
-                    Route(id=2, fltnum="QR2,QR4", dep="EGLL", arr="OTHH", duration=21600),
-                    Route(id=3, fltnum="QR17", dep="OTHH", arr="EIDW", duration=25800),
-                    Route(id=4, fltnum="QR99", dep="OTHH", arr="OMDB", duration=3600),
-                    RouteAircraft(id=1, routeid=1, aircraftid=5),
-                    RouteAircraft(id=2, routeid=2, aircraftid=5),
-                    RouteAircraft(id=3, routeid=3, aircraftid=5),
-                    RouteAircraft(id=4, routeid=4, aircraftid=6),
-                    LiveFlyingGroup(
-                        id=3,
-                        name="Alpha",
-                        period_start=datetime(2026, 1, 1).date(),
-                        period_end=datetime(2027, 1, 1).date(),
-                    ),
-                    LiveFlyingGroup(
-                        id=7,
-                        name="Bravo",
-                        period_start=datetime(2026, 1, 1).date(),
-                        period_end=datetime(2027, 1, 1).date(),
-                    ),
                     LiveAircraft(
                         id=1,
                         aircraft_type_id=5,
@@ -216,10 +190,15 @@ class BookingsTestCase(unittest.TestCase):
                         current_airport="OTHH",
                         status="parked",
                     ),
-                    LiveGroupAircraft(id=1, group_id=7, aircraft_id=1),
                 ]
             )
             s.commit()
+        # Staff schedules: two consecutive legs and a later flight on A7-APA, one flight on A7-APB.
+        self.start = datetime.utcnow().replace(microsecond=0) + timedelta(days=1)
+        self.add_schedule(11, "OTHH", "EGLL", 0, 7, flight_number="QR1")
+        self.add_schedule(12, "EGLL", "OTHH", 9, 6, flight_number="QR2")
+        self.add_schedule(13, "OTHH", "EIDW", 24, 7, flight_number="QR17")
+        self.add_schedule(21, "OTHH", "EIDW", 0, 7, aircraft_id=2, flight_number="QR19")
         self.gate = _gate()
 
     def tearDown(self):
@@ -253,11 +232,8 @@ class BookingsTestCase(unittest.TestCase):
         )
         return TestClient(app, raise_server_exceptions=False)
 
-    def book(self, route_ids, aircraft_id="A7-APA", **kwargs):
-        return self.client(**kwargs).post(
-            "/api/v1/bookings",
-            json={"aircraft_id": aircraft_id, "route_ids": route_ids},
-        )
+    def book(self, schedule_ids, **kwargs):
+        return self.client(**kwargs).post("/api/v1/bookings", json={"schedule_ids": schedule_ids})
 
     def rows(self, model):
         with Session(self.engine) as s:
@@ -270,32 +246,38 @@ class BookingsTestCase(unittest.TestCase):
                 setattr(obj, key, value)
             s.commit()
 
-    def add_schedule(self, schedule_id=50, route_id=1, departure=None, **values):
-        departure = departure or datetime.utcnow().replace(microsecond=0) + timedelta(days=1)
+    def add_schedule(self, schedule_id, departure, arrival, start_hours, hours, **values):
+        """Add an approved schedule ``start_hours`` after ``self.start``."""
+        off_blocks = self.start + timedelta(hours=start_hours)
         with Session(self.engine) as s:
             s.add(
                 LiveFlightSchedule(
-                    id=schedule_id,
-                    group_id=3,
-                    aircraft_id=1,
-                    route_id=route_id,
-                    departure="OTHH",
-                    arrival="EGLL",
-                    flight_number="QR7",
-                    scheduled_departure=departure,
-                    scheduled_arrival=departure + timedelta(hours=7),
-                    status="approved",
-                    created_by=2,
-                    week_start=departure.date(),
-                    **values,
+                    **{
+                        "id": schedule_id,
+                        "aircraft_id": 1,
+                        "departure": departure,
+                        "arrival": arrival,
+                        "scheduled_departure": off_blocks,
+                        "scheduled_arrival": off_blocks + timedelta(hours=hours),
+                        "status": "approved",
+                        "created_by": 2,
+                        "week_start": off_blocks.date(),
+                        **values,
+                    }
                 )
             )
             s.commit()
-        return departure
+
+    def schedules(self):
+        """Schedules as staff entered them. Only the Infinite Flight link may change."""
+        return [
+            (s.id, s.aircraft_id, s.scheduled_departure, s.scheduled_arrival, s.status)
+            for s in self.rows(LiveFlightSchedule)
+        ]
 
     def assert_nothing_stored(self):
         self.assertEqual(self.rows(LiveFlightBooking), [])
-        self.assertEqual(self.rows(LiveFlightSchedule), [])
+        self.assertTrue(all(s.if_schedule_id is None for s in self.rows(LiveFlightSchedule)))
         self.assertEqual(self.rows(GroundTakeoffMonitorState), [])
         self.assertTrue(all(a.current_pilot_id is None for a in self.rows(LiveAircraft)))
 
@@ -312,7 +294,7 @@ class BookingsApiTests(BookingsTestCase):
 
     def test_list_returns_deadline_on_first_of_two_legs(self):
         with patch.object(settings, "takeoff_deadline_hours", 9):
-            booked = self.book([1, 2]).json()
+            booked = self.book([11, 12]).json()
 
         first, second = self.listed_deadlines()
         self.assertEqual(
@@ -322,15 +304,15 @@ class BookingsApiTests(BookingsTestCase):
 
     def test_list_finds_monitor_stored_under_local_schedule_id(self):
         self.gate.claim_aircraft.return_value.schedule_id = None
-        self.book([1, 2])
+        self.book([11, 12])
         self.assertIsNotNone(self.listed_deadlines()[0])
 
     def test_list_has_no_deadline_for_one_leg(self):
-        self.book([1])
+        self.book([11])
         self.assertEqual(self.listed_deadlines(), [None])
 
     def test_list_has_no_deadline_once_dispatched_or_closed(self):
-        self.book([1, 2])
+        self.book([11, 12])
         first = min(row.id for row in self.rows(LiveFlightBooking))
         self.update(LiveFlightBooking, first, status="dispatched")
         self.assertEqual(self.listed_deadlines(), [None, None])
@@ -341,7 +323,7 @@ class BookingsApiTests(BookingsTestCase):
         self.assertEqual(self.listed_deadlines(), [None, None])
 
     def test_list_ignores_monitor_of_another_assignment(self):
-        self.book([1, 2])
+        self.book([11, 12])
         self.update(
             GroundTakeoffMonitorState,
             GATE_SCHEDULE_ID,
@@ -352,7 +334,8 @@ class BookingsApiTests(BookingsTestCase):
     # -- success -------------------------------------------------------
 
     def test_one_leg_booking_has_no_deadline(self):
-        res = self.book([1])
+        before = self.schedules()
+        res = self.book([11])
 
         self.assertEqual(res.status_code, 201, res.text)
         body = res.json()
@@ -369,13 +352,11 @@ class BookingsApiTests(BookingsTestCase):
 
         (booking,) = self.rows(LiveFlightBooking)
         self.assertEqual((booking.departure_pilot_id, booking.arrival_pilot_id), (1, 1))
-        self.assertEqual(booking.status, "booked")
+        self.assertEqual((booking.status, booking.schedule_id), ("booked", 11))
         self.assertEqual(body["legs"][0]["booking_id"], booking.id)
-        (schedule,) = self.rows(LiveFlightSchedule)
-        self.assertEqual(schedule.status, "approved")
-        self.assertEqual(schedule.group_id, 7)
-        self.assertEqual(schedule.route_id, 1)
-        self.assertEqual(schedule.if_schedule_id, GATE_SCHEDULE_ID)
+        self.assertEqual(body["legs"][0]["schedule_id"], 11)
+        self.assertEqual(self.schedules(), before)
+        self.assertEqual(self.rows(LiveFlightSchedule)[0].if_schedule_id, GATE_SCHEDULE_ID)
         self.assertEqual(self.rows(GroundTakeoffMonitorState), [])
         self.assertEqual(self.rows(LiveAircraft)[0].current_pilot_id, 1)
         self.gate.claim_aircraft.assert_awaited_once_with(
@@ -388,8 +369,9 @@ class BookingsApiTests(BookingsTestCase):
         )
 
     def test_two_leg_booking_stores_and_returns_configured_deadline(self):
+        before = self.schedules()
         with patch.object(settings, "takeoff_deadline_hours", 9):
-            res = self.book([1, 2])
+            res = self.book([11, 12])
 
         self.assertEqual(res.status_code, 201, res.text)
         body = res.json()
@@ -402,7 +384,8 @@ class BookingsApiTests(BookingsTestCase):
         self.assertEqual([leg["ete_minutes"] for leg in body["legs"]], [420, 360])
         self.assertEqual(body["legs"][1]["cruise_flight_level"], "FL330")  # eastbound
 
-        self.assertEqual(len(self.rows(LiveFlightBooking)), 2)
+        self.assertEqual([b.schedule_id for b in self.rows(LiveFlightBooking)], [11, 12])
+        self.assertEqual(self.schedules(), before)
         (monitor,) = self.rows(GroundTakeoffMonitorState)
         self.assertEqual(monitor.schedule_id, GATE_SCHEDULE_ID)
         self.assertEqual(monitor.takeoff_limit_hours, 9)
@@ -410,115 +393,123 @@ class BookingsApiTests(BookingsTestCase):
         self.assertEqual(json.loads(monitor.crew_json), ["if-user-1"])
         self.assertFalse(monitor.unassigned)
 
-        first, second = sorted(self.rows(LiveFlightSchedule), key=lambda s: s.id)
-        self.assertEqual(first.scheduled_departure, deadline.replace(tzinfo=None))
-        self.assertEqual(second.scheduled_departure, first.scheduled_arrival + timedelta(hours=1))
+    def test_claims_the_linked_infinite_flight_schedule(self):
+        self.update(LiveFlightSchedule, 11, if_schedule_id="if-sched-11")
+        self.assertEqual(self.book([11]).status_code, 201)
+        self.assertEqual(self.gate.claim_aircraft.await_args.kwargs["schedule_id"], "if-sched-11")
+        self.assertEqual(self.rows(LiveFlightSchedule)[0].if_schedule_id, "if-sched-11")
 
-    def test_reuses_the_aircrafts_approved_schedule(self):
-        departure = self.add_schedule(if_schedule_id="if-sched-50")
-
-        res = self.book([1])
-
-        self.assertEqual(res.status_code, 201, res.text)
-        (schedule,) = self.rows(LiveFlightSchedule)
-        self.assertEqual(schedule.scheduled_departure, departure)
-        self.assertEqual(schedule.if_schedule_id, "if-sched-50")
-        self.assertEqual(res.json()["callsign"], "QR7")
-        self.assertEqual(self.gate.claim_aircraft.await_args.kwargs["schedule_id"], "if-sched-50")
-
-    def test_one_leg_overdue_schedule_is_moved_forward(self):
-        self.add_schedule(departure=datetime.utcnow().replace(microsecond=0) - timedelta(days=3))
-
-        res = self.book([1])
-
-        self.assertEqual(res.status_code, 201, res.text)
-        booked_at = datetime.fromisoformat(res.json()["booked_at"]).replace(tzinfo=None)
-        (schedule,) = self.rows(LiveFlightSchedule)
-        self.assertEqual(schedule.id, 50)
-        self.assertEqual(schedule.scheduled_departure, booked_at + timedelta(hours=1))
-        self.assertEqual(
-            schedule.scheduled_arrival - schedule.scheduled_departure, timedelta(hours=7)
-        )
-
-    def test_two_leg_reused_schedule_cannot_no_show_before_the_deadline(self):
-        self.add_schedule(departure=datetime.utcnow().replace(microsecond=0) + timedelta(hours=1))
-
-        res = self.book([1, 2])
-
-        self.assertEqual(res.status_code, 201, res.text)
-        deadline = datetime.fromisoformat(res.json()["takeoff_deadline_at"]).replace(tzinfo=None)
-        first = next(s for s in self.rows(LiveFlightSchedule) if s.id == 50)
-        self.assertEqual(first.scheduled_departure, deadline)
-        self.assertEqual(first.scheduled_arrival - first.scheduled_departure, timedelta(hours=7))
+    def test_schedule_without_flight_number_uses_the_pilot_callsign(self):
+        self.update(LiveFlightSchedule, 11, flight_number=None)
+        self.assertEqual(self.book([11]).json()["callsign"], "QRV001")
+        self.assertEqual(self.gate.claim_aircraft.await_args.kwargs["callsign"], "QRV001")
+        self.assertIsNone(self.rows(LiveFlightSchedule)[0].flight_number)
 
     def test_unknown_type_profile_returns_no_cruise_level(self):
         self.update(Aircraft, 5, icao="XXXX")
-        res = self.book([1])
+        res = self.book([11])
         self.assertEqual(res.status_code, 201, res.text)
         self.assertIsNone(res.json()["cruise_flight_level"])
 
     # -- validation ----------------------------------------------------
 
     def test_rejects_invalid_leg_counts(self):
-        for route_ids in ([], [1, 2, 3]):
-            with self.subTest(route_ids=route_ids):
-                self.assertEqual(self.book(route_ids).status_code, 400)
+        for schedule_ids in ([], [11, 12, 13]):
+            with self.subTest(schedule_ids=schedule_ids):
+                self.assertEqual(self.book(schedule_ids).status_code, 400)
         self.assert_nothing_stored()
         self.gate.claim_aircraft.assert_not_awaited()
 
-    def test_rejects_non_consecutive_legs(self):
-        for route_ids in ([1, 3], [2, 2], [1, 1]):
-            with self.subTest(route_ids=route_ids):
-                self.assertEqual(self.book(route_ids).status_code, 400)
+    def test_route_ids_are_no_longer_accepted(self):
+        res = self.client().post(
+            "/api/v1/bookings", json={"aircraft_id": "A7-APA", "route_ids": [1]}
+        )
+        self.assertEqual(res.status_code, 422)
+
+    def test_rejects_non_consecutive_schedules(self):
+        self.add_schedule(22, "EGLL", "OTHH", 9, 6, aircraft_id=2)  # other aircraft
+        self.add_schedule(14, "EGLL", "OTHH", 3, 6)  # leaves before leg 1 arrives
+        self.add_schedule(15, "EGLL", "OTHH", 60, 6)  # other flights in between
+        for schedule_ids in ([11, 13], [12, 11], [11, 11], [11, 22], [11, 14], [11, 15]):
+            with self.subTest(schedule_ids=schedule_ids):
+                res = self.book(schedule_ids)
+                self.assertEqual(res.status_code, 400, res.text)
         self.assert_nothing_stored()
 
-    def test_rejects_unknown_route_and_aircraft(self):
+    def test_rejects_unknown_schedule(self):
         self.assertEqual(self.book([999]).status_code, 404)
-        self.assertEqual(self.book([1], aircraft_id="A7-NOPE").status_code, 404)
+        self.assertEqual(self.book([11, 999]).status_code, 404)
+        self.assert_nothing_stored()
+
+    def test_rejects_schedules_that_are_not_open(self):
+        original = self.rows(LiveFlightSchedule)[0].scheduled_departure
+        past = datetime.utcnow() - timedelta(minutes=5)
+        cases = (
+            {"status": "draft"},
+            {"status": "proposed"},
+            {"status": "cancelled"},
+            {"scheduled_departure": past},
+            {"actual_departure": past},
+            {"actual_arrival": past},
+        )
+        for values in cases:
+            with self.subTest(values=values):
+                self.update(LiveFlightSchedule, 11, **values)
+                for schedule_ids in ([11], [11, 12]):
+                    self.assertEqual(self.book(schedule_ids).status_code, 409)
+                self.update(
+                    LiveFlightSchedule,
+                    11,
+                    status="approved",
+                    scheduled_departure=original,
+                    actual_departure=None,
+                    actual_arrival=None,
+                )
+        self.update(LiveFlightSchedule, 12, status="draft")
+        self.assertEqual(self.book([11, 12]).status_code, 409)
         self.assert_nothing_stored()
 
     def test_rejects_pilot_without_if_account(self):
-        self.assertEqual(self.book([1], ifuserid="").status_code, 400)
+        self.assertEqual(self.book([11], ifuserid="").status_code, 400)
         self.assert_nothing_stored()
 
-    def test_rejects_unsuitable_aircraft(self):
-        self.assertEqual(self.book([4]).status_code, 400)  # A320 route, A359 aircraft
-        self.assertEqual(self.book([2, 1]).status_code, 409)  # departs EGLL, aircraft at OTHH
+    def test_rejects_aircraft_that_is_not_ready(self):
+        self.assertEqual(self.book([12]).status_code, 409)  # departs EGLL, aircraft at OTHH
         self.update(LiveAircraft, 1, status="maintenance")
-        self.assertEqual(self.book([1]).status_code, 409)
+        self.assertEqual(self.book([11]).status_code, 409)
         self.assert_nothing_stored()
 
     # -- conflicts -----------------------------------------------------
 
     def test_rejects_second_active_booking_for_same_pilot(self):
-        self.assertEqual(self.book([1]).status_code, 201)
-        res = self.book([3], aircraft_id="A7-APB")
+        self.assertEqual(self.book([11]).status_code, 201)
+        res = self.book([21])
         self.assertEqual(res.status_code, 409)
         self.assertIn("active booking", res.json()["detail"])
         self.assertEqual(len(self.rows(LiveFlightBooking)), 1)
 
     def test_finished_booking_does_not_block_a_new_one(self):
-        self.assertEqual(self.book([1]).status_code, 201)
+        self.assertEqual(self.book([11]).status_code, 201)
         self.update(LiveFlightBooking, 1, status="completed")
-        self.assertEqual(self.book([3], aircraft_id="A7-APB").status_code, 201)
+        self.assertEqual(self.book([21]).status_code, 201)
 
-    def test_rejects_route_claimed_by_another_pilot_on_either_leg(self):
-        self.assertEqual(self.book([1, 2]).status_code, 201)
-        for route_ids in ([1], [1, 2]):
-            with self.subTest(route_ids=route_ids):
-                res = self.book(route_ids, aircraft_id="A7-APB", pilot_id=2)
-                self.assertEqual(res.status_code, 409)
-        # Second leg only
-        self.update(LiveFlightBooking, 1, status="cancelled")
-        res = self.book([1, 2], aircraft_id="A7-APB", pilot_id=2)
-        self.assertEqual(res.status_code, 409)
-        self.assertIn("EGLL-OTHH", res.json()["detail"])
+    def test_rejects_schedule_booked_by_another_pilot_on_either_leg(self):
+        # Booked on the calendar, which does not lock the aircraft.
+        for booked, schedule_ids in ((11, [11]), (11, [11, 12]), (12, [11, 12])):
+            with self.subTest(booked=booked, schedule_ids=schedule_ids):
+                with Session(self.engine) as s:
+                    s.query(LiveFlightBooking).delete()
+                    s.add(LiveFlightBooking(schedule_id=booked, arrival_pilot_id=2, status="booked"))
+                    s.commit()
+                res = self.book(schedule_ids)
+                self.assertEqual(res.status_code, 409, res.text)
+                self.assertIn("already booked", res.json()["detail"])
+        self.gate.claim_aircraft.assert_not_awaited()
 
     def test_rejects_claimed_aircraft(self):
         self.update(LiveAircraft, 1, current_pilot_id=2)
-        self.assertEqual(self.book([1]).status_code, 409)
+        self.assertEqual(self.book([11]).status_code, 409)
         self.assertEqual(self.rows(LiveFlightBooking), [])
-        self.assertEqual(self.rows(LiveFlightSchedule), [])
         self.gate.claim_aircraft.assert_not_awaited()
 
     # -- OryxGate and database failures ---------------------------------
@@ -533,11 +524,11 @@ class BookingsApiTests(BookingsTestCase):
         for error, expected in cases:
             with self.subTest(expected=expected):
                 self.gate.claim_aircraft.side_effect = error
-                self.assertEqual(self.book([1, 2]).status_code, expected)
+                self.assertEqual(self.book([11, 12]).status_code, expected)
                 self.assert_nothing_stored()
 
     def test_commit_failure_releases_the_oryxgate_claim(self):
-        res = self.book([1, 2], fail_commit=True)
+        res = self.book([11, 12], fail_commit=True)
         self.assertEqual(res.status_code, 500)
         self.gate.release_aircraft.assert_awaited_once()
         self.assertEqual(self.gate.release_aircraft.await_args.args, ("if-ac-1",))
@@ -546,7 +537,7 @@ class BookingsApiTests(BookingsTestCase):
     # -- release -------------------------------------------------------
 
     def test_release_closes_monitor_and_aircraft_can_be_rebooked(self):
-        self.assertEqual(self.book([1, 2]).status_code, 201)
+        self.assertEqual(self.book([11, 12]).status_code, 201)
         self.assertEqual(self.client().post("/api/v1/fleet/if-ac-1/release", json={}).status_code, 200)
 
         (monitor,) = self.rows(GroundTakeoffMonitorState)
@@ -555,7 +546,7 @@ class BookingsApiTests(BookingsTestCase):
         self.assertTrue(all(b.status == "released" for b in self.rows(LiveFlightBooking)))
 
         # Same OryxGate schedule ID: the monitor row is reopened for the new pilot, not duplicated.
-        self.assertEqual(self.book([1, 2], pilot_id=2).status_code, 201)
+        self.assertEqual(self.book([11, 12], pilot_id=2).status_code, 201)
         (monitor,) = self.rows(GroundTakeoffMonitorState)
         self.assertFalse(monitor.unassigned)
         self.assertIsNone(monitor.unassigned_at)
@@ -569,14 +560,10 @@ class BookClaimedAircraftTests(BookingsTestCase):
         super().setUp()
         self.gate = FakeOryxGate()
 
-    def claim(self, pilot_id=1):
-        res = self.client(pilot_id=pilot_id).post("/api/v1/fleet/A7-APA/claim")
-        self.assertEqual(res.status_code, 200, res.text)
-
-    def claim_with_schedule(self):
-        """The aircraft has an upcoming OTHH-EGLL schedule, so the claim also books it."""
-        self.add_schedule()
-        self.claim()
+    def claim(self, pilot_id=1, expected=200, aircraft="A7-APA", **body):
+        res = self.client(pilot_id=pilot_id).post(f"/api/v1/fleet/{aircraft}/claim", json=body)
+        self.assertEqual(res.status_code, expected, res.text)
+        return res.json()
 
     def active_bookings(self):
         return [b for b in self.rows(LiveFlightBooking) if b.status == "booked"]
@@ -597,42 +584,72 @@ class BookClaimedAircraftTests(BookingsTestCase):
             self.crewed(),
         )
 
-    def test_claim_uses_infinite_flight_schedule_ids(self):
-        self.claim_with_schedule()
+    def test_claim_books_the_next_schedule(self):
+        self.claim()
         self.assertEqual(self.gate.calls, [("claim", None)])
-        (schedule,) = self.rows(LiveFlightSchedule)
-        self.assertEqual(schedule.if_schedule_id, "if-schedule-1")
+        self.assertEqual([b.schedule_id for b in self.active_bookings()], [11])
+        self.assertEqual(self.rows(LiveFlightSchedule)[0].if_schedule_id, "if-schedule-1")
 
     def test_claim_uses_the_linked_infinite_flight_schedule(self):
         self.gate.crews["if-linked"] = None
-        self.add_schedule(if_schedule_id="if-linked")
+        self.update(LiveFlightSchedule, 11, if_schedule_id="if-linked")
+        for schedule_id in (None, 11, "if-linked"):
+            with self.subTest(schedule_id=schedule_id):
+                self.claim(schedule_id=schedule_id)
+                self.assertEqual(self.crewed(), {"if-linked": "if-user-1"})
+                self.client().post("/api/v1/fleet/A7-APA/release")
+
+    def test_claim_skips_an_overdue_schedule(self):
+        self.update(
+            LiveFlightSchedule, 11, scheduled_departure=datetime.utcnow() - timedelta(hours=1)
+        )
         self.claim()
-        self.assertEqual(self.crewed(), {"if-linked": "if-user-1"})
+        self.assertEqual([b.schedule_id for b in self.active_bookings()], [12])
 
-    def test_books_after_claim_without_schedule(self):
-        for route_ids in ([1], [1, 2]):
-            with self.subTest(route_ids=route_ids):
-                self.setUp()
-                self.gate.crews["if-open"] = None
-                self.gate.active = "if-open"
-                self.claim()
-                self.assertEqual(self.rows(LiveFlightBooking), [])
+    def test_claim_without_an_open_schedule_is_rejected(self):
+        self.update(LiveFlightSchedule, 21, status="draft")
+        before = self.state()
+        detail = self.claim(expected=409, aircraft="A7-APB")["detail"]
+        self.assertIn("no upcoming schedule", detail)
+        # A pilot cannot get around it by sending a route or another aircraft's schedule.
+        self.claim(
+            expected=409,
+            aircraft="A7-APB",
+            callsign="QR1",
+            origin_icao="OTHH",
+            destination_icao="EGLL",
+        )
+        for schedule_id in (11, 21, "if-unknown"):
+            self.claim(expected=409, aircraft="A7-APB", schedule_id=schedule_id)
+        self.assertEqual(self.state(), before)
+        self.assertEqual(self.gate.calls, [])
 
-                res = self.book(route_ids)
-                self.assertEqual(res.status_code, 201, res.text)
-                self.assertEqual(len(self.active_bookings()), len(route_ids))
-                self.assertEqual(self.rows(LiveAircraft)[0].current_pilot_id, 1)
-                self.assertEqual(list(self.crewed().values()), ["if-user-1"])
+    def test_claim_takes_over_a_flight_released_by_a_guard(self):
+        self.update(
+            LiveFlightSchedule, 11, scheduled_departure=datetime.utcnow() - timedelta(hours=6)
+        )
+        with Session(self.engine) as s:
+            s.add(
+                LiveFlightBooking(
+                    schedule_id=11,
+                    departure_pilot_id=2,
+                    status="released",
+                    released_at=datetime.utcnow() - timedelta(minutes=10),
+                )
+            )
+            s.commit()
+        self.claim()
+        self.assertEqual([b.schedule_id for b in self.active_bookings()], [11])
 
     def test_replaces_the_booking_made_by_the_claim(self):
-        # Same route, same route plus a return leg, and a different route.
-        for route_ids in ([1], [1, 2], [3]):
-            with self.subTest(route_ids=route_ids):
+        # Same schedule, same schedule plus the return leg, and a later schedule.
+        for schedule_ids in ([11], [11, 12], [13]):
+            with self.subTest(schedule_ids=schedule_ids):
                 self.setUp()
-                self.claim_with_schedule()
+                self.claim()
                 (automatic,) = self.active_bookings()
 
-                res = self.book(route_ids)
+                res = self.book(schedule_ids)
                 self.assertEqual(res.status_code, 201, res.text)
                 active = self.active_bookings()
                 self.assertEqual(
@@ -652,9 +669,9 @@ class BookClaimedAircraftTests(BookingsTestCase):
                 self.assertEqual(linked, [active[0].schedule_id])
 
     def test_deadline_counts_from_the_booking(self):
-        self.claim_with_schedule()
+        self.claim()
         self.update(LiveFlightBooking, 1, booked_at=datetime.utcnow() - timedelta(hours=5))
-        body = self.book([1, 2]).json()
+        body = self.book([11, 12]).json()
         booked_at = datetime.fromisoformat(body["booked_at"])
         self.assertLess(datetime.utcnow() - booked_at.replace(tzinfo=None), timedelta(minutes=1))
         self.assertEqual(
@@ -663,51 +680,51 @@ class BookClaimedAircraftTests(BookingsTestCase):
         )
 
     def test_books_when_oryxgate_no_longer_has_the_claim(self):
-        self.claim_with_schedule()
+        self.claim()
         for schedule_id in self.gate.crews:
             self.gate.crews[schedule_id] = None
-        self.assertEqual(self.book([1]).status_code, 201)
+        self.assertEqual(self.book([11]).status_code, 201)
         self.assertEqual(list(self.crewed().values()), ["if-user-1"])
 
     def test_released_aircraft_after_rebooking_is_free_again(self):
-        self.claim_with_schedule()
-        self.assertEqual(self.book([1, 2]).status_code, 201)
+        self.claim()
+        self.assertEqual(self.book([11, 12]).status_code, 201)
         self.assertEqual(self.client().post("/api/v1/fleet/A7-APA/release").status_code, 200)
         self.assertEqual(self.crewed(), {})
         self.assertEqual(self.active_bookings(), [])
-        self.assertEqual(self.book([1], pilot_id=2).status_code, 201)
+        self.assertEqual(self.book([11], pilot_id=2).status_code, 201)
 
     # -- still rejected ------------------------------------------------
 
-    def assert_booking_rejected(self, route_ids, *, expected=409, **kwargs):
+    def assert_booking_rejected(self, schedule_ids, *, expected=409, **kwargs):
         before = self.state()
-        res = self.book(route_ids, **kwargs)
+        res = self.book(schedule_ids, **kwargs)
         self.assertEqual(res.status_code, expected, res.text)
         self.assertEqual(self.state(), before)
         return res.text
 
     def test_aircraft_claimed_by_another_pilot(self):
-        self.claim_with_schedule()
+        self.claim()
         calls = len(self.gate.calls)
-        detail = self.assert_booking_rejected([3], pilot_id=2)
+        detail = self.assert_booking_rejected([13], pilot_id=2)
         self.assertIn("already claimed", detail)
         self.assertEqual(len(self.gate.calls), calls)
 
     def test_second_booking_after_a_real_one(self):
-        self.claim_with_schedule()
-        self.assertEqual(self.book([1]).status_code, 201)
-        for route_ids in ([1], [3], [1, 2]):
-            detail = self.assert_booking_rejected(route_ids)
+        self.claim()
+        self.assertEqual(self.book([11]).status_code, 201)
+        for schedule_ids in ([11], [13], [11, 12]):
+            detail = self.assert_booking_rejected(schedule_ids)
             self.assertIn("active booking", detail)
 
     def test_dispatched_claim_booking_is_not_replaced(self):
-        self.claim_with_schedule()
+        self.claim()
         self.update(LiveFlightBooking, 1, status="dispatched")
-        self.assert_booking_rejected([1])
+        self.assert_booking_rejected([11])
 
     def test_claim_booking_on_another_aircraft_is_not_replaced(self):
-        self.claim_with_schedule()
-        self.assert_booking_rejected([3], aircraft_id="A7-APB")
+        self.claim()
+        self.assert_booking_rejected([21])
 
     # -- failures keep the original claim ------------------------------
 
@@ -718,22 +735,22 @@ class BookClaimedAircraftTests(BookingsTestCase):
             ("claim", OryxGateServerError("down"), 502),
             ("claim", OryxGateConflictError("taken"), 409),
         )
-        self.claim_with_schedule()
+        self.claim()
         for action, error, expected in cases:
-            for route_ids in ([1, 2], [3]):
-                with self.subTest(action=action, expected=expected, route_ids=route_ids):
+            for schedule_ids in ([11, 12], [13]):
+                with self.subTest(action=action, expected=expected, schedule_ids=schedule_ids):
                     self.gate.fail_next = {action: error}
-                    self.assert_booking_rejected(route_ids, expected=expected)
-        self.assertEqual(self.book([1, 2]).status_code, 201)
+                    self.assert_booking_rejected(schedule_ids, expected=expected)
+        self.assertEqual(self.book([11, 12]).status_code, 201)
 
     def test_database_failure_keeps_the_claim(self):
-        self.claim_with_schedule()
-        # Route 3 already has its own Infinite Flight schedule, so OryxGate moves the pilot there.
+        self.claim()
+        # This one already has its own Infinite Flight schedule, so OryxGate moves the pilot there.
         self.gate.crews["if-eidw"] = None
-        self.add_schedule(schedule_id=60, route_id=3, if_schedule_id="if-eidw")
-        for route_ids in ([1, 2], [3]):
-            with self.subTest(route_ids=route_ids):
-                self.assert_booking_rejected(route_ids, expected=500, fail_commit=True)
+        self.update(LiveFlightSchedule, 13, if_schedule_id="if-eidw")
+        for schedule_ids in ([11, 12], [13]):
+            with self.subTest(schedule_ids=schedule_ids):
+                self.assert_booking_rejected(schedule_ids, expected=500, fail_commit=True)
 
 
 class RouterRegistrationTests(unittest.TestCase):

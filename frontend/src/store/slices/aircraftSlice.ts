@@ -58,9 +58,6 @@ export interface AvailableFleetResponse {
 export interface ClaimAirframePayload {
   aircraftId: string | number;
   schedule_id?: number | string;
-  callsign?: string;
-  origin_icao?: string;
-  destination_icao?: string;
   pilot_if_user_id?: string;
 }
 
