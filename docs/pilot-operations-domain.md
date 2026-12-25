@@ -215,8 +215,8 @@ The home page answers one question: what is the pilot flying next, and does anyt
 | State | Card shows | Action |
 | :--- | :--- | :--- |
 | Nothing claimed or booked | Empty state | `Find Available Aircraft` to `/fleet` |
-| Aircraft claimed, no booking | Aircraft only | `Book a Route` to `/bookings` |
-| 1 or 2 legs booked | Aircraft and legs | `View Booking` to `/bookings` |
+| Aircraft claimed, no booking | Aircraft only | `Book Route` to `/bookings`, `Hold to Release Airframe` |
+| 1 or 2 legs booked | Aircraft and legs | `View Booking` to `/bookings`, `Hold to Release Airframe` |
 | Booking request failed | Error message, never the empty state | `Try Again` |
 
 Data rules:
@@ -225,6 +225,18 @@ Data rules:
 - `GET /bookings` returns one row per leg. Rows for the same aircraft and `booked_at` form one booking. If a pilot has several, a dispatched one wins, then the earliest departure. `no_show` rows are ignored.
 - Flight hours are the pilot's completed OryxOps bookings, the same rule as `hours_service.py`. Rank is derived from `grade`: 4 and up is Captain, 2 and up is First Officer, otherwise Pilot.
 - A failed summary or guard request shows a dash or no banner. It never blocks the assignment card.
+
+**Takeoff countdown (`TASK-7.2`)**
+
+- `GET /bookings` returns `takeoff_deadline_at` (ISO 8601 UTC) on the first leg of a 2-leg booking while its takeoff monitor is open, otherwise null. The value comes from the monitor row, so it always matches what the takeoff guard enforces.
+- The card shows `Takeoff required within 01h 42m`, rounded up to the minute. It is amber above 30 minutes and rose at 30 minutes or less, then reads `Takeoff deadline passed`.
+- It is hidden for 1-leg bookings and once a leg is dispatched. The flight tracker dispatches a booking by itself after takeoff.
+
+**Self-release (`TASK-7.2`)**
+
+- `Hold to Release Airframe` needs a 1.5 second hold. Letting go earlier sends nothing.
+- It calls `POST /v1/fleet/{registration}/release`, which also releases every booked leg on the aircraft. On success the card goes straight to the empty state, then bookings and fleet data are fetched again.
+- On failure the assignment stays and the reason is shown. Data is fetched again here too, because the backend clears a stale local claim even when it answers 404.
 
 ---
 

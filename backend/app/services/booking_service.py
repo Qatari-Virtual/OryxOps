@@ -5,6 +5,7 @@ from sqlalchemy import select, func
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from app.models.guard_alert import GroundTakeoffMonitorState
 from app.models.live_models import (
     LiveAircraft,
     LiveFlightBooking,
@@ -173,6 +174,36 @@ async def get_airport_class_and_fee(db: AsyncSession, icao_code: str) -> tuple[s
 
     # Default: treat as Small
     return "Small", fee_small
+
+async def get_takeoff_deadlines(
+    db: AsyncSession, bookings: list[LiveFlightBooking]
+) -> dict[int, datetime]:
+    """Map booking id to its naive UTC takeoff deadline, for bookings with an open takeoff monitor."""
+    booked: dict[str, LiveFlightBooking] = {}
+    for booking in bookings:
+        if booking.status == "booked" and booking.schedule:
+            # The monitor is stored under the OryxGate schedule id when there is one.
+            key = booking.schedule.if_schedule_id or str(booking.schedule_id)
+            booked[key] = booking
+    if not booked:
+        return {}
+
+    result = await db.execute(
+        select(GroundTakeoffMonitorState).where(
+            GroundTakeoffMonitorState.schedule_id.in_(booked),
+            GroundTakeoffMonitorState.unassigned.is_(False),
+        )
+    )
+    deadlines: dict[int, datetime] = {}
+    for monitor in result.scalars().all():
+        booking = booked[monitor.schedule_id]
+        # Other services write to this table too; ours starts at the booking time.
+        if monitor.assigned_since == booking.booked_at:
+            deadlines[booking.id] = monitor.assigned_since + timedelta(
+                hours=int(monitor.takeoff_limit_hours)
+            )
+    return deadlines
+
 
 async def get_bookings(
     db: AsyncSession,
