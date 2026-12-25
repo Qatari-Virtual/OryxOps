@@ -67,6 +67,7 @@ beforeEach(() => {
 
 describe("App route access", () => {
   it.each([
+    "/shop",
     "/efb",
     "/efb/checklist",
     "/efb/weather",

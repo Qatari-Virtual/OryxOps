@@ -170,6 +170,15 @@ Releasing the airframe closes its open takeoff monitors, so an old deadline cann
 
 Cruise level comes from `aircrafts.json` for the flight direction at 80% load (null for types without a profile). Block fuel is a planning estimate: hourly burn for the type x ETE, plus 5% contingency and a 30-minute reserve, rounded up to 100 kg. It does not replace a SimBrief OFP.
 
+### 3.2 Who Can Add Schedules (`TASK-7.15`)
+
+Staff add schedules and pilots pick them.
+
+- Creating, auto-generating, proposing, editing, approving, rejecting and deleting schedules needs staff access (`get_current_staff`). Pilots get `403`. Pilots can still list and book schedules.
+- `GET /api/auth/me` returns `is_staff`, decided by the same rule. The Calendar uses it to show staff controls.
+- There is no weekly proposal limit and no proposal token. Past purchases (`extra_proposal_slot` in `live_currency_transactions`) are kept. Deleting or rejecting a flight that used a token still marks the token as unused.
+- Staff are told on Discord about flights waiting for approval, 5 minutes after they are proposed. There is no manual reminder button.
+
 ---
 
 ## 4. Architectural Boundaries: OryxGate vs. OryxOps & Direct DB
