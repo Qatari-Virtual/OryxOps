@@ -1,5 +1,6 @@
-import { BASE_URL } from "../../api/client";
 import { cleanQueryParams, oryxOpsApi } from "./oryxOpsApi";
+
+const CARGO_ASSET_BASE = `${import.meta.env.VITE_API_URL || "/api"}/cargo/assets`;
 import type {
   CargoClaimRequest,
   CargoCompleteRequest,
@@ -20,7 +21,7 @@ import type {
 
 /** Returns the image URL for a cargo pallet/template asset served by `/api/cargo/assets/{image_id}`. */
 export function getCargoAssetUrl(imageId: string): string {
-  return `${BASE_URL}/cargo/assets/${encodeURIComponent(imageId)}`;
+  return `${CARGO_ASSET_BASE}/${encodeURIComponent(imageId)}`;
 }
 
 export const cargoApi = oryxOpsApi.injectEndpoints({

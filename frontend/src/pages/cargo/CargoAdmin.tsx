@@ -16,6 +16,7 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import AdminOverviewTab from "@/components/cargo/admin/AdminOverviewTab";
 
 interface AdminTabSpec {
   value: string;
@@ -124,25 +125,29 @@ export default function CargoAdmin() {
 
         {ADMIN_TABS.map(({ value, label, taskId, description, icon: Icon }) => (
           <TabsContent key={value} value={value} className="mt-0">
-            <Card variant="accent-stripe">
-              <CardHeader>
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <CardTitle className="flex items-center gap-2 text-lg">
-                    <Icon size={20} className="text-primary" aria-hidden="true" />
-                    <span>{label}</span>
-                  </CardTitle>
-                  <Badge variant="outline" className="font-mono">
-                    {taskId}
-                  </Badge>
-                </div>
-                <CardDescription>{description}</CardDescription>
-              </CardHeader>
-              <CardContent>
-                <p className="text-sm text-muted-foreground">
-                  This tab slot is ready for <span className="font-mono font-semibold text-foreground">{taskId}</span> to mount directly.
-                </p>
-              </CardContent>
-            </Card>
+            {value === "overview" ? (
+              <AdminOverviewTab />
+            ) : (
+              <Card variant="accent-stripe">
+                <CardHeader>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <CardTitle className="flex items-center gap-2 text-lg">
+                      <Icon size={20} className="text-primary" aria-hidden="true" />
+                      <span>{label}</span>
+                    </CardTitle>
+                    <Badge variant="outline" className="font-mono">
+                      {taskId}
+                    </Badge>
+                  </div>
+                  <CardDescription>{description}</CardDescription>
+                </CardHeader>
+                <CardContent>
+                  <p className="text-sm text-muted-foreground">
+                    This tab slot is ready for <span className="font-mono font-semibold text-foreground">{taskId}</span> to mount directly.
+                  </p>
+                </CardContent>
+              </Card>
+            )}
           </TabsContent>
         ))}
       </Tabs>
