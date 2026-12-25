@@ -154,6 +154,28 @@ def _is_recent_auto_release(booking: LiveFlightBooking, now: datetime) -> bool:
     return (now - released_at) <= _RECENT_RELEASE_WINDOW
 
 
+def pick_next_schedule(
+    schedules: Iterable[LiveFlightSchedule],
+    bookings_by_schedule: dict[int, list[LiveFlightBooking]],
+    now: datetime,
+) -> LiveFlightSchedule | None:
+    """Return an aircraft's next schedule from its approved, unfinished ones in departure order.
+
+    A schedule past its departure time counts only while it is booked or right after a guard
+    released it, so that another pilot can take over the flight.
+    """
+    for schedule in schedules:
+        departure = schedule.scheduled_departure
+        if departure.tzinfo is None:
+            departure = departure.replace(tzinfo=timezone.utc)
+        if departure > now or any(
+            _is_active_booking(b) or _is_recent_auto_release(b, now)
+            for b in bookings_by_schedule.get(schedule.id, [])
+        ):
+            return schedule
+    return None
+
+
 def _matches_search(item: AvailableAircraftOut, needle: str) -> bool:
     haystack: Iterable[str | None] = (
         item.registration,
@@ -212,12 +234,12 @@ async def get_available_fleet(
         )
         .order_by(LiveFlightSchedule.scheduled_departure.asc())
     )
-    next_schedule_by_ac: dict[int, LiveFlightSchedule] = {}
+    schedules_by_ac: dict[int, list[LiveFlightSchedule]] = {}
+    schedule_ids: list[int] = []
     for sched in schedules_res.scalars().all():
-        if sched.aircraft_id not in next_schedule_by_ac:
-            next_schedule_by_ac[sched.aircraft_id] = sched
+        schedules_by_ac.setdefault(sched.aircraft_id, []).append(sched)
+        schedule_ids.append(sched.id)
 
-    schedule_ids = [sched.id for sched in next_schedule_by_ac.values()]
     bookings_res = await db.execute(
         select(LiveFlightBooking).where(LiveFlightBooking.schedule_id.in_(schedule_ids))
     )
@@ -240,11 +262,16 @@ async def get_available_fleet(
             db_by_if_id.get(og_ac.aircraft_id) if og_ac.aircraft_id else None
         )
 
-        if db_ac and getattr(db_ac, "current_pilot_id", None) is not None:
+        if db_ac is None or getattr(db_ac, "current_pilot_id", None) is not None:
             continue
 
-        next_sched = next_schedule_by_ac.get(db_ac.id) if db_ac else None
-        sched_bookings = bookings_by_schedule.get(next_sched.id, []) if next_sched else []
+        # Pilots pick staff schedules, so an aircraft without one is not available.
+        next_sched = pick_next_schedule(
+            schedules_by_ac.get(db_ac.id, []), bookings_by_schedule, now
+        )
+        if next_sched is None:
+            continue
+        sched_bookings = bookings_by_schedule.get(next_sched.id, [])
 
         if any(_is_active_booking(b) for b in sched_bookings):
             continue
@@ -256,10 +283,7 @@ async def get_available_fleet(
             or any(_is_recent_auto_release(b, now) for b in sched_bookings)
         )
 
-        if next_sched is None and og_ac.active_schedule and og_ac.active_schedule.is_assigned and not released_from_stopped:
-            continue
-
-        ac_type = getattr(db_ac, "aircraft_type", None) if db_ac else None
+        ac_type = getattr(db_ac, "aircraft_type", None)
         icao = getattr(ac_type, "icao", None) or getattr(og_ac, "icao", None)
         ac_name = getattr(ac_type, "name", None) or getattr(og_ac, "aircraft_name", None)
         livery = getattr(ac_type, "liveryname", None) or getattr(og_ac, "livery_name", None)
@@ -267,22 +291,16 @@ async def get_available_fleet(
             icao, ac_name, livery
         )
 
-        current_airport = (
-            getattr(db_ac, "current_airport", None) if db_ac else getattr(og_ac, "current_airport", None)
-        )
-        home_base = getattr(db_ac, "home_base", None) if db_ac else None
+        current_airport = getattr(db_ac, "current_airport", None)
+        home_base = getattr(db_ac, "home_base", None)
 
-        next_sched_out = (
-            NextScheduleOut(
-                schedule_id=next_sched.id,
-                flight_number=next_sched.flight_number,
-                departure=next_sched.departure,
-                arrival=next_sched.arrival,
-                scheduled_departure=next_sched.scheduled_departure,
-                scheduled_arrival=next_sched.scheduled_arrival,
-            )
-            if next_sched is not None
-            else None
+        next_sched_out = NextScheduleOut(
+            schedule_id=next_sched.id,
+            flight_number=next_sched.flight_number,
+            departure=next_sched.departure,
+            arrival=next_sched.arrival,
+            scheduled_departure=next_sched.scheduled_departure,
+            scheduled_arrival=next_sched.scheduled_arrival,
         )
 
         item = AvailableAircraftOut(
