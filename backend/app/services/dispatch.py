@@ -12,7 +12,7 @@ from pathlib import Path
 
 from fastapi import HTTPException, status
 from pydantic import BaseModel
-from sqlalchemy import or_, select, update
+from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
@@ -198,9 +198,14 @@ async def _load_routes(db: AsyncSession, route_ids: list[int]) -> list[Route]:
     return routes
 
 
-async def _reject_active_pilot_booking(db: AsyncSession, pilot_id: int) -> None:
+async def _claim_booking_to_replace(
+    db: AsyncSession, pilot_id: int, ac: LiveAircraft
+) -> tuple[LiveFlightBooking, LiveFlightSchedule] | None:
+    """Return the booking made by claiming this aircraft. Any other active booking is rejected."""
     result = await db.execute(
-        select(LiveFlightBooking).where(
+        select(LiveFlightBooking, LiveFlightSchedule)
+        .join(LiveFlightSchedule, LiveFlightSchedule.id == LiveFlightBooking.schedule_id)
+        .where(
             or_(
                 LiveFlightBooking.departure_pilot_id == pilot_id,
                 LiveFlightBooking.arrival_pilot_id == pilot_id,
@@ -208,11 +213,24 @@ async def _reject_active_pilot_booking(db: AsyncSession, pilot_id: int) -> None:
             LiveFlightBooking.released_at.is_(None),
         )
     )
-    if any(_is_active_booking(booking) for booking in result.scalars().all()):
+    active = [(booking, sched) for booking, sched in result.all() if _is_active_booking(booking)]
+    if not active:
+        return None
+
+    booking, schedule = active[0]
+    # A claim books the departure only; a route booking sets the pilot on both ends.
+    made_by_claim = (
+        ac.current_pilot_id == pilot_id
+        and schedule.aircraft_id == ac.id
+        and booking.status == "booked"
+        and booking.arrival_pilot_id is None
+    )
+    if len(active) > 1 or not made_by_claim:
         raise _error(
             status.HTTP_409_CONFLICT,
             "You already have an active booking. Complete or release it before booking again",
         )
+    return booking, schedule
 
 
 async def _reject_claimed_routes(db: AsyncSession, routes: list[Route]) -> None:
@@ -358,6 +376,61 @@ async def _claim_in_oryxgate(
         raise _error(status.HTTP_502_BAD_GATEWAY, str(exc)) from exc
 
 
+async def _release_own_claim(
+    oryxgate: OryxGateClient,
+    aircraft_ref: str,
+    pilot_if_user_id: str,
+    schedule_id: str | None,
+) -> str | None:
+    """Give up the pilot's current OryxGate schedule, which accepts no second claim.
+
+    Returns its ID, or None when OryxGate has no such claim and there is nothing to give up.
+    """
+    try:
+        released = await oryxgate.release_aircraft(
+            aircraft_ref,
+            pilot_if_user_id=pilot_if_user_id,
+            schedule_id=schedule_id,
+            reason="rebooking",
+        )
+    except (OryxGateConflictError, OryxGateNotFoundError):
+        return None
+    except OryxGateTimeoutError as exc:
+        raise _error(status.HTTP_504_GATEWAY_TIMEOUT, str(exc)) from exc
+    except OryxGateError as exc:
+        raise _error(status.HTTP_502_BAD_GATEWAY, str(exc)) from exc
+    return released.released_schedule_id
+
+
+async def _undo_in_oryxgate(
+    oryxgate: OryxGateClient,
+    aircraft_ref: str,
+    pilot_if_user_id: str,
+    *,
+    claim: ClaimAircraftData | None,
+    previous_schedule_id: str | None,
+) -> None:
+    """After a failed booking, drop the new claim and restore the one the pilot had before."""
+    if claim is not None and claim.schedule_id == previous_schedule_id:
+        return
+    try:
+        if claim is not None:
+            await oryxgate.release_aircraft(
+                aircraft_ref,
+                pilot_if_user_id=pilot_if_user_id,
+                schedule_id=claim.schedule_id,
+                reason="booking_failed",
+            )
+        if previous_schedule_id is not None:
+            await oryxgate.claim_aircraft(
+                aircraft_ref,
+                pilot_if_user_id=pilot_if_user_id,
+                schedule_id=previous_schedule_id,
+            )
+    except OryxGateError:
+        logger.exception("Could not restore %s in OryxGate after a failed booking", aircraft_ref)
+
+
 async def _store_takeoff_deadline(
     db: AsyncSession,
     ac: LiveAircraft,
@@ -396,7 +469,11 @@ async def create_route_booking(
     aircraft_id: str,
     route_ids: list[int],
 ) -> DispatchBriefing:
-    """Book 1 or 2 consecutive legs on an aircraft and claim it in OryxGate."""
+    """Book 1 or 2 consecutive legs on an aircraft and claim it in OryxGate.
+
+    The aircraft must be free or already claimed by this pilot. In that case the new booking
+    replaces the one made by the claim.
+    """
     if not 1 <= len(route_ids) <= MAX_LEGS:
         raise _error(status.HTTP_400_BAD_REQUEST, f"Select 1 or {MAX_LEGS} consecutive routes")
     pilot_if_user_id = (getattr(pilot, "ifuserid", None) or "").strip()
@@ -406,27 +483,39 @@ async def create_route_booking(
             "Pilot Infinite Flight user ID is required to book a flight",
         )
 
-    # Authentication already read from this session. End that transaction so the checks below
+    ac = await _resolve_aircraft(db, aircraft_id)
+    aircraft_ref = ac.if_aircraft_id or ac.registration
+    previous_schedule_id: str | None = None
+
+    # This session has already been read from. End that transaction so the checks below
     # take their MySQL REPEATABLE READ snapshot after the locks, not before them.
     await db.commit()
     try:
         await db.execute(select(Pilot.id).where(Pilot.id == pilot.id).with_for_update())
         routes = await _load_routes(db, route_ids)
-        await _reject_active_pilot_booking(db, pilot.id)
-        await _reject_claimed_routes(db, routes)
-        ac = await _resolve_aircraft(db, aircraft_id)
-        await _check_aircraft(db, ac, routes)
-
-        locked = await db.execute(
-            update(LiveAircraft)
-            .where(LiveAircraft.id == ac.id, LiveAircraft.current_pilot_id.is_(None))
-            .values(current_pilot_id=pilot.id)
+        # Refreshes `ac` with the locked row, so its owner cannot change until the commit.
+        await db.execute(
+            select(LiveAircraft)
+            .where(LiveAircraft.id == ac.id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
         )
-        if locked.rowcount == 0:
+        if ac.current_pilot_id not in (None, pilot.id):
             raise _error(
                 status.HTTP_409_CONFLICT,
                 f"Aircraft '{ac.registration}' is already claimed",
             )
+        holds_claim = ac.current_pilot_id == pilot.id
+        replaced = await _claim_booking_to_replace(db, pilot.id, ac)
+        if replaced is not None:
+            old_booking, old_schedule = replaced
+            old_booking.status = "released"
+            old_booking.released_at = datetime.now(timezone.utc).replace(tzinfo=None, microsecond=0)
+            old_booking.released_by = pilot.id
+            await db.flush()
+        await _reject_claimed_routes(db, routes)
+        await _check_aircraft(db, ac, routes)
+        ac.current_pilot_id = pilot.id
 
         icao_result = await db.execute(
             select(Aircraft.icao).where(Aircraft.id == ac.aircraft_type_id)
@@ -462,13 +551,33 @@ async def create_route_booking(
         await db.flush()
 
         first = legs[0].schedule
-        aircraft_ref = ac.if_aircraft_id or ac.registration
+        if holds_claim:
+            previous_schedule_id = await _release_own_claim(
+                oryxgate,
+                aircraft_ref,
+                pilot_if_user_id,
+                old_schedule.if_schedule_id if replaced is not None else None,
+            )
         claim = await _claim_in_oryxgate(oryxgate, aircraft_ref, pilot_if_user_id, first)
     except Exception:
         await db.rollback()
+        await _undo_in_oryxgate(
+            oryxgate,
+            aircraft_ref,
+            pilot_if_user_id,
+            claim=None,
+            previous_schedule_id=previous_schedule_id,
+        )
         raise
 
     try:
+        if (
+            replaced is not None
+            and old_schedule is not first
+            and old_schedule.if_schedule_id == claim.schedule_id
+        ):
+            # OryxGate reused the aircraft's active schedule, which now belongs to this leg.
+            old_schedule.if_schedule_id = None
         first.if_schedule_id = first.if_schedule_id or claim.schedule_id
         await close_takeoff_monitors(db, ac, now)
         if deadline is not None:
@@ -477,17 +586,15 @@ async def create_route_booking(
             )
         await db.commit()
     except Exception:
-        # The upstream claim exists but the booking does not: give the aircraft back.
+        # The upstream claim exists but the booking does not.
         await db.rollback()
-        try:
-            await oryxgate.release_aircraft(
-                aircraft_ref,
-                pilot_if_user_id=pilot_if_user_id,
-                schedule_id=claim.schedule_id,
-                reason="booking_failed",
-            )
-        except OryxGateError:
-            logger.exception("Could not release %s in OryxGate after a failed booking", aircraft_ref)
+        await _undo_in_oryxgate(
+            oryxgate,
+            aircraft_ref,
+            pilot_if_user_id,
+            claim=claim,
+            previous_schedule_id=previous_schedule_id,
+        )
         raise
 
     logger.info(

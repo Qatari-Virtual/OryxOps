@@ -75,6 +75,7 @@ class InMemoryAssignmentStore:
                 scheduled_arrival=now + timedelta(hours=8),
                 status="approved",
                 actual_arrival=None,
+                if_schedule_id=None,
             )
         ]
         self.bookings: list[SimpleNamespace] = []
