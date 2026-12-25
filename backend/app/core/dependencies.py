@@ -39,22 +39,20 @@ async def get_current_pilot(
     return pilot
 
 
-async def get_current_staff(
-    pilot=Depends(get_current_pilot),
-    db: AsyncSession = Depends(get_db),
-):
+async def is_staff_pilot(db: AsyncSession, pilot) -> bool:
+    """Whether the pilot may use staff-only features, such as adding schedules."""
     from app.models.live_models import Permission, StaffRole
 
     clean_callsign = pilot.callsign.strip().upper() if pilot.callsign else ""
     if clean_callsign in ["QRV001", "QRV002", "QRV003", "QRV004", "QRV008"]:
-        return pilot
+        return True
 
     # Check StaffRole
     role_res = await db.execute(
         select(StaffRole).where(StaffRole.user_id == pilot.id).limit(1)
     )
     if role_res.scalar_one_or_none() is not None:
-        return pilot
+        return True
 
     result = await db.execute(
         select(Permission).where(
@@ -62,7 +60,14 @@ async def get_current_staff(
             Permission.name.in_(["admin", "staff", "manager", "executive", "scheduler"]),
         ).limit(1)
     )
-    if result.scalar_one_or_none() is not None:
+    return result.scalar_one_or_none() is not None
+
+
+async def get_current_staff(
+    pilot=Depends(get_current_pilot),
+    db: AsyncSession = Depends(get_db),
+):
+    if await is_staff_pilot(db, pilot):
         return pilot
 
     raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Staff access required")
