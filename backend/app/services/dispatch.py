@@ -1,4 +1,4 @@
-"""1-leg / 2-leg route booking with takeoff deadline and dispatch briefing (TASK-6.6)."""
+"""Booking of 1 or 2 staff schedules with takeoff deadline and dispatch briefing (TASK-6.6, 7.14)."""
 
 from __future__ import annotations
 
@@ -22,16 +22,11 @@ from app.models.live_models import (
     LiveAircraft,
     LiveFlightBooking,
     LiveFlightSchedule,
-    LiveFlyingGroup,
-    LiveGroupAircraft,
     Pilot,
-    Route,
-    RouteAircraft,
 )
 from app.schemas.telemetry import ClaimAircraftData
 from app.services.assignment import (
     _is_active_booking,
-    _resolve_aircraft,
     close_takeoff_monitors,
 )
 from app.services.booking_service import AIRCRAFT_JSON_MAPPING
@@ -47,8 +42,6 @@ from app.services.oryxgate import (
 logger = logging.getLogger(__name__)
 
 MAX_LEGS = 2
-PREFLIGHT_TIME = timedelta(minutes=60)
-GROUND_TIME = timedelta(minutes=60)
 
 # Planning assumptions for the briefing; the real load is only known at dispatch.
 PLANNING_LOAD_PERCENT = 80
@@ -84,14 +77,13 @@ _AIRCRAFT_PROFILES_PATH = Path(__file__).resolve().parents[1] / "assets" / "airc
 
 
 class CreateBookingRequest(BaseModel):
-    aircraft_id: str
-    route_ids: list[int]
+    schedule_ids: list[int]
 
 
 class BriefingLeg(BaseModel):
     booking_id: int
     schedule_id: int
-    route_id: int
+    route_id: int | None = None
     callsign: str
     dep_icao: str
     arr_icao: str
@@ -120,7 +112,6 @@ class DispatchBriefing(BaseModel):
 
 @dataclass
 class _Leg:
-    route: Route
     schedule: LiveFlightSchedule
     booking: LiveFlightBooking
 
@@ -157,16 +148,24 @@ def estimate_block_fuel_kg(aircraft_icao: str, ete_minutes: int) -> int:
     return math.ceil(fuel / FUEL_ROUNDING_KG) * FUEL_ROUNDING_KG
 
 
-def _briefing_leg(leg: _Leg, aircraft_icao: str) -> BriefingLeg:
-    ete_minutes = round((leg.route.duration or 0) / 60)  # routes.duration is in seconds
+def _callsign(schedule: LiveFlightSchedule, pilot: Pilot) -> str:
+    return schedule.flight_number or pilot.callsign
+
+
+def _briefing_leg(leg: _Leg, pilot: Pilot, aircraft_icao: str) -> BriefingLeg:
+    schedule = leg.schedule
+    flight_time = schedule.scheduled_arrival - schedule.scheduled_departure
+    ete_minutes = round(flight_time.total_seconds() / 60)
     return BriefingLeg(
         booking_id=leg.booking.id,
-        schedule_id=leg.schedule.id,
-        route_id=leg.route.id,
-        callsign=leg.schedule.flight_number,
-        dep_icao=leg.route.dep,
-        arr_icao=leg.route.arr,
-        cruise_flight_level=cruise_flight_level(aircraft_icao, leg.route.dep, leg.route.arr),
+        schedule_id=schedule.id,
+        route_id=schedule.route_id,
+        callsign=_callsign(schedule, pilot),
+        dep_icao=schedule.departure,
+        arr_icao=schedule.arrival,
+        cruise_flight_level=cruise_flight_level(
+            aircraft_icao, schedule.departure, schedule.arrival
+        ),
         ete_minutes=ete_minutes,
         ete=f"{ete_minutes // 60:02d}:{ete_minutes % 60:02d}",
         block_fuel_kg=estimate_block_fuel_kg(aircraft_icao, ete_minutes),
@@ -178,24 +177,66 @@ def _briefing_leg(leg: _Leg, aircraft_icao: str) -> BriefingLeg:
 # ----------------------------------------------------------------------
 
 
-async def _load_routes(db: AsyncSession, route_ids: list[int]) -> list[Route]:
-    """Lock and return the selected routes in flying order."""
+async def _load_schedules(
+    db: AsyncSession, schedule_ids: list[int], now: datetime
+) -> list[LiveFlightSchedule]:
+    """Lock and return the selected schedules in flying order. All must be open for booking."""
     result = await db.execute(
-        select(Route).where(Route.id.in_(route_ids)).order_by(Route.id).with_for_update()
+        select(LiveFlightSchedule)
+        .where(LiveFlightSchedule.id.in_(schedule_ids))
+        .order_by(LiveFlightSchedule.id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
     )
-    by_id = {route.id: route for route in result.scalars().all()}
-    missing = [str(route_id) for route_id in route_ids if route_id not in by_id]
+    by_id = {schedule.id: schedule for schedule in result.scalars().all()}
+    missing = [str(schedule_id) for schedule_id in schedule_ids if schedule_id not in by_id]
     if missing:
-        raise _error(status.HTTP_404_NOT_FOUND, f"Route not found: {', '.join(missing)}")
+        raise _error(status.HTTP_404_NOT_FOUND, f"Schedule not found: {', '.join(missing)}")
 
-    routes = [by_id[route_id] for route_id in route_ids]
-    if len(routes) == 2 and routes[0].arr != routes[1].dep:
+    schedules = [by_id[schedule_id] for schedule_id in schedule_ids]
+    for schedule in schedules:
+        if (
+            schedule.status != "approved"
+            or schedule.actual_departure is not None
+            or schedule.actual_arrival is not None
+            or schedule.scheduled_departure <= now
+        ):
+            raise _error(
+                status.HTTP_409_CONFLICT,
+                f"Schedule {schedule.departure}-{schedule.arrival} is not open for booking",
+            )
+    if len(schedules) == 2:
+        await _check_consecutive(db, *schedules)
+    return schedules
+
+
+async def _check_consecutive(
+    db: AsyncSession, first: LiveFlightSchedule, second: LiveFlightSchedule
+) -> None:
+    """The second schedule must be the aircraft's next flight after the first."""
+    consecutive = (
+        first.aircraft_id == second.aircraft_id
+        and first.arrival == second.departure
+        and first.scheduled_arrival <= second.scheduled_departure
+    )
+    if consecutive:
+        between = await db.execute(
+            select(LiveFlightSchedule.id)
+            .where(
+                LiveFlightSchedule.aircraft_id == first.aircraft_id,
+                LiveFlightSchedule.id.not_in([first.id, second.id]),
+                LiveFlightSchedule.status == "approved",
+                LiveFlightSchedule.scheduled_departure >= first.scheduled_departure,
+                LiveFlightSchedule.scheduled_departure < second.scheduled_departure,
+            )
+            .limit(1)
+        )
+        consecutive = between.scalar_one_or_none() is None
+    if not consecutive:
         raise _error(
             status.HTTP_400_BAD_REQUEST,
-            f"Legs are not consecutive: leg 1 arrives at {routes[0].arr}, "
-            f"leg 2 departs from {routes[1].dep}",
+            "Legs are not consecutive: the second schedule must be the same aircraft's next flight",
         )
-    return routes
 
 
 async def _claim_booking_to_replace(
@@ -218,7 +259,7 @@ async def _claim_booking_to_replace(
         return None
 
     booking, schedule = active[0]
-    # A claim books the departure only; a route booking sets the pilot on both ends.
+    # A claim books the departure only; a booking made here sets the pilot on both ends.
     made_by_claim = (
         ac.current_pilot_id == pilot_id
         and schedule.aircraft_id == ac.id
@@ -233,44 +274,36 @@ async def _claim_booking_to_replace(
     return booking, schedule
 
 
-async def _reject_claimed_routes(db: AsyncSession, routes: list[Route]) -> None:
+async def _reject_booked_schedules(
+    db: AsyncSession, schedules: list[LiveFlightSchedule]
+) -> None:
     result = await db.execute(
-        select(LiveFlightSchedule.route_id, LiveFlightBooking)
-        .join(LiveFlightBooking, LiveFlightBooking.schedule_id == LiveFlightSchedule.id)
-        .where(
-            LiveFlightSchedule.route_id.in_([route.id for route in routes]),
-            LiveFlightSchedule.status != "cancelled",
+        select(LiveFlightBooking).where(
+            LiveFlightBooking.schedule_id.in_([schedule.id for schedule in schedules]),
             LiveFlightBooking.released_at.is_(None),
         )
     )
-    claimed = {route_id for route_id, booking in result.all() if _is_active_booking(booking)}
-    for route in routes:
-        if route.id in claimed:
+    booked = {b.schedule_id for b in result.scalars().all() if _is_active_booking(b)}
+    for schedule in schedules:
+        if schedule.id in booked:
             raise _error(
                 status.HTTP_409_CONFLICT,
-                f"Route {route.dep}-{route.arr} is already claimed",
+                f"Schedule {schedule.departure}-{schedule.arrival} is already booked",
             )
 
 
-async def _check_aircraft(db: AsyncSession, ac: LiveAircraft, routes: list[Route]) -> None:
+async def _lock_aircraft(db: AsyncSession, aircraft_id: int) -> LiveAircraft:
+    """Lock the aircraft and read its current owner, which cannot change until the commit."""
     result = await db.execute(
-        select(RouteAircraft.routeid).where(
-            RouteAircraft.routeid.in_([route.id for route in routes]),
-            RouteAircraft.aircraftid == ac.aircraft_type_id,
-        )
+        select(LiveAircraft)
+        .where(LiveAircraft.id == aircraft_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
     )
-    flown = set(result.scalars().all())
-    for route in routes:
-        if route.id not in flown:
-            raise _error(
-                status.HTTP_400_BAD_REQUEST,
-                f"Aircraft '{ac.registration}' does not operate {route.dep}-{route.arr}",
-            )
-    if ac.status != "parked" or ac.current_airport != routes[0].dep:
-        raise _error(
-            status.HTTP_409_CONFLICT,
-            f"Aircraft '{ac.registration}' is not parked at {routes[0].dep}",
-        )
+    ac = result.scalar_one_or_none()
+    if ac is None:
+        raise _error(status.HTTP_404_NOT_FOUND, "The schedule's aircraft was not found")
+    return ac
 
 
 # ----------------------------------------------------------------------
@@ -278,91 +311,19 @@ async def _check_aircraft(db: AsyncSession, ac: LiveAircraft, routes: list[Route
 # ----------------------------------------------------------------------
 
 
-async def _flying_group_id(db: AsyncSession, aircraft_id: int) -> int | None:
-    """live_flight_schedule.group_id is NOT NULL: use the aircraft's group, else the first one."""
-    result = await db.execute(
-        select(LiveGroupAircraft.group_id)
-        .where(LiveGroupAircraft.aircraft_id == aircraft_id, LiveGroupAircraft.removed_at.is_(None))
-        .order_by(LiveGroupAircraft.id.desc())
-        .limit(1)
-    )
-    group_id = result.scalar_one_or_none()
-    if group_id is None:
-        result = await db.execute(select(LiveFlyingGroup.id).order_by(LiveFlyingGroup.id).limit(1))
-        group_id = result.scalar_one_or_none()
-    return group_id
-
-
-def _set_departure(schedule: LiveFlightSchedule, departure: datetime, duration: timedelta) -> None:
-    schedule.scheduled_departure = departure
-    schedule.scheduled_arrival = departure + duration
-    schedule.week_start = departure.date() - timedelta(days=departure.weekday())
-
-
-async def _schedule_for_leg(
-    db: AsyncSession,
-    ac: LiveAircraft,
-    pilot: Pilot,
-    route: Route,
-    *,
-    earliest_departure: datetime,
-) -> LiveFlightSchedule:
-    """Reuse the aircraft's approved, unflown schedule for the route, or create one.
-
-    A reused schedule keeps its published time unless that is before ``earliest_departure``.
-    """
-    result = await db.execute(
-        select(LiveFlightSchedule)
-        .where(
-            LiveFlightSchedule.aircraft_id == ac.id,
-            LiveFlightSchedule.route_id == route.id,
-            LiveFlightSchedule.status == "approved",
-            LiveFlightSchedule.actual_departure.is_(None),
-            LiveFlightSchedule.actual_arrival.is_(None),
-        )
-        .order_by(LiveFlightSchedule.scheduled_departure.asc())
-        .limit(1)
-    )
-    fallback_number = (route.fltnum or "").split(",")[0].strip()[:10] or pilot.callsign
-    schedule = result.scalar_one_or_none()
-    if schedule is None:
-        schedule = LiveFlightSchedule(
-            group_id=await _flying_group_id(db, ac.id),
-            aircraft_id=ac.id,
-            route_id=route.id,
-            departure=route.dep,
-            arrival=route.arr,
-            flight_number=fallback_number,
-            ground_time_minutes=int(GROUND_TIME.total_seconds() // 60),
-            status="approved",
-            created_by=pilot.id,
-        )
-        _set_departure(schedule, earliest_departure, timedelta(seconds=route.duration or 0))
-        db.add(schedule)
-        return schedule
-
-    schedule.flight_number = schedule.flight_number or fallback_number
-    if schedule.scheduled_departure < earliest_departure:
-        _set_departure(
-            schedule,
-            earliest_departure,
-            schedule.scheduled_arrival - schedule.scheduled_departure,
-        )
-    return schedule
-
-
 async def _claim_in_oryxgate(
     oryxgate: OryxGateClient,
     aircraft_ref: str,
     pilot_if_user_id: str,
     schedule: LiveFlightSchedule,
+    callsign: str,
 ) -> ClaimAircraftData:
     try:
         return await oryxgate.claim_aircraft(
             aircraft_ref,
             pilot_if_user_id=pilot_if_user_id,
             schedule_id=schedule.if_schedule_id,
-            callsign=schedule.flight_number,
+            callsign=callsign,
             origin_icao=schedule.departure,
             destination_icao=schedule.arrival,
         )
@@ -436,6 +397,7 @@ async def _store_takeoff_deadline(
     ac: LiveAircraft,
     claim: ClaimAircraftData,
     schedule: LiveFlightSchedule,
+    callsign: str,
     pilot_if_user_id: str,
     now: datetime,
     limit_hours: int,
@@ -446,7 +408,7 @@ async def _store_takeoff_deadline(
             schedule_id=schedule.if_schedule_id or str(schedule.id),
             aircraft_id=claim.aircraft_id,
             registration=ac.registration,
-            callsign=schedule.flight_number,
+            callsign=callsign,
             origin_icao=schedule.departure,
             destination_icao=schedule.arrival,
             parked_icao=ac.current_airport,
@@ -462,20 +424,19 @@ async def _store_takeoff_deadline(
     )
 
 
-async def create_route_booking(
+async def create_schedule_booking(
     db: AsyncSession,
     oryxgate: OryxGateClient,
     pilot: Pilot,
-    aircraft_id: str,
-    route_ids: list[int],
+    schedule_ids: list[int],
 ) -> DispatchBriefing:
-    """Book 1 or 2 consecutive legs on an aircraft and claim it in OryxGate.
+    """Book 1 or 2 consecutive staff schedules and claim their aircraft in OryxGate.
 
     The aircraft must be free or already claimed by this pilot. In that case the new booking
-    replaces the one made by the claim.
+    replaces the one made by the claim. Schedules are never created or moved here.
     """
-    if not 1 <= len(route_ids) <= MAX_LEGS:
-        raise _error(status.HTTP_400_BAD_REQUEST, f"Select 1 or {MAX_LEGS} consecutive routes")
+    if not 1 <= len(schedule_ids) <= MAX_LEGS:
+        raise _error(status.HTTP_400_BAD_REQUEST, f"Select 1 or {MAX_LEGS} consecutive schedules")
     pilot_if_user_id = (getattr(pilot, "ifuserid", None) or "").strip()
     if not pilot_if_user_id:
         raise _error(
@@ -483,23 +444,21 @@ async def create_route_booking(
             "Pilot Infinite Flight user ID is required to book a flight",
         )
 
-    ac = await _resolve_aircraft(db, aircraft_id)
-    aircraft_ref = ac.if_aircraft_id or ac.registration
+    aircraft_ref = ""
     previous_schedule_id: str | None = None
+    # DATETIME columns have no fractional seconds, so drop them before deriving the deadline.
+    now = datetime.now(timezone.utc).replace(tzinfo=None, microsecond=0)
+    limit_hours = settings.takeoff_deadline_hours
+    deadline = now + timedelta(hours=limit_hours) if len(schedule_ids) == 2 else None
 
-    # This session has already been read from. End that transaction so the checks below
+    # Authentication already read from this session. End that transaction so the checks below
     # take their MySQL REPEATABLE READ snapshot after the locks, not before them.
     await db.commit()
     try:
         await db.execute(select(Pilot.id).where(Pilot.id == pilot.id).with_for_update())
-        routes = await _load_routes(db, route_ids)
-        # Refreshes `ac` with the locked row, so its owner cannot change until the commit.
-        await db.execute(
-            select(LiveAircraft)
-            .where(LiveAircraft.id == ac.id)
-            .with_for_update()
-            .execution_options(populate_existing=True)
-        )
+        schedules = await _load_schedules(db, schedule_ids, now)
+        ac = await _lock_aircraft(db, schedules[0].aircraft_id)
+        aircraft_ref = ac.if_aircraft_id or ac.registration
         if ac.current_pilot_id not in (None, pilot.id):
             raise _error(
                 status.HTTP_409_CONFLICT,
@@ -510,11 +469,15 @@ async def create_route_booking(
         if replaced is not None:
             old_booking, old_schedule = replaced
             old_booking.status = "released"
-            old_booking.released_at = datetime.now(timezone.utc).replace(tzinfo=None, microsecond=0)
+            old_booking.released_at = now
             old_booking.released_by = pilot.id
             await db.flush()
-        await _reject_claimed_routes(db, routes)
-        await _check_aircraft(db, ac, routes)
+        await _reject_booked_schedules(db, schedules)
+        if ac.status != "parked" or ac.current_airport != schedules[0].departure:
+            raise _error(
+                status.HTTP_409_CONFLICT,
+                f"Aircraft '{ac.registration}' is not parked at {schedules[0].departure}",
+            )
         ac.current_pilot_id = pilot.id
 
         icao_result = await db.execute(
@@ -522,22 +485,8 @@ async def create_route_booking(
         )
         aircraft_icao = (icao_result.scalar_one_or_none() or "").strip().upper()
 
-        # DATETIME columns have no fractional seconds, so drop them before deriving the deadline.
-        now = datetime.now(timezone.utc).replace(tzinfo=None, microsecond=0)
-        limit_hours = settings.takeoff_deadline_hours
-        deadline = now + timedelta(hours=limit_hours) if len(routes) == 2 else None
-
         legs: list[_Leg] = []
-        earliest = deadline or now + PREFLIGHT_TIME
-        for route in routes:
-            schedule = await _schedule_for_leg(
-                db,
-                ac,
-                pilot,
-                route,
-                earliest_departure=earliest,
-            )
-            await db.flush()
+        for schedule in schedules:
             booking = LiveFlightBooking(
                 schedule_id=schedule.id,
                 departure_pilot_id=pilot.id,
@@ -546,11 +495,11 @@ async def create_route_booking(
                 booked_at=now,
             )
             db.add(booking)
-            legs.append(_Leg(route, schedule, booking))
-            earliest = schedule.scheduled_arrival + GROUND_TIME
+            legs.append(_Leg(schedule, booking))
         await db.flush()
 
-        first = legs[0].schedule
+        first = schedules[0]
+        callsign = _callsign(first, pilot)
         if holds_claim:
             previous_schedule_id = await _release_own_claim(
                 oryxgate,
@@ -558,7 +507,9 @@ async def create_route_booking(
                 pilot_if_user_id,
                 old_schedule.if_schedule_id if replaced is not None else None,
             )
-        claim = await _claim_in_oryxgate(oryxgate, aircraft_ref, pilot_if_user_id, first)
+        claim = await _claim_in_oryxgate(
+            oryxgate, aircraft_ref, pilot_if_user_id, first, callsign
+        )
     except Exception:
         await db.rollback()
         await _undo_in_oryxgate(
@@ -582,7 +533,7 @@ async def create_route_booking(
         await close_takeoff_monitors(db, ac, now)
         if deadline is not None:
             await _store_takeoff_deadline(
-                db, ac, claim, first, pilot_if_user_id, now, limit_hours
+                db, ac, claim, first, callsign, pilot_if_user_id, now, limit_hours
             )
         await db.commit()
     except Exception:
@@ -605,14 +556,14 @@ async def create_route_booking(
         deadline,
     )
 
-    briefing_legs = [_briefing_leg(leg, aircraft_icao) for leg in legs]
+    briefing_legs = [_briefing_leg(leg, pilot, aircraft_icao) for leg in legs]
     next_flight = briefing_legs[0]
     return DispatchBriefing(
         aircraft_id=claim.aircraft_id,
         registration=ac.registration,
         aircraft_icao=aircraft_icao,
         callsign=next_flight.callsign,
-        route="-".join([routes[0].dep, *(route.arr for route in routes)]),
+        route="-".join([first.departure, *(schedule.arrival for schedule in schedules)]),
         cruise_flight_level=next_flight.cruise_flight_level,
         ete_minutes=next_flight.ete_minutes,
         ete=next_flight.ete,

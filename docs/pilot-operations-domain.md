@@ -129,33 +129,37 @@ stateDiagram-v2
 ```
 
 ### Key Operational Rules (MVP Scope)
+0. **Staff Add Schedules, Pilots Pick Them:** Pilots book approved schedules added by staff. They never choose their own routes, and booking or claiming never creates a schedule.
 1. **Available Aircraft Definition (Unclaimed Next Routes):** An aircraft is shown as available for booking when its **next scheduled route(s) are not claimed by any other pilot**.
 2. **AP+ / TOD Stopped-Flight Takeover:** Pilots using Autopilot+ (AP+) often leave the simulator during cruise; if they do not return by Top of Descent (TOD), **OryxGate** explicitly flags the flight as `stopped`. Flagged aircraft trigger Discord alerts and become eligible for release/takeover so other pilots are not blocked.
 3. **2-Leg Booking Takeoff Enforcement (`X` Hours Rule):** When a pilot books **2 consecutive legs**, they must **take off in the aircraft within `X` hours** (configurable deadline). If no takeoff is detected by OryxGate before the deadline expires, the multi-leg reservation is automatically cancelled/released back to the available pool.
 
 ### 3.1 Booking Creation Contract (`POST /api/v1/bookings`)
 
-**Request:** `{ "aircraft_id": "A7-APA", "route_ids": [1, 2] }`. `aircraft_id` is a registration, Infinite Flight aircraft ID, or local ID. `route_ids` are `routes.id` values from `GET /schedules/routes`, in flying order.
+**Request:** `{ "schedule_ids": [11, 12] }`. These are `live_flight_schedule.id` values in flying order. The aircraft comes from the schedule.
 
 **Validation (nothing is stored when any check fails):**
 
 | Condition | Status |
 | :--- | :--- |
-| Zero or more than 2 `route_ids`, or `leg1.arr_icao != leg2.dep_icao` | `400` |
-| Pilot has no Infinite Flight user ID, or the aircraft type does not fly a selected route | `400` |
-| Aircraft or route does not exist | `404` |
+| Zero or more than 2 `schedule_ids`, or the pilot has no Infinite Flight user ID | `400` |
+| 2 schedules that are not consecutive: different aircraft, `leg1.arrival != leg2.departure`, leg 2 departs before leg 1 arrives, or the aircraft has another approved schedule in between | `400` |
+| Schedule does not exist | `404` |
+| A schedule is not approved, has already departed, or its departure time has passed | `409` |
+| A schedule is already booked | `409` |
 | Pilot already has an active booking, other than the one created by claiming this aircraft | `409` |
-| A selected route is already claimed, or the aircraft is claimed by another pilot, not parked, or not at the departure airport | `409` |
+| The aircraft is claimed by another pilot, not parked, or not at the departure airport | `409` |
 | OryxGate rejects the claim / fails / times out | `404` or `409` / `502` / `504` |
 
 **Effects (one transaction, committed only after OryxGate accepts the claim):**
 1. The airframe is locked to the pilot and claimed in OryxGate for the first leg.
-2. Each leg gets one `live_flight_bookings` row. The aircraft's approved, unflown schedule for that route is reused; if there is none, an approved schedule is created.
+2. Each schedule gets one `live_flight_bookings` row. Schedule times set by staff are never changed.
 3. A 2-leg booking stores its deadline in `if_ground_takeoff_monitor_state` (`assigned_since` = booking time, `takeoff_limit_hours` = X), which is the table the takeoff guard reads. `takeoff_deadline_at = booked_at + X hours`. A 1-leg booking has no deadline.
-4. The first leg of a 2-leg booking is never scheduled to depart before the deadline, so the 30-minute no-show rule cannot cancel it early. A 1-leg booking departs at least 60 minutes after booking, so an overdue or imminent schedule is moved forward.
+
+**Claiming an aircraft (`POST /api/v1/fleet/{id}/claim`):** the claim books the aircraft's next schedule: the earliest approved one that has not departed. If there is none, the claim returns `409` and `GET /api/v1/fleet/available` leaves the aircraft out. A schedule whose departure time has passed counts only while it is booked, or for 24 hours after a guard released it, so pilots can take over a flight stopped at top of descent.
 
 **Booking an aircraft the pilot already claimed (`TASK-7.13`):**
-- Claiming an aircraft that has an upcoming schedule also creates a 1-leg booking for the pilot (departure pilot only). A new booking on the same aircraft replaces it: the old one becomes `released`. It is not replaced once dispatched.
+- Claiming an aircraft creates a 1-leg booking for the pilot (departure pilot only). A new booking on the same aircraft replaces it: the old one becomes `released`. It is not replaced once dispatched.
 - OryxGate accepts one crew per schedule, so the pilot's old schedule is released there right before the new one is claimed. The local lock stays with the pilot the whole time, so no other OryxOps pilot can take the aircraft in between.
 - If a later step fails, the local claim and booking are left as they were and the old schedule is claimed again in OryxGate.
 - The takeoff deadline counts from the booking, not from the claim.

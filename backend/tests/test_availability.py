@@ -250,6 +250,59 @@ class AvailabilityApiTests(unittest.TestCase):
         self.assertEqual(body["aircraft"][0]["next_schedule"]["flight_number"], "QR1002")
         self.assertFalse(body["aircraft"][0]["released_from_stopped"])
 
+    def test_lists_only_aircraft_with_an_open_schedule(self):
+        now = datetime.now(timezone.utc)
+
+        def flight(id, aircraft_id, hours):
+            departure = now + timedelta(hours=hours)
+            return _db_schedule(
+                id=id,
+                aircraft_id=aircraft_id,
+                departure="OTHH",
+                arrival="EGLL",
+                flight_number=f"QR{id}",
+                scheduled_departure=departure,
+                scheduled_arrival=departure + timedelta(hours=7),
+            )
+
+        # 1: no schedule, 2: overdue only, 3: overdue then upcoming, 4: being flown,
+        # 5: released by a guard after departure, 6: released by its pilot after departure
+        schedules = [
+            flight(20, 2, -3),
+            flight(30, 3, -3),
+            flight(31, 3, 5),
+            flight(40, 4, -3),
+            flight(41, 4, 9),
+            flight(50, 5, -3),
+            flight(60, 6, -3),
+        ]
+        bookings = [
+            _db_booking(id=1, schedule_id=40, status="dispatched"),
+            _db_booking(id=2, schedule_id=50, status="released", released_at=now),
+            _db_booking(id=3, schedule_id=60, status="released", released_at=now, released_by=42),
+        ]
+        registrations = [f"A7-AA{n}" for n in range(1, 7)]
+        mock_client = AsyncMock()
+        mock_client.get_live_fleet.return_value = LiveFleetData(
+            aircraft=[LiveAircraft(aircraft_id=reg, registration=reg) for reg in registrations]
+        )
+        mock_client.get_stopped_fleet.return_value = StoppedFleetData(count=0, stopped_aircraft=[])
+        db = FakeAsyncDB(
+            aircraft=[
+                _db_aircraft(id=n, registration=reg, icao="A359", name="Airbus A350-900")
+                for n, reg in enumerate(registrations, start=1)
+            ],
+            schedules=schedules,
+            bookings=bookings,
+        )
+
+        body = TestClient(_make_app(mock_client, db)).get("/api/v1/fleet/available").json()
+
+        self.assertEqual(
+            {a["registration"]: a["next_schedule"]["schedule_id"] for a in body["aircraft"]},
+            {"A7-AA3": 31, "A7-AA5": 50},
+        )
+
     def test_flags_aircraft_recently_released_from_stopped_tod(self):
         now = datetime.now(timezone.utc)
         mock_client = AsyncMock()
@@ -297,6 +350,15 @@ class AvailabilityApiTests(unittest.TestCase):
                     scheduled_departure=now + timedelta(hours=1),
                     scheduled_arrival=now + timedelta(hours=15),
                 ),
+                _db_schedule(
+                    id=12,
+                    aircraft_id=2,
+                    departure="OTHH",
+                    arrival="OMDB",
+                    flight_number="QR1002",
+                    scheduled_departure=now + timedelta(hours=1),
+                    scheduled_arrival=now + timedelta(hours=2),
+                ),
             ],
             bookings=[
                 _db_booking(
@@ -321,6 +383,7 @@ class AvailabilityApiTests(unittest.TestCase):
         self.assertFalse(by_reg["A7-APC"]["released_from_stopped"])
 
     def test_category_search_and_hub_filters(self):
+        now = datetime.now(timezone.utc)
         mock_client = AsyncMock()
         mock_client.get_live_fleet.return_value = LiveFleetData(
             aircraft=[
@@ -347,7 +410,18 @@ class AvailabilityApiTests(unittest.TestCase):
                     ),
                     _db_aircraft(id=4, registration="A7-ALB", icao="A35K", name="Airbus A350-1000", current_airport="EGLL"),
                 ],
-                schedules=[],
+                schedules=[
+                    _db_schedule(
+                        id=n,
+                        aircraft_id=n,
+                        departure="OTHH",
+                        arrival="OMDB",
+                        flight_number="QR1002",
+                        scheduled_departure=now + timedelta(hours=1),
+                        scheduled_arrival=now + timedelta(hours=2),
+                    )
+                    for n in range(1, 5)
+                ],
                 bookings=[],
             )
 

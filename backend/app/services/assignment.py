@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.guard_alert import GroundTakeoffMonitorState
 from app.models.live_models import LiveAircraft, LiveFlightBooking, LiveFlightSchedule, Pilot
+from app.services.availability import pick_next_schedule
 from app.services.oryxgate import (
     OryxGateClient,
     OryxGateConflictError,
@@ -29,9 +30,6 @@ _INACTIVE_BOOKING_STATUSES = frozenset(
 
 class ClaimAirframeRequest(BaseModel):
     schedule_id: int | str | None = None
-    callsign: str | None = None
-    origin_icao: str | None = None
-    destination_icao: str | None = None
 
 
 class ClaimAirframeResponse(BaseModel):
@@ -98,11 +96,11 @@ async def claim_airframe(
     aircraft_id: str,
     *,
     schedule_id: int | str | None = None,
-    callsign: str | None = None,
-    origin_icao: str | None = None,
-    destination_icao: str | None = None,
 ) -> ClaimAirframeResponse:
-    """Atomically claim an airframe in the local DB and register the claim with OryxGate."""
+    """Atomically claim an airframe for its next staff schedule, locally and in OryxGate.
+
+    ``schedule_id`` optionally picks a schedule by local or Infinite Flight ID.
+    """
     resolved_if_user_id = (getattr(pilot, "ifuserid", None) or "").strip()
     if not resolved_if_user_id:
         raise HTTPException(
@@ -122,22 +120,29 @@ async def claim_airframe(
         .order_by(LiveFlightSchedule.scheduled_departure.asc())
     )
     schedules = list(schedules_res.scalars().all())
-    target_schedule: LiveFlightSchedule | None = None
-    if schedule_id is not None and str(schedule_id).isdigit():
-        target_id = int(schedule_id)
-        target_schedule = next((s for s in schedules if s.id == target_id), None)
-    elif schedules:
-        target_schedule = schedules[0]
+    bookings_res = await db.execute(
+        select(LiveFlightBooking).where(LiveFlightBooking.schedule_id.in_([s.id for s in schedules]))
+    )
+    bookings_by_schedule: dict[int, list[LiveFlightBooking]] = {}
+    for booking in bookings_res.scalars().all():
+        bookings_by_schedule.setdefault(booking.schedule_id, []).append(booking)
 
-    if target_schedule is not None:
-        bookings_res = await db.execute(
-            select(LiveFlightBooking).where(LiveFlightBooking.schedule_id == target_schedule.id)
+    if schedule_id is not None:
+        wanted = str(schedule_id)
+        schedules = [s for s in schedules if wanted in (str(s.id), s.if_schedule_id)]
+    target_schedule = pick_next_schedule(
+        schedules, bookings_by_schedule, datetime.now(timezone.utc)
+    )
+    if target_schedule is None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"Aircraft '{ac.registration}' has no upcoming schedule to claim",
         )
-        if any(_is_active_booking(b) for b in bookings_res.scalars().all()):
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail="Aircraft next scheduled route is already claimed",
-            )
+    if any(_is_active_booking(b) for b in bookings_by_schedule.get(target_schedule.id, [])):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Aircraft next scheduled route is already claimed",
+        )
 
     lock_result = await db.execute(
         update(LiveAircraft)
@@ -151,34 +156,25 @@ async def claim_airframe(
             detail=f"Aircraft '{ac.registration}' is already claimed by another pilot",
         )
 
-    if target_schedule is not None:
-        db.add(
-            LiveFlightBooking(
-                schedule_id=target_schedule.id,
-                departure_pilot_id=pilot.id,
-                status="booked",
-                booked_at=datetime.now(timezone.utc),
-            )
+    db.add(
+        LiveFlightBooking(
+            schedule_id=target_schedule.id,
+            departure_pilot_id=pilot.id,
+            status="booked",
+            booked_at=datetime.now(timezone.utc),
         )
+    )
 
     registration_or_id = ac.if_aircraft_id or ac.registration
-    # OryxGate only knows Infinite Flight schedule IDs, so never send the local one.
-    uses_target = target_schedule is not None and (
-        schedule_id is None or str(schedule_id).isdigit()
-    )
-    if uses_target:
-        resolved_schedule_id = target_schedule.if_schedule_id
-    else:
-        resolved_schedule_id = str(schedule_id) if schedule_id is not None else None
-
     try:
         gate_res = await oryxgate.claim_aircraft(
             registration_or_id,
             pilot_if_user_id=resolved_if_user_id,
-            schedule_id=resolved_schedule_id,
-            callsign=callsign or (target_schedule.flight_number if target_schedule else None),
-            origin_icao=origin_icao or (target_schedule.departure if target_schedule else None),
-            destination_icao=destination_icao or (target_schedule.arrival if target_schedule else None),
+            # OryxGate only knows Infinite Flight schedule IDs, so never send the local one.
+            schedule_id=target_schedule.if_schedule_id,
+            callsign=target_schedule.flight_number or pilot.callsign,
+            origin_icao=target_schedule.departure,
+            destination_icao=target_schedule.arrival,
         )
     except OryxGateConflictError as exc:
         await db.rollback()
@@ -199,15 +195,14 @@ async def claim_airframe(
             detail=str(exc),
         ) from exc
 
-    if uses_target:
-        target_schedule.if_schedule_id = target_schedule.if_schedule_id or gate_res.schedule_id
+    target_schedule.if_schedule_id = target_schedule.if_schedule_id or gate_res.schedule_id
     await db.commit()
     logger.info(
         "AUDIT airframe_claimed aircraft_id=%s registration=%s pilot_id=%s schedule_id=%s",
         ac.id,
         ac.registration,
         pilot.id,
-        gate_res.schedule_id or resolved_schedule_id,
+        target_schedule.if_schedule_id,
     )
 
     return ClaimAirframeResponse(
@@ -215,7 +210,7 @@ async def claim_airframe(
         registration=gate_res.registration or ac.registration,
         pilot_id=pilot.id,
         assigned_pilot_if_user_id=gate_res.assigned_pilot_if_user_id,
-        schedule_id=gate_res.schedule_id or resolved_schedule_id,
+        schedule_id=target_schedule.if_schedule_id,
         status=gate_res.status,
     )
 

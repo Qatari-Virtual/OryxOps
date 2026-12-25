@@ -152,7 +152,7 @@ flowchart TD
 - **Overview & Operational Context:** When a pilot books 1 or 2 legs, persist the booking and (for 2-leg bookings) compute `takeoff_deadline_at = booked_at + X hours` from backend configuration.
 - **Files Affected:** `backend/app/api/bookings.py`, `backend/app/services/dispatch.py`, `frontend/src/store/api/bookingsApi.ts`
 - **Acceptance Criteria (AC):**
-  - [ ] `POST /api/v1/bookings` accepts 1 or 2 route IDs, rejects >2 legs or already-claimed next routes.
+  - [ ] `POST /api/v1/bookings` accepts 1 or 2 staff schedule IDs (`TASK-7.14`), rejects >2 legs or already-booked schedules.
   - [ ] 2-leg bookings store and return `takeoff_deadline_at` (`X` hours configurable via env/settings).
   - [ ] Returns concise dispatch briefing payload via `useCreateBookingMutation` (invalidating `ActiveBooking` and `AvailableFleet`).
 

@@ -1,4 +1,4 @@
-"""Route booking endpoint for the pilot operations portal (TASK-6.6)."""
+"""Schedule booking endpoint for the pilot operations portal (TASK-6.6)."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ from app.api.fleet_ops import get_oryxgate_client
 from app.core.database import get_db
 from app.core.dependencies import get_current_pilot
 from app.models.live_models import Pilot
-from app.services.dispatch import CreateBookingRequest, DispatchBriefing, create_route_booking
+from app.services.dispatch import CreateBookingRequest, DispatchBriefing, create_schedule_booking
 from app.services.oryxgate import OryxGateClient
 
 router = APIRouter(prefix="/v1/bookings", tags=["bookings-v1"])
@@ -22,5 +22,5 @@ async def create_booking(
     db: AsyncSession = Depends(get_db),
     oryxgate: OryxGateClient = Depends(get_oryxgate_client),
 ) -> DispatchBriefing:
-    """Book 1 or 2 consecutive routes on an aircraft; 2 legs start the takeoff deadline."""
-    return await create_route_booking(db, oryxgate, pilot, body.aircraft_id, body.route_ids)
+    """Book 1 or 2 consecutive staff schedules; 2 legs start the takeoff deadline."""
+    return await create_schedule_booking(db, oryxgate, pilot, body.schedule_ids)
