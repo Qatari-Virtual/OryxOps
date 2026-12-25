@@ -204,6 +204,48 @@ Conventions:
 - Aircraft categories use the API's casing: `Widebody`, `Narrowbody`, `Cargo`, `Other`.
 - Tests build data with the factories in `frontend/src/test/fixtures/opsFixtures.ts`, which return fixed timestamps and a new object on every call.
 
+### 4.2 Current Assignment Comes From Infinite Flight
+
+A pilot's current airframe and route come from the live Infinite Flight crew assignment, read through OryxGate. OryxOps bookings are not the source of truth for it.
+
+`GET /api/v1/fleet/my-assignment` (signed-in pilot):
+
+1. Reads the pilot's `ifuserid`. If it is empty, returns `{"linked": false, "assignment": null}`.
+2. Calls OryxGate `GET /api/v1/fleet/schedules` (active schedules) and keeps those whose `crew[].user_id` equals that ID.
+3. Takes the airframe of the first match and up to two of its schedules as legs. With two legs, the one that departs where the other arrives goes second. For an out-and-back pair this is ambiguous, so OryxGate's order is kept.
+4. Adds details OryxGate does not return. Database use is limited to the two Crew Center reference tables:
+
+| Field | Source |
+| :--- | :--- |
+| `aircraft_icao`, `aircraft_name`, `livery_name` | Crew Center `aircraft` row whose `ifliveryid` is the airframe's `livery_content_id` from OryxGate `GET /fleet/live` |
+| `duration_seconds` | Crew Center `routes.duration` for the same `dep` and `arr`, preferring the row whose `fltnum` list holds the flight number |
+| `origin_city`, `origin_country` (and `destination_*`) | `backend/app/assets/airports.csv` |
+
+A detail that cannot be found is `null`; it never fails the request. Flight hours are not shown.
+
+```json
+{
+  "linked": true,
+  "assignment": {
+    "aircraft_id": "c1f1076b-...",
+    "registration": "A7-APA",
+    "aircraft_icao": "A35K",
+    "aircraft_name": "Airbus A350-1000",
+    "livery_name": "Qatar Airways",
+    "legs": [
+      {"schedule_id": "7df...", "callsign": "QTR101",
+       "origin_icao": "OTHH", "origin_city": "Doha", "origin_country": "QA",
+       "destination_icao": "EGLL", "destination_city": "London", "destination_country": "GB",
+       "duration_seconds": 25200}
+    ]
+  }
+}
+```
+
+OryxGate errors return `502`, timeouts `504`. Schedules have no departure or arrival times.
+
+The backend runs no background sync against Infinite Flight: the former 60 s tracking loop is removed. Legacy on-demand endpoints (`/infinite-flight/*`, `/tracking/*`, schedule auto-sync) still call Infinite Flight directly and are due for retirement.
+
 ---
 
 ## 5. Next Steps for Planning

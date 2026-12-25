@@ -15,7 +15,7 @@ vi.mock("../../../api/client", () => ({
 }));
 
 const PILOT_NAV = [
-  ["My Flight", "/"],
+  ["My Scheduled Flights", "/"],
   ["Available Fleet", "/fleet"],
   ["Routes & Book", "/bookings"],
   ["Live Ops", "/operations"],
@@ -87,7 +87,7 @@ describe("Layout desktop navigation", () => {
   });
 
   it.each([
-    ["/", "My Flight"],
+    ["/", "My Scheduled Flights"],
     ["/fleet", "Available Fleet"],
     ["/fleet/12", "Available Fleet"],
     ["/bookings", "Routes & Book"],
@@ -123,7 +123,7 @@ describe("Layout mobile drawer", () => {
     localStorage.setItem("sidebar_collapsed", "true");
     renderLayout();
     const drawer = await openDrawer();
-    expect(within(drawer).getByText("My Flight")).not.toHaveClass("sr-only");
+    expect(within(drawer).getByText("My Scheduled Flights")).not.toHaveClass("sr-only");
   });
 
   it("closes after navigating and activates the chosen route", async () => {

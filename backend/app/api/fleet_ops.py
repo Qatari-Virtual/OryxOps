@@ -18,6 +18,7 @@ from app.services.assignment import (
     claim_airframe,
     release_airframe,
 )
+from app.services.my_assignment import MyAssignmentResponse, get_my_assignment
 from app.services.availability import AvailableFleetResponse, get_available_fleet
 from app.services.oryxgate import OryxGateClient, OryxGateError, OryxGateTimeoutError
 
@@ -58,6 +59,21 @@ async def list_available_fleet(
             status_code=status.HTTP_502_BAD_GATEWAY,
             detail=str(exc),
         ) from exc
+
+
+@router.get("/my-assignment", response_model=MyAssignmentResponse)
+async def read_my_assignment(
+    pilot: Pilot = Depends(get_current_pilot),
+    db: AsyncSession = Depends(get_db),
+    oryxgate: OryxGateClient = Depends(get_oryxgate_client),
+) -> MyAssignmentResponse:
+    """Return the pilot's live Infinite Flight crew assignment via OryxGate."""
+    try:
+        return await get_my_assignment(db, oryxgate, pilot)
+    except OryxGateTimeoutError as exc:
+        raise HTTPException(status_code=status.HTTP_504_GATEWAY_TIMEOUT, detail=str(exc)) from exc
+    except OryxGateError as exc:
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
 
 
 @router.post("/{aircraft_id}/claim", response_model=ClaimAirframeResponse)

@@ -28,7 +28,7 @@ interface NavItem {
 }
 
 const pilotNavItems: NavItem[] = [
-  { path: "/", label: "My Flight", icon: RiFlightTakeoffLine },
+  { path: "/", label: "My Scheduled Flights", icon: RiFlightTakeoffLine },
   { path: "/fleet", label: "Available Fleet", icon: RiPlaneLine },
   { path: "/bookings", label: "Routes & Book", icon: RiRouteLine },
   { path: "/operations", label: "Live Ops", icon: RiRadarLine },
