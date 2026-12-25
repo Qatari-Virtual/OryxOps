@@ -49,6 +49,7 @@ class AsyncSessionAdapter:
     def __init__(self, engine):
         self._session = Session(engine, expire_on_commit=False)
         self._awaited = False
+        self._flushed = False
         self.fail_next_commit_with_changes = False
         event.listen(self._session, "do_orm_execute", self._reject_implicit_io)
 
@@ -71,14 +72,14 @@ class AsyncSessionAdapter:
 
     async def flush(self):
         self._run(self._session.flush)
+        self._flushed = True
 
     async def merge(self, obj):
         return self._run(self._session.merge, obj)
 
     async def commit(self):
-        if self.fail_next_commit_with_changes and self._session.in_transaction():
-            if self._session.new or self._session.dirty or self._session.identity_map:
-                raise RuntimeError("database went away")
+        if self.fail_next_commit_with_changes and self._flushed:
+            raise RuntimeError("database went away")
         self._run(self._session.commit)
 
     async def rollback(self):
@@ -109,7 +110,61 @@ def _gate() -> AsyncMock:
     return gate
 
 
-class BookingsApiTests(unittest.TestCase):
+class FakeOryxGate:
+    """OryxGate's claim rules: one crew per schedule, addressed by Infinite Flight schedule ID."""
+
+    def __init__(self):
+        self.crews: dict[str, str | None] = {}
+        self.active: str | None = None
+        self.fail_next: dict[str, Exception] = {}
+        self.calls: list[tuple[str, str | None]] = []
+
+    def _start(self, action, schedule_id):
+        self.calls.append((action, schedule_id))
+        if action in self.fail_next:
+            raise self.fail_next.pop(action)
+        if schedule_id is not None and schedule_id not in self.crews:
+            raise OryxGateNotFoundError(f"Schedule '{schedule_id}' was not found")
+
+    async def claim_aircraft(
+        self,
+        ref,
+        *,
+        pilot_if_user_id,
+        schedule_id=None,
+        callsign=None,
+        origin_icao=None,
+        destination_icao=None,
+    ):
+        self._start("claim", schedule_id)
+        target = schedule_id or self.active
+        if target is None:
+            if not (callsign and origin_icao and destination_icao):
+                raise OryxGateServerError("callsign, origin_icao and destination_icao are required")
+            target = f"if-schedule-{len(self.crews) + 1}"
+        elif self.crews[target]:
+            raise OryxGateConflictError(f"Schedule '{target}' already has crew assigned.")
+        self.crews[target] = pilot_if_user_id
+        self.active = target
+        return ClaimAircraftData(
+            aircraft_id=ref,
+            registration="A7-APA",
+            schedule_id=target,
+            assigned_pilot_if_user_id=pilot_if_user_id,
+        )
+
+    async def release_aircraft(self, ref, *, pilot_if_user_id=None, schedule_id=None, reason=None):
+        self._start("release", schedule_id)
+        target = schedule_id or self.active
+        if target is None or self.crews[target] != pilot_if_user_id:
+            raise OryxGateConflictError("Nothing to release")
+        self.crews[target] = None
+        return ReleaseAircraftData(
+            aircraft_id=ref, registration="A7-APA", released_schedule_id=target
+        )
+
+
+class BookingsTestCase(unittest.TestCase):
     def setUp(self):
         self.engine = create_engine(
             "sqlite://",
@@ -244,6 +299,8 @@ class BookingsApiTests(unittest.TestCase):
         self.assertEqual(self.rows(GroundTakeoffMonitorState), [])
         self.assertTrue(all(a.current_pilot_id is None for a in self.rows(LiveAircraft)))
 
+
+class BookingsApiTests(BookingsTestCase):
     # -- takeoff deadline in GET /bookings (TASK-7.2) ------------------
 
     def listed_deadlines(self):
@@ -503,6 +560,180 @@ class BookingsApiTests(unittest.TestCase):
         self.assertFalse(monitor.unassigned)
         self.assertIsNone(monitor.unassigned_at)
         self.assertEqual(json.loads(monitor.crew_json), ["if-user-2"])
+
+
+class BookClaimedAircraftTests(BookingsTestCase):
+    """Booking an aircraft the pilot has already claimed (TASK-7.13)."""
+
+    def setUp(self):
+        super().setUp()
+        self.gate = FakeOryxGate()
+
+    def claim(self, pilot_id=1):
+        res = self.client(pilot_id=pilot_id).post("/api/v1/fleet/A7-APA/claim")
+        self.assertEqual(res.status_code, 200, res.text)
+
+    def claim_with_schedule(self):
+        """The aircraft has an upcoming OTHH-EGLL schedule, so the claim also books it."""
+        self.add_schedule()
+        self.claim()
+
+    def active_bookings(self):
+        return [b for b in self.rows(LiveFlightBooking) if b.status == "booked"]
+
+    def crewed(self):
+        return {key: crew for key, crew in self.gate.crews.items() if crew}
+
+    def state(self):
+        """Everything a failed booking must leave alone."""
+        return (
+            [(b.id, b.schedule_id, b.status, b.released_at) for b in self.rows(LiveFlightBooking)],
+            [
+                (s.id, s.if_schedule_id, s.scheduled_departure)
+                for s in self.rows(LiveFlightSchedule)
+            ],
+            [a.current_pilot_id for a in self.rows(LiveAircraft)],
+            self.rows(GroundTakeoffMonitorState),
+            self.crewed(),
+        )
+
+    def test_claim_uses_infinite_flight_schedule_ids(self):
+        self.claim_with_schedule()
+        self.assertEqual(self.gate.calls, [("claim", None)])
+        (schedule,) = self.rows(LiveFlightSchedule)
+        self.assertEqual(schedule.if_schedule_id, "if-schedule-1")
+
+    def test_claim_uses_the_linked_infinite_flight_schedule(self):
+        self.gate.crews["if-linked"] = None
+        self.add_schedule(if_schedule_id="if-linked")
+        self.claim()
+        self.assertEqual(self.crewed(), {"if-linked": "if-user-1"})
+
+    def test_books_after_claim_without_schedule(self):
+        for route_ids in ([1], [1, 2]):
+            with self.subTest(route_ids=route_ids):
+                self.setUp()
+                self.gate.crews["if-open"] = None
+                self.gate.active = "if-open"
+                self.claim()
+                self.assertEqual(self.rows(LiveFlightBooking), [])
+
+                res = self.book(route_ids)
+                self.assertEqual(res.status_code, 201, res.text)
+                self.assertEqual(len(self.active_bookings()), len(route_ids))
+                self.assertEqual(self.rows(LiveAircraft)[0].current_pilot_id, 1)
+                self.assertEqual(list(self.crewed().values()), ["if-user-1"])
+
+    def test_replaces_the_booking_made_by_the_claim(self):
+        # Same route, same route plus a return leg, and a different route.
+        for route_ids in ([1], [1, 2], [3]):
+            with self.subTest(route_ids=route_ids):
+                self.setUp()
+                self.claim_with_schedule()
+                (automatic,) = self.active_bookings()
+
+                res = self.book(route_ids)
+                self.assertEqual(res.status_code, 201, res.text)
+                active = self.active_bookings()
+                self.assertEqual(
+                    [b.id for b in active], [leg["booking_id"] for leg in res.json()["legs"]]
+                )
+                self.assertNotIn(automatic.id, [b.id for b in active])
+                replaced = next(
+                    b for b in self.rows(LiveFlightBooking) if b.id == automatic.id
+                )
+                self.assertEqual((replaced.status, replaced.released_by), ("released", 1))
+                self.assertIsNotNone(replaced.released_at)
+                self.assertEqual(self.rows(LiveAircraft)[0].current_pilot_id, 1)
+
+                # One crewed schedule in OryxGate, linked to the first leg only.
+                (crewed,) = self.crewed()
+                linked = [s.id for s in self.rows(LiveFlightSchedule) if s.if_schedule_id == crewed]
+                self.assertEqual(linked, [active[0].schedule_id])
+
+    def test_deadline_counts_from_the_booking(self):
+        self.claim_with_schedule()
+        self.update(LiveFlightBooking, 1, booked_at=datetime.utcnow() - timedelta(hours=5))
+        body = self.book([1, 2]).json()
+        booked_at = datetime.fromisoformat(body["booked_at"])
+        self.assertLess(datetime.utcnow() - booked_at.replace(tzinfo=None), timedelta(minutes=1))
+        self.assertEqual(
+            datetime.fromisoformat(body["takeoff_deadline_at"]),
+            booked_at + timedelta(hours=settings.takeoff_deadline_hours),
+        )
+
+    def test_books_when_oryxgate_no_longer_has_the_claim(self):
+        self.claim_with_schedule()
+        for schedule_id in self.gate.crews:
+            self.gate.crews[schedule_id] = None
+        self.assertEqual(self.book([1]).status_code, 201)
+        self.assertEqual(list(self.crewed().values()), ["if-user-1"])
+
+    def test_released_aircraft_after_rebooking_is_free_again(self):
+        self.claim_with_schedule()
+        self.assertEqual(self.book([1, 2]).status_code, 201)
+        self.assertEqual(self.client().post("/api/v1/fleet/A7-APA/release").status_code, 200)
+        self.assertEqual(self.crewed(), {})
+        self.assertEqual(self.active_bookings(), [])
+        self.assertEqual(self.book([1], pilot_id=2).status_code, 201)
+
+    # -- still rejected ------------------------------------------------
+
+    def assert_booking_rejected(self, route_ids, *, expected=409, **kwargs):
+        before = self.state()
+        res = self.book(route_ids, **kwargs)
+        self.assertEqual(res.status_code, expected, res.text)
+        self.assertEqual(self.state(), before)
+        return res.text
+
+    def test_aircraft_claimed_by_another_pilot(self):
+        self.claim_with_schedule()
+        calls = len(self.gate.calls)
+        detail = self.assert_booking_rejected([3], pilot_id=2)
+        self.assertIn("already claimed", detail)
+        self.assertEqual(len(self.gate.calls), calls)
+
+    def test_second_booking_after_a_real_one(self):
+        self.claim_with_schedule()
+        self.assertEqual(self.book([1]).status_code, 201)
+        for route_ids in ([1], [3], [1, 2]):
+            detail = self.assert_booking_rejected(route_ids)
+            self.assertIn("active booking", detail)
+
+    def test_dispatched_claim_booking_is_not_replaced(self):
+        self.claim_with_schedule()
+        self.update(LiveFlightBooking, 1, status="dispatched")
+        self.assert_booking_rejected([1])
+
+    def test_claim_booking_on_another_aircraft_is_not_replaced(self):
+        self.claim_with_schedule()
+        self.assert_booking_rejected([3], aircraft_id="A7-APB")
+
+    # -- failures keep the original claim ------------------------------
+
+    def test_gateway_failure_keeps_the_claim(self):
+        cases = (
+            ("release", OryxGateServerError("down"), 502),
+            ("release", OryxGateTimeoutError("slow"), 504),
+            ("claim", OryxGateServerError("down"), 502),
+            ("claim", OryxGateConflictError("taken"), 409),
+        )
+        self.claim_with_schedule()
+        for action, error, expected in cases:
+            for route_ids in ([1, 2], [3]):
+                with self.subTest(action=action, expected=expected, route_ids=route_ids):
+                    self.gate.fail_next = {action: error}
+                    self.assert_booking_rejected(route_ids, expected=expected)
+        self.assertEqual(self.book([1, 2]).status_code, 201)
+
+    def test_database_failure_keeps_the_claim(self):
+        self.claim_with_schedule()
+        # Route 3 already has its own Infinite Flight schedule, so OryxGate moves the pilot there.
+        self.gate.crews["if-eidw"] = None
+        self.add_schedule(schedule_id=60, route_id=3, if_schedule_id="if-eidw")
+        for route_ids in ([1, 2], [3]):
+            with self.subTest(route_ids=route_ids):
+                self.assert_booking_rejected(route_ids, expected=500, fail_commit=True)
 
 
 class RouterRegistrationTests(unittest.TestCase):
