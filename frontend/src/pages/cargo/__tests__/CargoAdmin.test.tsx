@@ -45,6 +45,12 @@ describe("CargoAdmin shell", () => {
           : input instanceof URL
             ? input.toString()
             : input.url;
+      if (url.includes("/admin/airports")) {
+        return new Response(JSON.stringify([]), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
       if (url.includes("/admin/settings")) {
         return new Response(
           JSON.stringify([
