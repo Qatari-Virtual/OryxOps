@@ -2,6 +2,7 @@ import * as React from "react";
 import { cn } from "@/lib/utils";
 import { ActionList } from "@/components/kokonut/action-list";
 import { SelfAssignmentCard } from "@/components/ops/SelfAssignmentCard";
+import { FlightAssignment } from "@/components/ops/FlightAssignment";
 import { FlightTrackerHUD } from "@/components/ops/FlightTrackerHUD";
 import { OperationalGuardBanner } from "@/components/ops/OperationalGuardBanner";
 import { ACARSConsole } from "@/components/ops/ACARSConsole";
@@ -133,6 +134,64 @@ function SelfAssignmentCardPreview() {
     </section>
   );
 }
+// =============================================================================
+// TASK 7.1: DASHBOARD FLIGHT ASSIGNMENT PREVIEW
+// =============================================================================
+
+const PREVIEW_LEGS = [
+  {
+    scheduleId: "preview-1",
+    flightNumber: "QR183",
+    departure: "OTHH",
+    departureCity: "Doha",
+    departureCountry: "QA",
+    arrival: "LOWW",
+    arrivalCity: "Vienna",
+    arrivalCountry: "AT",
+    durationSeconds: 20400,
+  },
+  {
+    scheduleId: "preview-2",
+    flightNumber: "QR184",
+    departure: "LOWW",
+    departureCity: "Vienna",
+    departureCountry: "AT",
+    arrival: "OTHH",
+    arrivalCity: "Doha",
+    arrivalCountry: "QA",
+    durationSeconds: 18900,
+  },
+].map(({ flightNumber, ...leg }) => ({ ...leg, callsign: flightNumber }));
+
+function FlightAssignmentPreview() {
+  const [legCount, setLegCount] = React.useState(2);
+
+  return (
+    <section className="rounded-xl border border-border bg-card p-6">
+      <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+        <h3 className="text-xl font-bold tracking-tight">Dashboard Flight Assignment</h3>
+        <Button size="sm" variant="outline" onClick={() => setLegCount((n) => (n === 2 ? 1 : 2))}>
+          {legCount === 2 ? "Preview 1 Leg" : "Preview 2 Legs"}
+        </Button>
+      </div>
+
+      <div className="mx-auto w-full max-w-3xl">
+        <FlightAssignment
+          callsign="QRV001"
+          assignment={{
+            registration: "A7-AJH",
+            aircraftIcao: "A21N",
+            aircraftName: "Airbus A321 NEO",
+            liveryName: "Generic",
+            legs: PREVIEW_LEGS.slice(0, legCount),
+          }}
+          statuses={PREVIEW_LEGS.map(() => ({ status: "parked", statusLabel: "Scheduled" }))}
+        />
+      </div>
+    </section>
+  );
+}
+
 // =============================================================================
 // ROUTE DATA GENERATOR (5,379 REALISTIC QATAR AIRWAYS ROUTES)
 // =============================================================================
@@ -1758,6 +1817,13 @@ export default function Showcase() {
             onSendReminder={() => console.info("Task 4.4 demo: pilot reminder dispatched")}
             onForceRelease={() => console.info("Task 4.4 demo: airframe force-released")}
           />
+          <div className="mt-4">
+            <OperationalGuardBanner
+              aircraftRegistration="A7-AJH"
+              alertType="takeoff_deadline_expired"
+              stoppedMinutes={null}
+            />
+          </div>
         </section>
         {/* TASK 4.5 — LIVE ACARS CONSOLE */}
         <section className="rounded-xl border border-border bg-card p-6">
@@ -2077,6 +2143,7 @@ export default function Showcase() {
 
         {/* TASK 4.1: PILOT SELF-ASSIGNMENT CARD */}
         <SelfAssignmentCardPreview />
+        <FlightAssignmentPreview />
 
         {/* BRAND COLORS */}
         <section className="rounded-xl border border-border bg-card p-6">

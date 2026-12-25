@@ -1,83 +1,61 @@
-import { bookingsApi } from "./bookingsApi";
+import type { MyAssignment } from "@/types/ops";
 import { oryxOpsApi } from "./oryxOpsApi";
 
-export interface Airframe {
-  registration: string;
-  aircraftName: string | null;
-  homeBase: string;
-  /** Pilot who has claimed the aircraft. */
-  currentPilotId: number | null;
+/** `MyAssignmentResponse` of `GET /v1/fleet/my-assignment`. */
+interface MyAssignmentResponse {
+  linked: boolean;
+  assignment: {
+    registration: string;
+    aircraft_icao?: string | null;
+    aircraft_name?: string | null;
+    livery_name?: string | null;
+    legs: {
+      schedule_id: string | null;
+      callsign: string | null;
+      origin_icao: string | null;
+      destination_icao: string | null;
+      origin_city?: string | null;
+      origin_country?: string | null;
+      destination_city?: string | null;
+      destination_country?: string | null;
+      duration_seconds?: number | null;
+    }[];
+  } | null;
 }
 
-interface AirframeOut {
-  registration: string;
-  aircraft_type_name: string | null;
-  home_base: string;
-  current_pilot_id: number | null;
-}
-
-export interface ReleaseAirframeArgs {
-  registration: string;
-  pilotId: number;
+function toMyAssignment({ linked, assignment }: MyAssignmentResponse): MyAssignment {
+  return {
+    linked,
+    assignment: assignment && {
+      registration: assignment.registration,
+      aircraftIcao: assignment.aircraft_icao ?? null,
+      aircraftName: assignment.aircraft_name ?? null,
+      liveryName: assignment.livery_name ?? null,
+      legs: assignment.legs.map((leg) => ({
+        scheduleId: leg.schedule_id,
+        callsign: leg.callsign,
+        departure: leg.origin_icao ?? "----",
+        arrival: leg.destination_icao ?? "----",
+        departureCity: leg.origin_city ?? null,
+        departureCountry: leg.origin_country ?? null,
+        arrivalCity: leg.destination_city ?? null,
+        arrivalCountry: leg.destination_country ?? null,
+        durationSeconds: leg.duration_seconds ?? null,
+      })),
+    },
+  };
 }
 
 export const fleetApi = oryxOpsApi.injectEndpoints({
-  endpoints: (builder) => ({
-    getAirframes: builder.query<Airframe[], void>({
-      query: () => "/aircraft",
-      transformResponse: (rows: AirframeOut[]) =>
-        rows.map((row) => ({
-          registration: row.registration,
-          aircraftName: row.aircraft_type_name,
-          homeBase: row.home_base,
-          currentPilotId: row.current_pilot_id,
-        })),
-      // Claims change the pilot on an airframe, so it goes stale with the available fleet.
-      providesTags: ["AvailableFleet"],
-    }),
-
-    getAvailableFleetCount: builder.query<number, void>({
-      query: () => "/v1/fleet/available",
-      transformResponse: (response: { count: number }) => response.count,
-      providesTags: ["AvailableFleet"],
-    }),
-
-    releaseAirframe: builder.mutation<void, ReleaseAirframeArgs>({
-      query: ({ registration }) => ({
-        url: `/v1/fleet/${encodeURIComponent(registration)}/release`,
-        method: "POST",
-      }),
-      transformResponse: () => undefined,
-      // Clear the caches right away, so the card does not pass through "claimed, not booked"
-      // while the two refetches finish at different times.
-      onQueryStarted: async ({ registration, pilotId }, { dispatch, queryFulfilled }) => {
-        try {
-          await queryFulfilled;
-        } catch {
-          return;
-        }
-        dispatch(
-          fleetApi.util.updateQueryData("getAirframes", undefined, (airframes) => {
-            const released = airframes.find((item) => item.registration === registration);
-            if (released) released.currentPilotId = null;
-          }),
-        );
-        dispatch(
-          bookingsApi.util.updateQueryData("getPilotBookings", pilotId, (bookings) => {
-            if (bookings.activeBooking?.registration === registration) {
-              bookings.activeBooking = null;
-            }
-          }),
-        );
-      },
-      // Also after an error: a 404 from OryxGate still clears the local claim.
-      invalidatesTags: () => ["ActiveBooking", "AvailableFleet"],
+  endpoints: (build) => ({
+    /** The live Infinite Flight crew assignment, not OryxOps bookings. */
+    getMyAssignment: build.query<MyAssignment, number>({
+      // The pilot id only keys the cache; the server reads it from the token.
+      query: () => "/v1/fleet/my-assignment",
+      transformResponse: toMyAssignment,
+      providesTags: ["ActiveBooking"],
     }),
   }),
 });
 
-export const {
-  useGetAirframesQuery,
-  useGetAvailableFleetCountQuery,
-  useReleaseAirframeMutation,
-} = fleetApi;
+export const { useGetMyAssignmentQuery } = fleetApi;

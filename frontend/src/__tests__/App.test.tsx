@@ -74,7 +74,7 @@ describe("App route access", () => {
     "/efb/charts",
     "/efb/settings",
     "/efb/unknown/deep",
-  ])("redirects legacy %s to My Flight", async (path) => {
+  ])("redirects legacy %s to My Scheduled Flights", async (path) => {
     renderApp(path, pilot);
     expect(await screen.findByText("dashboard page")).toBeInTheDocument();
     expect(currentPath()).toBe("/");

@@ -12,25 +12,7 @@ logger = logging.getLogger("uvicorn")
 
 origins = [origin.strip().strip("'\"") for origin in settings.cors_origins.split(",") if origin.strip()]
 
-_tracker_task: asyncio.Task | None = None
 _takeoff_guard_task: asyncio.Task | None = None
-
-
-async def _tracking_loop():
-    """Background polling loop: sync IF flights and aircraft locations every 60 seconds."""
-    from app.core.database import async_session
-    from app.services.if_tracking_service import tracker, check_completed_flights
-    from app.services.if_sync_service import sync_all_aircraft_locations_optimized
-
-    while True:
-        try:
-            async with async_session() as db:
-                await tracker.sync(db)
-                await check_completed_flights(db)
-                await sync_all_aircraft_locations_optimized(db)
-        except Exception as exc:
-            logger.error(f"IF tracking background sync failed: {exc}")
-        await asyncio.sleep(60)
 
 
 async def _takeoff_guard_loop():
@@ -50,7 +32,7 @@ async def _takeoff_guard_loop():
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    global _tracker_task, _takeoff_guard_task
+    global _takeoff_guard_task
     # Safe DB constraint relaxation for group-free operations
     try:
         from app.core.database import async_session
@@ -62,8 +44,6 @@ async def lifespan(app: FastAPI):
     except Exception as e:
         logger.warning(f"Note on ALTER TABLE group_id: {e}")
 
-    _tracker_task = asyncio.create_task(_tracking_loop())
-    logger.info("IF tracking background worker started")
     _takeoff_guard_task = None
     if settings.oryxgate_api_token and settings.takeoff_guard_interval_seconds:
         _takeoff_guard_task = asyncio.create_task(_takeoff_guard_loop())
@@ -71,15 +51,12 @@ async def lifespan(app: FastAPI):
     else:
         logger.warning("Takeoff deadline guard is off: no OryxGate token, or the interval is 0")
     yield
-    for task in (_tracker_task, _takeoff_guard_task):
-        if task is None:
-            continue
-        task.cancel()
+    if _takeoff_guard_task is not None:
+        _takeoff_guard_task.cancel()
         try:
-            await task
+            await _takeoff_guard_task
         except asyncio.CancelledError:
             pass
-    logger.info("IF tracking background worker stopped")
 
 
 app = FastAPI(title="QRV Live API", version="0.1.0", lifespan=lifespan)
