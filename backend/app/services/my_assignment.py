@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import csv
+from datetime import datetime, timedelta
 from functools import lru_cache
 from pathlib import Path
 
@@ -10,6 +11,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.models.guard_alert import GroundTakeoffMonitorState
 from app.models.live_models import Aircraft, Pilot, Route
 from app.schemas.telemetry import OrganizationScheduleData
 from app.services.oryxgate import OryxGateClient, OryxGateError
@@ -27,6 +29,8 @@ class AssignmentLegOut(BaseModel):
     destination_city: str | None = None
     destination_country: str | None = None
     duration_seconds: int | None = None
+    # Only on the leg being flown (ISO 8601 UTC)
+    takeoff_at: str | None = None
 
 
 class AssignmentOut(BaseModel):
@@ -35,6 +39,8 @@ class AssignmentOut(BaseModel):
     aircraft_icao: str | None = None
     aircraft_name: str | None = None
     livery_name: str | None = None
+    # Two legs only, until the takeoff guard closes its monitor (ISO 8601 UTC)
+    takeoff_deadline_at: str | None = None
     legs: list[AssignmentLegOut] = Field(default_factory=list)
 
 
@@ -109,7 +115,48 @@ async def _route_duration(db: AsyncSession, leg: OrganizationScheduleData) -> in
     return match.duration if match else None
 
 
-async def _leg_out(db: AsyncSession, leg: OrganizationScheduleData) -> AssignmentLegOut:
+async def _takeoff_deadline(
+    db: AsyncSession, legs: list[OrganizationScheduleData]
+) -> str | None:
+    """The deadline the takeoff guard enforces on a 2-leg assignment."""
+    if len(legs) != 2:
+        return None
+    result = await db.execute(
+        select(GroundTakeoffMonitorState).where(
+            GroundTakeoffMonitorState.schedule_id.in_([leg.id for leg in legs if leg.id]),
+            GroundTakeoffMonitorState.unassigned.is_(False),
+        )
+    )
+    deadlines = [
+        monitor.assigned_since + timedelta(hours=int(monitor.takeoff_limit_hours))
+        for monitor in result.scalars().all()
+    ]
+    # Stored as naive UTC.
+    return f"{min(deadlines).isoformat()}Z" if deadlines else None
+
+
+async def _active_takeoff(oryxgate: OryxGateClient, if_user_id: str):
+    """The pilot's flight in the air, per OryxGate's logbook."""
+    try:
+        data = await oryxgate.get_pilot_flights(if_user_id, limit=5)
+    except OryxGateError:
+        return None
+    return next((f for f in data.flights if f.is_active and f.takeoff_at), None)
+
+
+def _takeoff_of(flight, leg: OrganizationScheduleData) -> str | None:
+    if flight is None:
+        return None
+    same_route = (flight.origin_icao, flight.destination_icao) == (
+        leg.origin_icao,
+        leg.destination_icao,
+    )
+    return flight.takeoff_at if same_route else None
+
+
+async def _leg_out(
+    db: AsyncSession, leg: OrganizationScheduleData, flight=None
+) -> AssignmentLegOut:
     airports = _airports()
     origin = airports.get((leg.origin_icao or "").upper(), (None, None))
     destination = airports.get((leg.destination_icao or "").upper(), (None, None))
@@ -123,6 +170,7 @@ async def _leg_out(db: AsyncSession, leg: OrganizationScheduleData) -> Assignmen
         destination_city=destination[0],
         destination_country=destination[1],
         duration_seconds=await _route_duration(db, leg),
+        takeoff_at=_takeoff_of(flight, leg),
     )
 
 
@@ -151,6 +199,8 @@ async def get_my_assignment(
     )
 
     aircraft = await _aircraft_type(db, oryxgate, registration)
+    # The pilot's own id as stored: OryxGate matches it exactly.
+    flight = await _active_takeoff(oryxgate, (pilot.ifuserid or "").strip())
 
     return MyAssignmentResponse(
         linked=True,
@@ -160,6 +210,7 @@ async def get_my_assignment(
             aircraft_icao=aircraft.icao if aircraft else None,
             aircraft_name=aircraft.name if aircraft else None,
             livery_name=aircraft.liveryname if aircraft else None,
-            legs=[await _leg_out(db, leg) for leg in legs],
+            takeoff_deadline_at=await _takeoff_deadline(db, legs),
+            legs=[await _leg_out(db, leg, flight) for leg in legs],
         ),
     )

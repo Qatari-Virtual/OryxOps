@@ -14,6 +14,7 @@ from app.core.database import get_db
 from app.core.dependencies import get_current_pilot
 from app.schemas.telemetry import (
     ClaimAircraftData,
+    FleetSchedulesData,
     LiveAircraft as GateLiveAircraft,
     LiveFleetData,
     ReleaseAircraftData,
@@ -307,6 +308,51 @@ class AssignmentApiTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(res_forbidden.status_code, 403)
         self.assertEqual(store.aircraft[0].current_pilot_id, 1)
         mock_client.release_aircraft.assert_not_awaited()
+
+    def _crew_client(self, *crew_ids):
+        mock_client = AsyncMock()
+        mock_client.get_fleet_schedules.return_value = FleetSchedulesData.model_validate(
+            {
+                "count": 2,
+                "schedules": [
+                    {
+                        "id": sid,
+                        "aircraft_id": "if-ac-9",
+                        "registration": "A7-AJH",
+                        "crew": [{"user_id": user_id} for user_id in crew_ids],
+                    }
+                    for sid in ("s-1", "s-2")
+                ],
+            }
+        )
+        mock_client.release_aircraft.return_value = ReleaseAircraftData(
+            aircraft_id="if-ac-9", registration="A7-AJH", released_schedule_id="s-1", status="AVAILABLE"
+        )
+        return mock_client
+
+    def test_crew_member_releases_every_leg_without_a_local_aircraft(self):
+        store = InMemoryAssignmentStore()
+        store.aircraft = []
+        mock_client = self._crew_client("if-user-1")
+
+        res = TestClient(_make_app(mock_client, store)).post("/api/v1/fleet/A7-AJH/release")
+
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(
+            [call.kwargs["schedule_id"] for call in mock_client.release_aircraft.await_args_list],
+            ["s-1", "s-2"],
+        )
+
+    def test_release_is_refused_to_someone_who_is_not_crew(self):
+        for aircraft in ([], InMemoryAssignmentStore().aircraft):
+            store = InMemoryAssignmentStore()
+            store.aircraft = aircraft
+            mock_client = self._crew_client("someone-else")
+
+            res = TestClient(_make_app(mock_client, store)).post("/api/v1/fleet/A7-AJH/release")
+
+            self.assertEqual(res.status_code, 403)
+            mock_client.release_aircraft.assert_not_awaited()
 
     def test_release_reconciles_stale_lock_on_oryxgate_404_and_maps_409(self):
         store = InMemoryAssignmentStore()

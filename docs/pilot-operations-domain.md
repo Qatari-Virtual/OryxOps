@@ -229,6 +229,10 @@ A pilot's current airframe and route come from the live Infinite Flight crew ass
 
 A detail that cannot be found is `null`; it never fails the request. Flight hours are not shown.
 
+**Takeoff time:** `legs[].takeoff_at` (ISO 8601 UTC) comes from OryxGate `GET /pilots/{if_user_id}/flights`: the pilot's active flight that has taken off, matched to the leg by origin and destination. It is `null` otherwise, and a failed lookup never fails the request.
+
+**Takeoff deadline (`TASK-7.2`):** with two legs, `takeoff_deadline_at` (ISO 8601 UTC) is `assigned_since + takeoff_limit_hours` of the open (`unassigned` false) row in `if_ground_takeoff_monitor_state` for one of the legs' schedule IDs, the earliest if both have one. That table is what the takeoff guard enforces. It is `null` for one leg or without such a row.
+
 ```json
 {
   "linked": true,
@@ -238,6 +242,7 @@ A detail that cannot be found is `null`; it never fails the request. Flight hour
     "aircraft_icao": "A35K",
     "aircraft_name": "Airbus A350-1000",
     "livery_name": "Qatar Airways",
+    "takeoff_deadline_at": null,
     "legs": [
       {"schedule_id": "7df...", "callsign": "QTR101",
        "origin_icao": "OTHH", "origin_city": "Doha", "origin_country": "QA",
@@ -253,6 +258,13 @@ OryxGate errors return `502`, timeouts `504`. Schedules have no departure or arr
 The backend runs no background sync against Infinite Flight: the former 60 s tracking loop is removed. Legacy on-demand endpoints (`/infinite-flight/*`, `/tracking/*`, schedule auto-sync) still call Infinite Flight directly and are due for retirement.
 
 ---
+
+**Unassigning (`POST /api/v1/fleet/{registration_or_id}/release`).** OryxGate decides; the local database is not required.
+
+1. Asks OryxGate `GET /fleet/schedules` for the airframe and keeps the schedules whose crew holds the pilot's `ifuserid`.
+2. Releases each of them through OryxGate, so both legs go.
+3. A pilot who is neither on that crew nor holds the local claim gets `403`. Another pilot's local claim also gets `403`.
+4. Local cleanup follows: the claim and bookings if the aircraft has a `live_aircraft` row, and the open takeoff monitors in either case. A missing row is not an error.
 
 ## 5. Next Steps for Planning
 

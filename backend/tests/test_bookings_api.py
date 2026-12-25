@@ -32,7 +32,7 @@ from app.models.live_models import (
     Route,
     RouteAircraft,
 )
-from app.schemas.telemetry import ClaimAircraftData, ReleaseAircraftData
+from app.schemas.telemetry import ClaimAircraftData, FleetSchedulesData, ReleaseAircraftData
 from app.services.oryxgate import (
     OryxGateConflictError,
     OryxGateNotFoundError,
@@ -151,6 +151,17 @@ class FakeOryxGate:
             registration="A7-APA",
             schedule_id=target,
             assigned_pilot_if_user_id=pilot_if_user_id,
+        )
+
+    async def get_fleet_schedules(self, *, registration_or_id=None, **_):
+        return FleetSchedulesData.model_validate(
+            {
+                "schedules": [
+                    {"id": sid, "aircraft_id": registration_or_id, "crew": [{"user_id": user}]}
+                    for sid, user in self.crews.items()
+                    if user is not None
+                ]
+            }
         )
 
     async def release_aircraft(self, ref, *, pilot_if_user_id=None, schedule_id=None, reason=None):

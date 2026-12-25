@@ -5,6 +5,7 @@ import {
   RiArrowRightLine,
   RiArrowRightUpLine,
   RiExternalLinkLine,
+  RiFlightLandLine,
   RiFlightTakeoffLine,
   RiPlaneFill,
 } from "@remixicon/react";
@@ -171,6 +172,39 @@ function Airport({
   );
 }
 
+const clock = (ms: number) => `${new Date(ms).toISOString().slice(11, 16)}z`;
+
+/** Re-renders the in-flight times as the clock moves. */
+function useNow() {
+  const [now, setNow] = React.useState(() => Date.now());
+  React.useEffect(() => {
+    const interval = window.setInterval(() => setNow(Date.now()), 15_000);
+    return () => window.clearInterval(interval);
+  }, []);
+  return now;
+}
+
+/** See docs/design-system-spec.md §4.4, "In flight". Null when nothing anchors the clock. */
+function flightClock(
+  seconds: number,
+  now: number,
+  takeoffAt?: string | null,
+  progress?: number | null,
+) {
+  const real = takeoffAt ? Date.parse(takeoffAt) : NaN;
+  const estimated = Number.isNaN(real);
+  if (estimated && progress == null) return null;
+
+  const departure = estimated ? now - ((progress as number) / 100) * seconds * 1000 : real;
+  const arrival = departure + seconds * 1000;
+  return {
+    departure,
+    topOfDescent: departure + flightPhases(seconds).topOfDescent * 60_000,
+    arrival,
+    minutesLeft: Math.max(0, Math.round((arrival - now) / 60_000)),
+  };
+}
+
 /** Distance flown, drawn on the time bar, so it is an approximation of the time position. */
 function ProgressMarker({ percent }: { percent: number }) {
   const clamped = Math.min(100, Math.max(0, percent));
@@ -178,7 +212,7 @@ function ProgressMarker({ percent }: { percent: number }) {
     <span
       role="img"
       aria-label={`${Math.round(clamped)}% of the route flown`}
-      className="absolute top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full bg-card p-0.5 text-primary shadow ring-1 ring-border"
+      className="absolute top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full bg-card p-0.5 text-emerald-600 shadow ring-1 ring-emerald-500 dark:text-emerald-400"
       style={{ left: `${clamped}%` }}
     >
       <RiPlaneFill className="size-4 rotate-90" aria-hidden="true" />
@@ -186,7 +220,18 @@ function ProgressMarker({ percent }: { percent: number }) {
   );
 }
 
-function Timeline({ seconds, progress }: { seconds: number | null; progress?: number | null }) {
+function Timeline({
+  seconds,
+  progress,
+  airborne,
+  takeoffAt,
+}: {
+  seconds: number | null;
+  progress?: number | null;
+  airborne: boolean;
+  takeoffAt?: string | null;
+}) {
+  const now = useNow();
   if (seconds === null) {
     return (
       <RiArrowRightLine
@@ -225,11 +270,34 @@ function Timeline({ seconds, progress }: { seconds: number | null; progress?: nu
     },
   ];
 
+  const live = airborne ? flightClock(seconds, now, takeoffAt, progress) : null;
+  const times = live && [
+    { name: "Departed", at: live.departure, Icon: RiFlightTakeoffLine, text: "text-foreground" },
+    {
+      name: "TOD",
+      at: live.topOfDescent,
+      Icon: RiArrowRightDownLine,
+      text: "text-amber-600 dark:text-amber-400",
+    },
+    { name: "Arrival", at: live.arrival, Icon: RiFlightLandLine, text: "text-foreground" },
+  ];
+
   return (
     <div className="min-w-0 space-y-1">
       <p className="text-center text-base font-semibold leading-6 tabular-nums text-foreground">
-        <span className="sr-only">Route duration</span>
-        {formatDuration(seconds)}
+        {live ? (
+          <>
+            Now {clock(now)}
+            <span className="ml-2 font-normal text-muted-foreground">
+              {shortDuration(live.minutesLeft)} left
+            </span>
+          </>
+        ) : (
+          <>
+            <span className="sr-only">Route duration</span>
+            {formatDuration(seconds)}
+          </>
+        )}
       </p>
 
       {/* Segment widths are proportional to their time. */}
@@ -248,9 +316,32 @@ function Timeline({ seconds, progress }: { seconds: number | null; progress?: nu
             />
           ))}
         </div>
-        {progress != null && <ProgressMarker percent={progress} />}
+        {progress != null && (
+          <>
+            <span
+              data-testid="timeline-flown"
+              aria-hidden="true"
+              className="absolute inset-y-0 left-0 rounded-full bg-emerald-500"
+              style={{ width: `${Math.min(100, Math.max(0, progress))}%` }}
+            />
+            <ProgressMarker percent={progress} />
+          </>
+        )}
       </div>
 
+      {times ? (
+        <ol aria-label="Flight times" className="flex justify-between gap-x-2 text-xs tabular-nums">
+          {times.map((time) => (
+            <li key={time.name} className={`flex items-center gap-1 ${time.text}`}>
+              <time.Icon className="size-4" aria-hidden="true" />
+              <span className="sr-only">{time.name}</span>
+              <span className="whitespace-nowrap font-semibold">
+                {clock(time.at)}
+              </span>
+            </li>
+          ))}
+        </ol>
+      ) : (
       <ol
         aria-label="Flight timeline"
         className="flex flex-wrap justify-between gap-x-2 text-xs tabular-nums"
@@ -275,6 +366,7 @@ function Timeline({ seconds, progress }: { seconds: number | null; progress?: nu
           </li>
         ))}
       </ol>
+      )}
     </div>
   );
 }
@@ -331,6 +423,7 @@ export function FlightAssignment({
     assignment;
   const type = aircraftIcao && aircraftIcao !== "XXXX" ? aircraftIcao : null;
   const photo = aircraftPhoto(type, liveryName);
+  const airborne = statuses.some((leg) => leg.status === "airborne");
 
   return (
     <section aria-label="Current assignment" className="-mt-3 space-y-4">
@@ -343,13 +436,28 @@ export function FlightAssignment({
           </h2>
         </div>
         {photo && (
-          <img
-            src={photo}
-            alt={aircraftName ?? type ?? ""}
-            className={`w-full min-w-0 max-w-md drop-shadow-lg relative -mt-[14vw] sm:mt-0 lg:-mt-10 ${
+          <div
+            className={`relative isolate w-full min-w-0 max-w-md -mt-[14vw] sm:mt-0 lg:-mt-10 ${
               flyIn ? "animate-fly-in" : ""
             }`}
-          />
+          >
+            {/* Behind the picture, from under the wing towards the tail. */}
+            {airborne && (
+              <div
+                data-testid="contrails"
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-0 -z-10 text-sky-400"
+              >
+                <span className="contrail top-[74%] left-[44%] w-[66%]" />
+                <span className="contrail top-[86%] left-[38%] w-[58%] [animation-delay:-0.7s]" />
+              </div>
+            )}
+            <img
+              src={photo}
+              alt={aircraftName ?? type ?? ""}
+              className="w-full drop-shadow-lg"
+            />
+          </div>
         )}
       </div>
 
@@ -395,7 +503,12 @@ export function FlightAssignment({
             />
             {/* Below both airports on phones, between them from md up. */}
             <div className="order-last col-span-2 -mt-2 min-w-0 md:mt-0 md:order-none md:col-span-1 md:pb-2">
-              <Timeline seconds={leg.durationSeconds} progress={statuses[index]?.progress} />
+              <Timeline
+                seconds={leg.durationSeconds}
+                progress={statuses[index]?.progress}
+                airborne={statuses[index]?.status === "airborne"}
+                takeoffAt={leg.takeoffAt}
+              />
             </div>
             <Airport
               code={leg.arrival}
