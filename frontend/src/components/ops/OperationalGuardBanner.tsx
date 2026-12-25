@@ -15,7 +15,11 @@ import { cn } from "@/lib/utils";
 
 export interface OperationalGuardBannerProps {
   aircraftRegistration?: string;
-  stoppedMinutes?: number;
+  /** `null` when the stop duration is unknown. */
+  stoppedMinutes?: number | null;
+  alertType?: "stopped_at_tod" | "takeoff_deadline_expired";
+  /** Warning only: hides the reminder and force-release controls. */
+  readOnly?: boolean;
   escalationSecondsRemaining?: number;
   onSendReminder?: () => void;
   onForceRelease?: () => void;
@@ -33,6 +37,8 @@ export function formatEscalationCountdown(totalSeconds: number): string {
 export function OperationalGuardBanner({
   aircraftRegistration = "A7-BAB",
   stoppedMinutes = 18,
+  alertType = "stopped_at_tod",
+  readOnly = false,
   escalationSecondsRemaining = 12 * 60,
   onSendReminder,
   onForceRelease,
@@ -43,6 +49,7 @@ export function OperationalGuardBanner({
   );
   const [feedback, setFeedback] = React.useState("");
   const [released, setReleased] = React.useState(false);
+  const isTakeoff = alertType === "takeoff_deadline_expired";
 
   React.useEffect(() => {
     setSecondsRemaining(Math.max(0, Math.floor(escalationSecondsRemaining)));
@@ -90,7 +97,7 @@ export function OperationalGuardBanner({
 
             <div className="min-w-0">
               <div className="mb-2 flex flex-wrap items-center gap-2">
-                <Badge variant="stopped">STOPPED</Badge>
+                <Badge variant="stopped">{isTakeoff ? "TAKEOFF DEADLINE" : "STOPPED"}</Badge>
                 <Badge variant="burgundy">ESCALATION</Badge>
               </div>
 
@@ -104,11 +111,24 @@ export function OperationalGuardBanner({
                     Aircraft <strong className="text-foreground">{aircraftRegistration}</strong>{" "}
                     has been released from the pilot.
                   </>
+                ) : isTakeoff ? (
+                  <>
+                    Aircraft <strong className="text-foreground">{aircraftRegistration}</strong>{" "}
+                    {secondsRemaining > 0
+                      ? "has not taken off yet. Take off before the timer ends or both legs are released."
+                      : "has not taken off and its takeoff deadline has passed. Both legs are due for release."}
+                  </>
                 ) : (
                   <>
                     Aircraft <strong className="text-foreground">{aircraftRegistration}</strong>{" "}
-                    has been airborne-stopped for{" "}
-                    <strong className="text-foreground">{stoppedMinutes} minutes</strong>.
+                    {stoppedMinutes === null ? (
+                      "is stopped at top of descent."
+                    ) : (
+                      <>
+                        has been airborne-stopped for{" "}
+                        <strong className="text-foreground">{stoppedMinutes} minutes</strong>.
+                      </>
+                    )}{" "}
                     Escalation timer:{" "}
                     <strong className="text-foreground">
                       {Math.ceil(secondsRemaining / 60)} min remaining
@@ -153,7 +173,7 @@ export function OperationalGuardBanner({
           </div>
         )}
 
-        {!released && (
+        {!released && !readOnly && (
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
             <Button
               type="button"

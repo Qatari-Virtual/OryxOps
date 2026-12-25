@@ -1,4 +1,30 @@
 @import "tailwindcss";
+/* dark: follows the header toggle (.dark on <html>), not the operating system. */
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  --font-artistic: "Playball", cursive;
+}
+
+/* The assigned aircraft arriving from the right. */
+@keyframes fly-in {
+  from {
+    opacity: 0;
+    transform: translate3d(100%, -12%, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+.animate-fly-in {
+  animation: fly-in 1.4s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+@media (prefers-reduced-motion: reduce) {
+  .animate-fly-in {
+    animation: none;
+  }
+}
 @plugin "daisyui" {
   themes: light --default;
   root: ":root";

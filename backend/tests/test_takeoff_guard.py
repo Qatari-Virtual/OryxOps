@@ -176,7 +176,6 @@ class TakeoffGuardWorkerTests(unittest.IsolatedAsyncioTestCase):
                 guard_loop = AsyncMock()
                 with (
                     patch("app.core.database.async_session", side_effect=RuntimeError("no db")),
-                    patch.object(main, "_tracking_loop", AsyncMock()),
                     patch.object(main, "_takeoff_guard_loop", guard_loop),
                     patch.object(main.settings, "oryxgate_api_token", token),
                     patch.object(main.settings, "takeoff_guard_interval_seconds", interval),
