@@ -162,7 +162,7 @@ describe("Dashboard (My Scheduled Flights)", () => {
     expect(screen.getByRole("group", { name: "Leg 1" })).toHaveClass("relative");
     expect(screen.getByRole("img", { name: "Airbus A321 NEO" })).toHaveAttribute(
       "src",
-      expect.stringContaining("A321"),
+      expect.stringContaining("A21N"),
     );
     expect(screen.getByText("Doha")).toBeInTheDocument();
     expect(screen.getByText("Vienna")).toBeInTheDocument();
@@ -193,6 +193,32 @@ describe("Dashboard (My Scheduled Flights)", () => {
     );
     expect(screen.queryByText(/^leg 1$/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/assigned airframe|selected schedule/i)).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ["A332", "Qatar", "A332"],
+    ["A332", "Qatar Cargo", "A332F"],
+    ["B789", "Qatar", "B789"],
+    ["A321", "Qatar", "A321"],
+  ])("shows the %s in %s paint with the %s picture", async (icao, livery, picture) => {
+    mockBackend({
+      mine: {
+        linked: true,
+        assignment: {
+          registration: "A7-AAA",
+          aircraft_icao: icao,
+          aircraft_name: "Test aircraft",
+          livery_name: livery,
+          legs: [outbound],
+        },
+      },
+    });
+    renderDashboard();
+
+    expect(await screen.findByRole("img", { name: "Test aircraft" })).toHaveAttribute(
+      "src",
+      expect.stringMatching(new RegExp(`/${picture}\\.webp`)),
+    );
   });
 
   it("renders both legs of a 2-leg assignment", async () => {
