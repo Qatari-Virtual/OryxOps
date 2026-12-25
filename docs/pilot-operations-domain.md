@@ -144,8 +144,8 @@ stateDiagram-v2
 | Zero or more than 2 `route_ids`, or `leg1.arr_icao != leg2.dep_icao` | `400` |
 | Pilot has no Infinite Flight user ID, or the aircraft type does not fly a selected route | `400` |
 | Aircraft or route does not exist | `404` |
-| Pilot already has an active booking | `409` |
-| A selected route is already claimed, or the aircraft is claimed, not parked, or not at the departure airport | `409` |
+| Pilot already has an active booking, other than the one created by claiming this aircraft | `409` |
+| A selected route is already claimed, or the aircraft is claimed by another pilot, not parked, or not at the departure airport | `409` |
 | OryxGate rejects the claim / fails / times out | `404` or `409` / `502` / `504` |
 
 **Effects (one transaction, committed only after OryxGate accepts the claim):**
@@ -153,6 +153,12 @@ stateDiagram-v2
 2. Each leg gets one `live_flight_bookings` row. The aircraft's approved, unflown schedule for that route is reused; if there is none, an approved schedule is created.
 3. A 2-leg booking stores its deadline in `if_ground_takeoff_monitor_state` (`assigned_since` = booking time, `takeoff_limit_hours` = X), which is the table the takeoff guard reads. `takeoff_deadline_at = booked_at + X hours`. A 1-leg booking has no deadline.
 4. The first leg of a 2-leg booking is never scheduled to depart before the deadline, so the 30-minute no-show rule cannot cancel it early. A 1-leg booking departs at least 60 minutes after booking, so an overdue or imminent schedule is moved forward.
+
+**Booking an aircraft the pilot already claimed (`TASK-7.13`):**
+- Claiming an aircraft that has an upcoming schedule also creates a 1-leg booking for the pilot (departure pilot only). A new booking on the same aircraft replaces it: the old one becomes `released`. It is not replaced once dispatched.
+- OryxGate accepts one crew per schedule, so the pilot's old schedule is released there right before the new one is claimed. The local lock stays with the pilot the whole time, so no other OryxOps pilot can take the aircraft in between.
+- If a later step fails, the local claim and booking are left as they were and the old schedule is claimed again in OryxGate.
+- The takeoff deadline counts from the booking, not from the claim.
 
 Releasing the airframe closes its open takeoff monitors, so an old deadline cannot release the next pilot's booking.
 
