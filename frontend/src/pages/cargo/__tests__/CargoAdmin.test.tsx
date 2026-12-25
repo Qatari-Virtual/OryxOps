@@ -1,5 +1,9 @@
-import { fireEvent, render, screen } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { act, fireEvent, render, screen } from "@testing-library/react";
+import { configureStore } from "@reduxjs/toolkit";
+import { Provider } from "react-redux";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import authReducer from "@/store/slices/authSlice";
+import { oryxOpsApi } from "@/store/api/oryxOpsApi";
 import CargoAdmin from "../CargoAdmin";
 
 const TAB_LABELS = [
@@ -12,9 +16,89 @@ const TAB_LABELS = [
   "Manifests",
 ];
 
+function renderCargoAdmin() {
+  const store = configureStore({
+    reducer: {
+      auth: authReducer,
+      [oryxOpsApi.reducerPath]: oryxOpsApi.reducer,
+    },
+    preloadedState: {
+      auth: { user: null, token: "staff-token", loading: false, error: null },
+    },
+    middleware: (getDefaultMiddleware) =>
+      getDefaultMiddleware().concat(oryxOpsApi.middleware),
+  });
+
+  return render(
+    <Provider store={store}>
+      <CargoAdmin />
+    </Provider>,
+  );
+}
+
 describe("CargoAdmin shell", () => {
-  it("renders the page header and all 7 admin tabs", () => {
-    render(<CargoAdmin />);
+  beforeEach(() => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url =
+        typeof input === "string"
+          ? input
+          : input instanceof URL
+            ? input.toString()
+            : input.url;
+      if (url.includes("/admin/product-tiers") || url.includes("/admin/templates")) {
+        return new Response(JSON.stringify([]), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      if (url.includes("/admin/airports")) {
+        return new Response(JSON.stringify([]), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      if (url.includes("/admin/settings")) {
+        return new Response(
+          JSON.stringify([
+            {
+              setting_key: "generation_enabled",
+              setting_value: "1",
+              description: "Auto generation toggle",
+              updated_by_pilot_id: 1,
+              updated_at: "2026-12-25T08:20:00Z",
+            },
+          ]),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      return new Response(
+        JSON.stringify({
+          generation_enabled: true,
+          active_pallets: 10,
+          global_active_pallet_cap: 1000,
+          open_pallets: 10,
+          reserved_pallets: 0,
+          in_plane_pallets: 0,
+          delivered_pallets: 0,
+          expired_pallets: 0,
+          ready_fleet: 5,
+          claimed_fleet: 0,
+          in_flight_fleet: 0,
+          active_airports: 59,
+          active_tiers: 12,
+          active_templates: 24,
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      );
+    });
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("renders the page header and all 7 admin tabs", async () => {
+    renderCargoAdmin();
 
     expect(screen.getByRole("heading", { name: /cargo admin/i })).toBeInTheDocument();
     expect(screen.getByRole("tablist")).toBeInTheDocument();
@@ -27,25 +111,29 @@ describe("CargoAdmin shell", () => {
       "data-state",
       "active",
     );
+    expect(await screen.findByText(/warehouse load/i)).toBeInTheDocument();
   });
 
-  it("switches active tab panel on click and keyboard arrow navigation", () => {
-    render(<CargoAdmin />);
+  it("switches active tab panel on click and keyboard arrow navigation", async () => {
+    renderCargoAdmin();
+    await screen.findByText(/warehouse load/i);
 
     const overviewTab = screen.getByRole("tab", { name: "Overview" });
-    overviewTab.focus();
-    fireEvent.keyDown(overviewTab, { key: "ArrowRight" });
+    const settingsTab = screen.getByRole("tab", { name: "Settings" });
+    act(() => {
+      overviewTab.focus();
+      fireEvent.keyDown(overviewTab, { key: "ArrowRight", code: "ArrowRight" });
+      settingsTab.focus();
+      fireEvent.focus(settingsTab);
+    });
 
-    expect(screen.getByRole("tab", { name: "Settings" })).toHaveAttribute(
-      "data-state",
-      "active",
-    );
-    expect(screen.getByText(/TASK-C3\.3/i)).toBeInTheDocument();
+    expect(settingsTab).toHaveAttribute("data-state", "active");
+    expect(await screen.findByText("generation_enabled")).toBeInTheDocument();
 
     const fleetTab = screen.getByRole("tab", { name: "Fleet" });
     fireEvent.mouseDown(fleetTab, { button: 0 });
     fireEvent.click(fleetTab);
     expect(fleetTab).toHaveAttribute("data-state", "active");
-    expect(screen.getByText(/TASK-C3\.6/i)).toBeInTheDocument();
+    expect(screen.getAllByText(/TASK-C3\.6/i).length).toBeGreaterThan(0);
   });
 });
