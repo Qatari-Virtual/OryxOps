@@ -19,7 +19,7 @@ const PHOTOS = import.meta.glob<string>("../../assets/aircraft-photos/*.webp", {
   import: "default",
 });
 
-/** Side view from the landing site. They are all Qatar paint, so other airlines get none. */
+/** Side views. Most are Qatar paint, so other airlines get none. */
 function aircraftPhoto(
   type: string | null,
   livery: string | null
@@ -29,13 +29,8 @@ function aircraftPhoto(
     return undefined;
 
   const retro = type === "B77W" && /retro/i.test(livery ?? "");
-  const file = retro
-    ? "B77W-retro"
-    : type === "A21N"
-    ? "A321"
-    : type === "A332"
-    ? "A333"
-    : type;
+  const freighter = type === "A332" && /cargo/i.test(livery ?? "");
+  const file = retro ? "B77W-retro" : freighter ? "A332F" : type;
   return PHOTOS[`../../assets/aircraft-photos/${file}.webp`];
 }
 
