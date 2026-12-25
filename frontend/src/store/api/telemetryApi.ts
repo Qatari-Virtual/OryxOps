@@ -4,6 +4,8 @@ export interface NetworkFlight {
   registration: string | null;
   destinationIcao: string | null;
   isActivelyFlying: boolean;
+  /** Share of the great-circle distance covered, 0 to 100. */
+  routeProgressPercent: number | null;
 }
 
 export interface NetworkSnapshot {
@@ -17,6 +19,7 @@ interface LiveTelemetryResponse {
     registration: string | null;
     destination_icao: string | null;
     is_actively_flying: boolean | null;
+    route_progress_percent?: number | null;
   }[];
 }
 
@@ -30,6 +33,7 @@ export const telemetryApi = oryxOpsApi.injectEndpoints({
           registration: flight.registration,
           destinationIcao: flight.destination_icao,
           isActivelyFlying: flight.is_actively_flying ?? false,
+          routeProgressPercent: flight.route_progress_percent ?? null,
         })),
       }),
       providesTags: ["Telemetry"],

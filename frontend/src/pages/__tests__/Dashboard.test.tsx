@@ -272,6 +272,25 @@ describe("Dashboard (My Scheduled Flights)", () => {
     expect(paths).not.toContain("/api/bookings");
   });
 
+  it("places a plane on the timeline at the live route progress", async () => {
+    mockBackend({
+      mine: assigned({ ...outbound, duration_seconds: 20400 }, inbound),
+      flights: [
+        {
+          registration: "A7-ANN",
+          destination_icao: "EGLL",
+          is_actively_flying: true,
+          route_progress_percent: 40,
+        },
+      ],
+    });
+    renderDashboard();
+
+    const marker = await screen.findByRole("img", { name: "40% of the route flown" });
+    expect(marker).toHaveStyle({ left: "40%" });
+    expect(screen.getAllByRole("img", { name: /of the route flown/ })).toHaveLength(1);
+  });
+
   it("marks a leg airborne when the airframe is flying to its arrival", async () => {
     mockBackend({
       mine: assigned(outbound),
