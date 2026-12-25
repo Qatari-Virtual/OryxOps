@@ -129,7 +129,7 @@ stateDiagram-v2
 ```
 
 ### Key Operational Rules (MVP Scope)
-1. **Available Aircraft Definition (Unclaimed Next Routes):** An aircraft is shown as available for booking when its **next scheduled route(s) are not claimed by any other pilot**.
+1. **Available Aircraft Definition:** stopped aircraft, and aircraft on the ground with a route that has no crew (the rules of Oryxie's "See Available Flights").
 2. **AP+ / TOD Stopped-Flight Takeover:** Pilots using Autopilot+ (AP+) often leave the simulator during cruise; if they do not return by Top of Descent (TOD), **OryxGate** explicitly flags the flight as `stopped`. Flagged aircraft trigger Discord alerts and become eligible for release/takeover so other pilots are not blocked.
 3. **2-Leg Booking Takeoff Enforcement (`X` Hours Rule):** When a pilot books **2 consecutive legs**, they must **take off in the aircraft within `X` hours** (configurable deadline). If no takeoff is detected by OryxGate before the deadline expires, the multi-leg reservation is automatically cancelled/released back to the available pool.
 
@@ -199,7 +199,10 @@ Sprint 7 pages and widgets share one set of domain types (`TASK-6.10`). They are
 
 Fields the frontend must derive, because no endpoint returns them:
 
-- `AvailableAircraft.nextRouteClaimed`: always `false` for `/fleet/available`, which already leaves out claimed aircraft.
+- `GET /fleet/available` follows Oryxie and reads OryxGate (`/fleet/live`, `/fleet/stopped`, `/fleet/schedules`); the database only adds aircraft type, livery and route duration. It lists flights stopped in the air for 6 hours or more that nobody has taken over yet, then every aircraft on the ground with `trips`: a chain of connected routes with no crew, up to the first that reaches the hub or returns to where it started (usually 2 legs, cargo can be 4, at most 6). A chain that never gets back is not offered. Unlike Oryxie, cargo rotations are not split into pairs. Flying aircraft and retired registrations (`A7BFC`) are left out.
+- `POST /fleet/{registration}/claim` with `schedule_ids` adds the pilot to the crew of every leg of one offered trip, or of none. It writes no local booking. A rate limit of up to 35 s from OryxGate is waited out once; a longer one returns `429`.
+- `POST /fleet/{registration}/takeover` checks the 6 hours and calls OryxGate's takeover, which replaces the flight's crew.
+- Not yet covered: OryxGate cannot reorder an aircraft's schedules, so a picked trip is not moved ahead of unclaimed ones as Oryxie does.
 - `LiveFlightTelemetry.stoppedMinutes`: `0` unless the flight is stopped. `/telemetry/live` does not report a duration yet.
 - `ACARSEvent.level`: chosen from `event_type`.
 

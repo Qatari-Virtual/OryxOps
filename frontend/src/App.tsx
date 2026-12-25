@@ -13,6 +13,7 @@ import GroupDetail from "./pages/GroupDetail";
 import Calendar from "./pages/Calendar";
 import RouteDatabase from "./pages/RouteDatabase";
 import Fleet from "./pages/Fleet";
+import FleetRegistry from "./pages/admin/FleetRegistry";
 import AircraftDetail from "./pages/AircraftDetail";
 import Bookings from "./pages/Bookings";
 import Operations from "./pages/Operations";
@@ -181,7 +182,7 @@ export default function App() {
           <Route path="/admin/transfers" element={<AdminRoute><AdminTransfers /></AdminRoute>} />
           <Route path="/admin/waves" element={<AdminRoute><AdminWaves /></AdminRoute>} />
           <Route path="/admin/settings" element={<AdminRoute><AdminSettings /></AdminRoute>} />
-          <Route path="/admin/fleet" element={<AdminRoute><Fleet /></AdminRoute>} />
+          <Route path="/admin/fleet" element={<AdminRoute><FleetRegistry /></AdminRoute>} />
           <Route path="/cargo/admin" element={<AdminRoute><CargoAdmin /></AdminRoute>} />
         </Route>
       </Routes>

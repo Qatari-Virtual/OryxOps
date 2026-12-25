@@ -478,6 +478,18 @@ class OryxGateClient:
         self._fleet_cache.clear()
         return result
 
+    async def takeover_aircraft(
+        self, registration_or_id: str, *, pilot_if_user_id: str
+    ) -> ClaimAircraftData:
+        """Replace the crew of a flight that is stopped in the air."""
+        path = f"/fleet/aircraft/{quote(registration_or_id, safe='')}/takeover"
+        payload = await self._request_envelope(
+            "POST", path, json={"pilot_if_user_id": pilot_if_user_id}
+        )
+        result = ClaimAircraftData.model_validate(payload.data)
+        self._fleet_cache.clear()
+        return result
+
     async def release_aircraft(
         self,
         registration_or_id: str,

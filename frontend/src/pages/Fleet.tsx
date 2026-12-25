@@ -1,273 +1,293 @@
-import { useEffect, useState, useMemo } from "react";
-import { Link } from "react-router-dom";
-import { RiMapPinLine, RiPlaneLine, RiRefreshLine, RiTimeLine } from "@remixicon/react";
-import { useAppDispatch, useAppSelector } from "../store/hooks";
-import { fetchAirframes, fetchAircraftTypes } from "../store/slices/aircraftSlice";
-import { fetchMyProfile } from "../store/slices/pilotSlice";
-import { api } from "../api/client";
-import { isFleetAircraft } from "../utils/aircraftCategories";
+import * as React from "react";
+import { useNavigate } from "react-router-dom";
+import { RiAlertLine, RiArrowRightLine } from "@remixicon/react";
 
-interface IfFleetEntry {
-  local_id: number;
-  local_registration: string;
-  if_aircraft_id: string;
-  if_aircraft_content_id: string;
-  if_registration: string;
-  if_organization_id: string;
-  if_organization_name: string;
-  if_status: number;
-  if_visibility: number;
-  if_created_at: string;
+import { ShimmerInput } from "@/components/kokonut/shimmer-input";
+import { Airport } from "@/components/ops/Airport";
+import { LandingTimeline, aircraftPhoto, formatDuration } from "@/components/ops/FlightAssignment";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import {
+  useClaimAirframeMutation,
+  useGetAvailableFleetQuery,
+  useTakeOverFlightMutation,
+  type OpenAircraft,
+  type OpenTrip,
+} from "@/store/api/fleetApi";
+
+const FILTERS = ["All", "Available", "Queued", "Stopped"] as const;
+type Filter = (typeof FILTERS)[number];
+
+/** Queued: every trip on it starts after other pilots' flights. */
+function stateOf(item: OpenAircraft): Exclude<Filter, "All"> {
+  if (item.isStopped) return "Stopped";
+  return item.trips.length > 0 && item.trips.every((trip) => trip.flightsAhead > 0) ? "Queued" : "Available";
 }
 
-const visibilityLabel: Record<number, string> = { 0: "Unknown", 1: "Visible", 2: "Hangared" };
-const visibilityColor: Record<number, string> = {
-  0: "bg-gray-100 text-gray-500",
-  1: "bg-green-100 text-green-700",
-  2: "bg-yellow-100 text-yellow-700",
-};
+function matches(item: OpenAircraft, needle: string): boolean {
+  return [
+    item.registration,
+    item.aircraftIcao,
+    item.aircraftName,
+    ...item.trips.flatMap((trip) =>
+      trip.legs.flatMap((leg) => [
+        leg.departure,
+        leg.arrival,
+        leg.departureCity,
+        leg.arrivalCity,
+        leg.flightNumber,
+      ]),
+    ),
+  ].some((value) => value?.toLowerCase().includes(needle));
+}
 
-export default function Fleet() {
-  const dispatch = useAppDispatch();
-  const { airframes, types } = useAppSelector((s) => s.aircraft);
-  const { currentPilot } = useAppSelector((s) => s.pilot);
-  const isStaff = useAppSelector((s) => Boolean(s.auth.user?.is_admin || s.auth.user?.is_executive));
+/** The far airport: the turnaround of a rotation that comes back, else where it ends. */
+function farCode({ legs }: OpenTrip): string {
+  const last = legs[legs.length - 1];
+  const comesBack = legs.length > 1 && last.arrival === legs[0].departure;
+  return comesBack ? legs[Math.floor(legs.length / 2) - 1].arrival : last.arrival;
+}
 
-  const [ifData, setIfData] = useState<Map<number, IfFleetEntry>>(new Map());
-  const [ifError, setIfError] = useState<string | null>(null);
-  const [syncing, setSyncing] = useState(false);
-  const [syncResult, setSyncResult] = useState<string | null>(null);
-  const [syncProgress, setSyncProgress] = useState(0);
-  const [syncStatusText, setSyncStatusText] = useState("");
+const tripId = (trip: OpenTrip) => trip.legs.map((leg) => leg.scheduleId).join("+");
 
-  useEffect(() => {
-    dispatch(fetchAirframes());
-    dispatch(fetchAircraftTypes());
-    if (!currentPilot) {
-      dispatch(fetchMyProfile());
-    }
-    if (isStaff) fetchIfStatus();
-  }, [dispatch, currentPilot, isStaff]);
+/** The far airport, plus the flight number when two trips go to the same place. */
+function tripLabel(trip: OpenTrip, trips: OpenTrip[]): string {
+  const code = farCode(trip);
+  const repeated = trips.filter((other) => farCode(other) === code).length > 1;
+  return repeated ? `${code} ${trip.legs[0].flightNumber ?? ""}` : code;
+}
 
-  // Keep strictly the 25 specified fleet airframes
-  const fleetAirframes = useMemo(() => {
-    return airframes.filter((a) => isFleetAircraft(a.registration));
-  }, [airframes]);
+function claimError(error: unknown, takeover: boolean): string {
+  const { status, data } = error as { status?: unknown; data?: { detail?: unknown } };
+  if (status === 409 && !takeover) return "Another pilot claimed it first.";
+  const detail = typeof data?.detail === "string" ? data.detail : "Try again shortly.";
+  return `It could not be claimed. ${detail}`;
+}
 
-  const handleSyncAll = async () => {
-    const linkedAirframes = fleetAirframes.filter((a) => a.if_organization_aircraft_id);
-    if (linkedAirframes.length === 0) {
-      setSyncResult("No linked aircraft found to sync.");
-      return;
-    }
+/** The piece of the bracket beside one row: its stub, and its part of the line down the group. */
+function spine(index: number, count: number): string {
+  const stub = "sm:after:absolute sm:after:left-full sm:after:top-1/2 sm:after:w-4 sm:after:border-t-2 sm:after:border-primary/40";
+  if (count === 1) return "";
+  const reach = index === 0 ? "sm:before:top-1/2 sm:before:bottom-0" : index === count - 1 ? "sm:before:top-0 sm:before:bottom-[calc(50%-2px)]" : "sm:before:inset-y-0";
+  return `${stub} sm:before:absolute sm:before:left-[calc(100%+1rem)] sm:before:border-l-2 sm:before:border-primary/40 ${reach}`;
+}
 
-    setSyncing(true);
-    setSyncResult(null);
-    setIfError(null);
-    setSyncProgress(0);
-
-    let successCount = 0;
-    let failedCount = 0;
-
-    for (let i = 0; i < linkedAirframes.length; i++) {
-      const ac = linkedAirframes[i];
-      setSyncStatusText(`Syncing ${ac.registration} (${i + 1}/${linkedAirframes.length})...`);
-
-      try {
-        const res = await api.post<{ skipped_position_fetch: boolean }>(
-          `/infinite-flight/aircraft/${ac.id}/sync-location`
-        );
-        successCount++;
-
-        dispatch(fetchAirframes());
-        fetchIfStatus();
-
-        setSyncProgress(Math.round(((i + 1) / linkedAirframes.length) * 100));
-
-        if (res && !res.skipped_position_fetch && i < linkedAirframes.length - 1) {
-          await new Promise((resolve) => setTimeout(resolve, 3000));
-        }
-      } catch {
-        failedCount++;
-      }
-    }
-
-    setSyncResult(`Successfully synced ${successCount} aircraft. ${failedCount} failed.`);
-    setSyncing(false);
-    setSyncProgress(0);
-    setSyncStatusText("");
-  };
-
-  const fetchIfStatus = async () => {
-    try {
-      const res = await api.get<{ aircraft: IfFleetEntry[]; error: string | null }>(
-        "/infinite-flight/aircraft/fleet-status"
-      );
-      if (res.error) {
-        setIfError(res.error);
-        return;
-      }
-      const map = new Map<number, IfFleetEntry>();
-      res.aircraft.forEach((a) => map.set(a.local_id, a));
-      setIfData(map);
-    } catch {
-      // IF live data not connected
-    }
-  };
+/** Every flight the claim takes, one under the other, all joined to the button. */
+function TripRoute({
+  trip,
+  stopped,
+  claiming,
+  onClaim,
+}: {
+  trip: OpenTrip;
+  stopped: boolean;
+  claiming: boolean;
+  onClaim: (scheduleIds: string[]) => void;
+}) {
+  const ids = trip.legs.flatMap((leg) => (leg.scheduleId ? [leg.scheduleId] : []));
 
   return (
-    <div className="max-w-6xl mx-auto px-6 py-8">
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-8">
-        <div>
-          <h1 className="text-4xl md:text-5xl font-extrabold text-brand">Fleet Registry</h1>
-          <p className="text-sm text-gray-500 mt-1">
-            Qatar Virtual official aircraft fleet ({fleetAirframes.length} airframes)
-          </p>
-        </div>
-        {isStaff && (
-          <div className="flex items-center gap-3">
-            <button
-              disabled={syncing}
-              onClick={handleSyncAll}
-              className="px-5 py-2.5 rounded-full bg-brand text-white font-bold text-sm hover:bg-brand-light transition-all duration-300 disabled:opacity-50 shadow-md hover:shadow-lg flex items-center gap-2 cursor-pointer"
-            >
-              {syncing ? (
-                <>
-                  <svg className="animate-spin h-4 w-4 text-white" fill="none" viewBox="0 0 24 24">
-                    <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
-                    <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z" />
-                  </svg>
-                  Syncing Fleet...
-                </>
-              ) : (
-                <><RiRefreshLine size={16} aria-hidden="true" /> Sync All Locations</>
-              )}
-            </button>
-          </div>
-        )}
-      </div>
-
-      {syncing && (
-        <div className="mb-6 bg-white border border-brand-border/40 rounded-3xl p-5 shadow-sm space-y-3">
-          <div className="flex justify-between items-center text-xs font-bold">
-            <span className="text-brand flex items-center gap-2">
-              <svg className="animate-spin h-3.5 w-3.5 text-brand" fill="none" viewBox="0 0 24 24">
-                <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
-                <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z" />
-              </svg>
-              {syncStatusText}
-            </span>
-            <span className="text-gray-500 font-mono">{syncProgress}%</span>
-          </div>
-          <div className="w-full bg-gray-100 h-2.5 rounded-full overflow-hidden">
-            <div
-              className="bg-brand h-full rounded-full transition-all duration-300 ease-out"
-              style={{ width: `${syncProgress}%` }}
-            />
-          </div>
-        </div>
-      )}
-
-      {syncResult && (
-        <div className="mb-6 text-sm text-green-700 bg-green-50 border border-green-200 rounded-2xl p-4 shadow-sm flex items-center justify-between animate-fade-in">
-          <span>{syncResult}</span>
-          <button onClick={() => setSyncResult(null)} className="text-green-500 hover:text-green-700 font-bold px-2 text-base cursor-pointer">
-            &times;
-          </button>
-        </div>
-      )}
-
-      {ifError && (
-        <div className="mb-6 text-sm text-yellow-700 bg-yellow-50 border border-yellow-300 rounded-2xl p-4 shadow-sm">
-          {ifError}
-        </div>
-      )}
-
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
-        {fleetAirframes.map((a) => {
-          const t = types.find((ty) => ty.id === a.aircraft_type_id);
-          const ifEntry = ifData.get(a.id);
-          const isLinked = !!a.if_organization_aircraft_id;
-
-          return (
-            <Link
-              key={a.id}
-              to={`/fleet/${a.id}`}
-              className="bg-white rounded-2xl border border-brand-border/70 shadow-sm hover:shadow-lg hover:scale-[1.015] transition-all duration-300 p-5 block group"
-            >
-              <div className="flex items-start justify-between gap-2">
-                <div>
-                  <p className="text-xl font-black text-brand group-hover:text-brand-light transition-colors">
-                    {a.registration}
-                  </p>
-                  <p className="text-xs text-gray-500 font-medium mt-0.5">
-                    {a.aircraft_type_name}{t?.liveryname ? ` · ${t.liveryname}` : ""}
-                  </p>
-                </div>
-                <div className="flex flex-col items-end gap-1">
-                  <span
-                    className={`text-[10px] font-black uppercase px-2.5 py-0.5 rounded-full border ${
-                      a.status === "parked"
-                        ? "bg-emerald-100 text-emerald-700 border-emerald-300"
-                        : a.status === "flying"
-                        ? "bg-sky-100 text-sky-700 border-sky-300"
-                        : a.status === "maintenance"
-                        ? "bg-amber-100 text-amber-700 border-amber-300"
-                        : "bg-slate-100 text-slate-500 border-slate-300"
-                    }`}
-                  >
-                    {a.status}
+    <div className="mt-1 flex flex-col pb-1 sm:flex-row sm:items-center md:pb-2">
+      <ul aria-label="Legs" className={`min-w-0 flex-1 ${trip.legs.length > 1 ? "sm:mr-4" : "sm:mr-2"}`}>
+        {trip.legs.map((leg, index) => (
+          <li
+            key={leg.scheduleId ?? index}
+            // Phones: the airports reach the screen edges, flight number and length between them.
+            className={`relative grid grid-cols-[minmax(0,1fr)_5rem_minmax(0,1fr)] items-center gap-x-1.5 py-1.5 tabular-nums sm:grid-cols-[5rem_minmax(0,1fr)_auto_minmax(0,1fr)] sm:gap-x-4 sm:py-1 sm:pr-3 ${spine(index, trip.legs.length)}`}
+          >
+            <span className="col-start-2 row-start-1 self-end text-center text-sm font-bold text-foreground sm:col-start-1 sm:self-center sm:text-left sm:text-lg">{leg.flightNumber}</span>
+            <div className="col-start-1 row-span-2 row-start-1 min-w-0 sm:col-start-2 sm:row-span-1">
+              <Airport size="compact" code={leg.departure} city={leg.departureCity} country={leg.departureCountry} />
+            </div>
+            {/* A stopped flight's route time would read as time left, so it is not shown. */}
+            {stopped && leg.durationSeconds !== null ? (
+              <span className="col-start-2 row-start-2 justify-self-center self-start sm:col-start-3 sm:row-start-1 sm:self-center w-20 sm:w-32">
+                <LandingTimeline seconds={leg.durationSeconds} />
+              </span>
+            ) : (
+              <span className="col-start-2 row-start-2 justify-self-center self-start sm:col-start-3 sm:row-start-1 sm:self-center flex w-20 flex-col items-center text-muted-foreground">
+                {!stopped && leg.durationSeconds !== null && (
+                  <span className="whitespace-nowrap text-xs font-semibold sm:text-sm">
+                    {formatDuration(leg.durationSeconds)}
                   </span>
-                  {isLinked && (
-                    <span className="text-[9px] font-black text-white bg-brand px-2 py-0.5 rounded-full shadow-xs">
-                      IF Live
-                    </span>
-                  )}
-                </div>
-              </div>
+                )}
+                <RiArrowRightLine className="size-4" aria-label="to" />
+              </span>
+            )}
+            <div className="col-start-3 row-span-2 row-start-1 flex min-w-0 justify-end sm:col-start-4 sm:row-span-1">
+              <Airport size="compact" arrival code={leg.arrival} city={leg.arrivalCity} country={leg.arrivalCountry} />
+            </div>
+          </li>
+        ))}
+      </ul>
+      {ids.length === trip.legs.length && (
+        <div className="mt-1 flex shrink-0 items-center sm:mt-0 sm:self-center">
+          {trip.legs.length > 1 && (
+            <span className="hidden w-4 border-t-2 border-primary/40 sm:block" aria-hidden="true" />
+          )}
+          <Button size="sm" className="max-sm:w-full" disabled={claiming} onClick={() => onClaim(ids)}>
+            {claiming ? "Claiming..." : "Claim"}
+          </Button>
+        </div>
+      )}
+    </div>
+  );
+}
 
-              {ifEntry && (
-                <div className="mt-3 p-2.5 bg-brand-pale/60 rounded-xl border border-brand-border/40">
-                  <p className="text-[9px] font-bold text-gray-400 uppercase tracking-wider mb-0.5">
-                    {ifEntry.if_organization_name}
-                  </p>
-                  <div className="flex flex-wrap items-center gap-2 text-xs">
-                    <span className="text-gray-700 font-bold text-[11px]">{ifEntry.if_registration}</span>
-                    <span
-                      className={`px-1.5 py-0.5 rounded-full font-bold text-[9px] ${
-                        visibilityColor[ifEntry.if_visibility] || visibilityColor[0]
-                      }`}
-                    >
-                      {visibilityLabel[ifEntry.if_visibility] || "Unknown"}
-                    </span>
-                  </div>
-                </div>
-              )}
+function AircraftPanel({ item }: { item: OpenAircraft }) {
+  const navigate = useNavigate();
+  const [claim, claimState] = useClaimAirframeMutation();
+  const [takeOver, takeOverState] = useTakeOverFlightMutation();
+  const state = item.isStopped ? takeOverState : claimState;
+  const [picked, setPicked] = React.useState("");
+  const photo = aircraftPhoto(item.aircraftIcao, item.liveryName, item.aircraftName);
+  // A refresh can remove the picked trip.
+  const trip = item.trips.find((option) => tripId(option) === picked) ?? item.trips[0];
 
-              {isLinked && !ifEntry && (
-                <div className="mt-2 text-[10px] text-gray-400 italic">Linked to IF · no live data</div>
-              )}
+  const handleClaim = async (scheduleIds: string[]) => {
+    const result = item.isStopped
+      ? await takeOver(item.registration)
+      : await claim({ registration: item.registration, scheduleIds });
+    if (!("error" in result)) navigate("/");
+  };
 
-              <div className="mt-4 pt-3 border-t border-gray-100 flex items-center justify-between text-xs text-gray-400 font-medium">
-                <span className="flex items-center gap-1"><RiMapPinLine size={14} aria-hidden="true" /> {a.current_airport}</span>
-                <span className="flex items-center gap-1"><RiTimeLine size={14} aria-hidden="true" /> {a.total_flight_hours}h</span>
-                <span className="flex items-center gap-1"><RiPlaneLine size={14} aria-hidden="true" /> {a.total_flights || 0} leg{a.total_flights !== 1 ? "s" : ""}</span>
-              </div>
+  const type = item.aircraftName ?? item.aircraftIcao;
 
-              {a.current_pilot_name && (
-                <div className="mt-2 text-xs font-bold text-blue-600 bg-blue-50 border border-blue-200 px-2.5 py-1 rounded-xl flex items-center gap-1.5">
-                  <RiPlaneLine size={14} aria-hidden="true" /> Pilot: {a.current_pilot_name}
-                </div>
-              )}
-            </Link>
-          );
-        })}
+  return (
+    <article
+      aria-label={item.registration}
+      className="relative border-t border-border py-2 md:rounded-2xl md:border-x md:bg-card md:px-3 md:pb-0 md:pt-2"
+    >
+      <Tabs variant="underline" value={trip ? tripId(trip) : ""} onValueChange={setPicked}>
+        <div className="flex items-stretch justify-between gap-3">
+          <div className="flex shrink-0 flex-col">
+            <h2 className="whitespace-nowrap text-3xl font-black leading-none tracking-tight text-foreground sm:text-4xl">
+              {item.registration}
+            </h2>
+            {item.isStopped && (
+              <p className="mt-1.5 flex items-center gap-1 text-sm font-semibold text-amber-600 dark:text-amber-400">
+                <RiAlertLine className="size-4" aria-hidden="true" />
+                {["Stopped at TOD", item.stoppedFor]
+                  .filter(Boolean)
+                  .join(" · ")}
+              </p>
+            )}
+            {item.lastPilot && (
+              <p className="mt-0.5 text-sm text-muted-foreground">Last pilot {item.lastPilot}</p>
+            )}
+            {trip && trip.flightsAhead > 0 && (
+              <p className="mt-1 text-sm font-semibold text-muted-foreground">
+                {trip.flightsAhead === 1 ? "1 flight ahead" : `${trip.flightsAhead} flights ahead`}
+              </p>
+            )}
+            {item.trips.length > 1 && (
+              <TabsList aria-label="Trips" className="mt-auto h-8 max-w-full justify-start overflow-x-auto border-b-0">
+                {item.trips.map((option) => (
+                  <TabsTrigger key={tripId(option)} value={tripId(option)} className="px-1 py-1">
+                    {tripLabel(option, item.trips)}
+                  </TabsTrigger>
+                ))}
+              </TabsList>
+            )}
+          </div>
+          {/* The type sits over the empty sky above the fuselage, so the picture can ride higher. */}
+          <div className="relative w-1/2 min-w-0 sm:w-72">
+            {type && (
+              <p className={`text-sm font-semibold leading-tight text-muted-foreground ${photo ? "text-center sm:absolute sm:inset-x-0 sm:top-0 sm:z-10" : "text-right"}`}>
+                {type}
+              </p>
+            )}
+            {photo && (
+              // The type is already written beside the picture.
+              <img src={photo} alt="" loading="lazy" className="-mt-1 w-full drop-shadow-md" />
+            )}
+          </div>
+        </div>
+
+        {state.isError && (
+          <p role="alert" className="mt-2 text-sm font-medium text-destructive">
+            {claimError(state.error, item.isStopped)}
+          </p>
+        )}
+
+        {!trip ? (
+          <p className="py-3 text-sm font-semibold text-muted-foreground">No route</p>
+        ) : item.trips.length === 1 ? (
+          <TripRoute trip={trip} stopped={item.isStopped} claiming={state.isLoading} onClaim={handleClaim} />
+        ) : (
+          <TabsContent value={tripId(trip)} className="mt-0">
+            <TripRoute trip={trip} stopped={item.isStopped} claiming={state.isLoading} onClaim={handleClaim} />
+          </TabsContent>
+        )}
+      </Tabs>
+    </article>
+  );
+}
+
+export default function Fleet() {
+  const fleet = useGetAvailableFleetQuery(undefined, {
+    pollingInterval: 60_000,
+    refetchOnMountOrArgChange: true,
+  });
+  const [filter, setFilter] = React.useState<Filter>("All");
+  const [search, setSearch] = React.useState("");
+
+  const all = fleet.data ?? [];
+  const inFilter = (item: OpenAircraft, key: Filter) => key === "All" || stateOf(item) === key;
+  const needle = search.trim().toLowerCase();
+  const shown = all.filter((item) => inFilter(item, filter) && (!needle || matches(item, needle)));
+
+  return (
+    <div className="mx-auto max-w-4xl space-y-4 px-4 py-6 sm:px-6 sm:py-8">
+      <h1 className="text-2xl font-extrabold tracking-tight text-foreground sm:text-3xl">Available Fleet</h1>
+
+      <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+        <Tabs variant="underline" value={filter} onValueChange={(value) => setFilter(value as Filter)} className="md:w-auto">
+          <TabsList className="w-full justify-between md:w-auto md:justify-start">
+            {FILTERS.map((key) => (
+              <TabsTrigger key={key} value={key} className="gap-1 px-0 sm:gap-1.5 sm:px-1">
+                {key}
+                <span className="text-xs tabular-nums opacity-70">
+                  {all.filter((item) => inFilter(item, key)).length}
+                </span>
+              </TabsTrigger>
+            ))}
+          </TabsList>
+        </Tabs>
+        <div className="md:w-72">
+          <ShimmerInput
+            aria-label="Search aircraft, airport or flight"
+            placeholder="Search"
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+            onClear={() => setSearch("")}
+          />
+        </div>
       </div>
 
-      {fleetAirframes.length === 0 && (
-        <div className="text-center py-16 bg-white rounded-3xl border border-brand-border p-8 text-gray-500">
-          No fleet aircraft found.
-        </div>
+      {fleet.data ? (
+        shown.length > 0 ? (
+          <div className="space-y-0 md:space-y-4">
+            {shown.map((item) => (
+              <AircraftPanel key={item.registration} item={item} />
+            ))}
+          </div>
+        ) : (
+          <p className="py-10 text-center text-sm font-semibold text-muted-foreground">
+            {all.length === 0 ? "No aircraft available" : "No aircraft match"}
+          </p>
+        )
+      ) : fleet.isError ? (
+        <Card className="space-y-3 p-6 text-center">
+          <p className="text-sm font-semibold text-foreground">The fleet could not be loaded.</p>
+          <Button variant="outline" onClick={() => fleet.refetch()}>
+            Retry
+          </Button>
+        </Card>
+      ) : (
+        <Skeleton className="h-80 w-full rounded-2xl" />
       )}
     </div>
   );
