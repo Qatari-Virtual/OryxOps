@@ -162,11 +162,14 @@ async def claim_airframe(
         )
 
     registration_or_id = ac.if_aircraft_id or ac.registration
-    resolved_schedule_id = (
-        str(schedule_id)
-        if schedule_id is not None
-        else (str(target_schedule.id) if target_schedule is not None else None)
+    # OryxGate only knows Infinite Flight schedule IDs, so never send the local one.
+    uses_target = target_schedule is not None and (
+        schedule_id is None or str(schedule_id).isdigit()
     )
+    if uses_target:
+        resolved_schedule_id = target_schedule.if_schedule_id
+    else:
+        resolved_schedule_id = str(schedule_id) if schedule_id is not None else None
 
     try:
         gate_res = await oryxgate.claim_aircraft(
@@ -196,6 +199,8 @@ async def claim_airframe(
             detail=str(exc),
         ) from exc
 
+    if uses_target:
+        target_schedule.if_schedule_id = target_schedule.if_schedule_id or gate_res.schedule_id
     await db.commit()
     logger.info(
         "AUDIT airframe_claimed aircraft_id=%s registration=%s pilot_id=%s schedule_id=%s",
