@@ -110,7 +110,8 @@ describe("Dashboard (My Scheduled Flights)", () => {
     mockBackend();
     renderDashboard();
 
-    expect(await screen.findByText(/no active airframe assigned/i)).toBeInTheDocument();
+    expect(await screen.findByText(/our oryx is heartbroken/i)).toBeInTheDocument();
+    expect(screen.getByTestId("sad-oryx")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /find available aircraft/i })).toHaveAttribute(
       "href",
       "/fleet",
@@ -133,9 +134,8 @@ describe("Dashboard (My Scheduled Flights)", () => {
     expect(screen.queryByText(/UTC/)).not.toBeInTheDocument();
     // The page title already says these are scheduled; only changes of state are shown.
     expect(screen.queryByText("Scheduled")).not.toBeInTheDocument();
-    // The card's mock-only actions must not appear on live data.
+    // The mock card's confirm action must not appear on live data.
     expect(screen.queryByRole("button", { name: /confirm assignment/i })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /release airframe/i })).not.toBeInTheDocument();
   });
 
   it("shows airframe facts, cities, flags, duration and Oryxie's links", async () => {
@@ -182,7 +182,9 @@ describe("Dashboard (My Scheduled Flights)", () => {
     expect(screen.getByTitle("Austria").closest("svg")).toHaveClass("rounded-l-xl", "md:rounded-bl-none");
     // No aircraft name or livery text; only the registration and the photo.
     expect(screen.queryByText(/Airbus A321/)).not.toBeInTheDocument();
-    expect(screen.getByRole("img", { name: "Airbus A321 NEO" })).toHaveClass("animate-fly-in");
+    expect(screen.getByRole("img", { name: "Airbus A321 NEO" }).parentElement).toHaveClass(
+      "animate-fly-in",
+    );
     expect(screen.getByRole("link", { name: /simbrief/i })).toHaveAttribute(
       "href",
       "https://www.simbrief.com/system/dispatch.php?orig=OTHH&dest=LOWW&type=A21N&callsign=QRV123&airline=QRV",
@@ -229,6 +231,78 @@ describe("Dashboard (My Scheduled Flights)", () => {
     const leg2 = screen.getByRole("group", { name: "Leg 2" });
     expect(within(leg1).getByText("QTR001")).toBeInTheDocument();
     expect(within(leg2).getByText("QTR002")).toBeInTheDocument();
+  });
+
+  const in90 = () => new Date(Date.now() + 90 * 60_000 - 1000).toISOString();
+  const withDeadline = (deadline: string) => ({
+    linked: true,
+    assignment: { ...assigned(outbound, inbound).assignment, takeoff_deadline_at: deadline },
+  });
+
+  it("counts down to the takeoff deadline of two legs", async () => {
+    mockBackend({ mine: withDeadline(in90()) });
+    renderDashboard();
+
+    const timer = await screen.findByRole("timer");
+    expect(timer).toHaveTextContent("Takeoff required within 01h 30m");
+    expect(timer).toHaveClass("text-amber-600");
+  });
+
+  it("turns rose in the last 30 minutes and says when the deadline has passed", async () => {
+    mockBackend({ mine: withDeadline(new Date(Date.now() - 1000).toISOString()) });
+    renderDashboard();
+
+    const timer = await screen.findByRole("timer");
+    expect(timer).toHaveTextContent("Takeoff deadline passed");
+    expect(timer).toHaveClass("text-destructive");
+  });
+
+  it("hides the countdown and unassign once airborne", async () => {
+    mockBackend({
+      mine: withDeadline(in90()),
+      flights: [
+        { registration: "A7-ANN", destination_icao: "EGLL", is_actively_flying: true },
+      ],
+    });
+    renderDashboard();
+
+    expect(await screen.findByRole("status", { name: "Airborne" })).toBeInTheDocument();
+    expect(screen.queryByRole("timer")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /hold to unassign/i })).not.toBeInTheDocument();
+  });
+
+  const releases = (fetchMock: ReturnType<typeof mockBackend>) =>
+    fetchMock.mock.calls.filter(([input]) =>
+      (input instanceof Request ? input.url : String(input)).includes("/release"),
+    );
+
+  async function holdRelease(milliseconds: number) {
+    const button = await screen.findByRole("button", { name: /hold to unassign flights/i });
+    // Real time: RTK Query batches its updates on timers that fake ones would swallow.
+    fireEvent.pointerDown(button);
+    await act(() => new Promise<void>((resolve) => setTimeout(resolve, milliseconds)));
+    fireEvent.pointerUp(button);
+  }
+
+  it("does not release when the button is let go early", async () => {
+    const fetchMock = mockBackend({ mine: assigned(outbound) });
+    renderDashboard();
+
+    await holdRelease(1200);
+
+    expect(releases(fetchMock)).toHaveLength(0);
+  });
+
+  it("releases after a 1.5 s hold and shows why when it fails", async () => {
+    const fetchMock = mockBackend({ mine: assigned(outbound) });
+    renderDashboard();
+
+    await holdRelease(1600);
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(/could not be unassigned. not found/i);
+    const [request] = releases(fetchMock)[0] as [Request];
+    expect(request.method).toBe("POST");
+    expect(new URL(request.url).pathname).toBe("/api/v1/fleet/A7-ANN/release");
   });
 
   it("explains when the account is not linked to Infinite Flight", async () => {
@@ -313,6 +387,7 @@ describe("Dashboard (My Scheduled Flights)", () => {
     renderDashboard();
 
     const marker = await screen.findByRole("img", { name: "40% of the route flown" });
+    expect(screen.getByTestId("timeline-flown")).toHaveStyle({ width: "40%" });
     expect(marker).toHaveStyle({ left: "40%" });
     expect(screen.getAllByRole("img", { name: /of the route flown/ })).toHaveLength(1);
   });
@@ -325,6 +400,59 @@ describe("Dashboard (My Scheduled Flights)", () => {
     renderDashboard();
 
     expect(await screen.findByRole("status", { name: "Airborne" })).toBeInTheDocument();
+    // No progress reported, so nothing is coloured as flown.
+    expect(screen.queryByTestId("timeline-flown")).not.toBeInTheDocument();
+  });
+
+  const flying = (extra: object = {}) => ({
+    registration: "A7-ANN",
+    destination_icao: "EGLL",
+    is_actively_flying: true,
+    ...extra,
+  });
+
+  it("shows departure, TOD and arrival clock times while in flight", async () => {
+    mockBackend({
+      mine: assigned({ ...outbound, duration_seconds: 20400, takeoff_at: "2027-01-15T08:12:00Z" }),
+      flights: [flying()],
+    });
+    renderDashboard();
+
+    const times = await screen.findByRole("list", { name: "Flight times" });
+    expect(within(times).getAllByRole("listitem").map((item) => item.textContent)).toEqual([
+      "Departed08:12z",
+      "TOD13:22z",
+      "Arrival13:52z",
+    ]);
+    expect(screen.getByText(/^now \d\d:\d\dz/i)).toBeInTheDocument();
+  });
+
+  it("estimates the times from route progress when the takeoff time is unknown", async () => {
+    mockBackend({
+      mine: assigned({ ...outbound, duration_seconds: 20400 }),
+      flights: [flying({ route_progress_percent: 40 })],
+    });
+    renderDashboard();
+
+    const times = await screen.findByRole("list", { name: "Flight times" });
+    expect(within(times).getAllByRole("listitem")[0]).toHaveTextContent(/^Departed\d\d:\d\dz$/);
+  });
+
+  it("draws contrails behind the aircraft only while airborne", async () => {
+    const mine = assigned(outbound);
+    Object.assign(mine.assignment, { aircraft_icao: "A359", livery_name: "Qatar Airways" });
+    mockBackend({
+      mine,
+      flights: [{ registration: "A7-ANN", destination_icao: "EGLL", is_actively_flying: true }],
+    });
+    const { unmount } = renderDashboard();
+    expect(await screen.findByTestId("contrails")).toBeInTheDocument();
+    unmount();
+
+    mockBackend({ mine });
+    renderDashboard();
+    await screen.findByText("A7-ANN");
+    expect(screen.queryByTestId("contrails")).not.toBeInTheDocument();
   });
 
   it("reports a failed assignment request instead of claiming the pilot is unassigned", async () => {
@@ -343,7 +471,7 @@ describe("Dashboard (My Scheduled Flights)", () => {
     const fetchMock = mockBackend();
     renderDashboard();
 
-    await screen.findByText(/no active airframe assigned/i);
+    await screen.findByText(/our oryx is heartbroken/i);
     const request = fetchMock.mock.calls[0][0] as Request;
     expect(request.headers.get("Authorization")).toBe("Bearer test-token");
   });

@@ -20,8 +20,50 @@
 .animate-fly-in {
   animation: fly-in 1.4s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
+/* Contrails behind an airborne aircraft, drifting away from the nose. */
+@keyframes contrail {
+  from {
+    background-position: 0 0;
+  }
+  to {
+    background-position: 100% 0;
+  }
+}
+.contrail {
+  position: absolute;
+  height: 4px;
+  border-radius: 9999px;
+  background: linear-gradient(90deg, transparent, currentColor 50%, transparent) repeat-x;
+  background-size: 50% 100%;
+  opacity: 0.9;
+  mask-image: linear-gradient(90deg, black 30%, transparent);
+  animation: contrail 1.2s linear infinite;
+}
+/* The sad oryx of the empty dashboard. */
+@keyframes tear {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 0, 0) scale(0.4);
+  }
+  25% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  70% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(0, 260%, 0) scale(1);
+  }
+}
+.animate-tear {
+  animation: tear 2.4s ease-in infinite backwards;
+}
 @media (prefers-reduced-motion: reduce) {
-  .animate-fly-in {
+  .animate-tear,
+  .animate-fly-in,
+  .contrail {
     animation: none;
   }
 }

@@ -275,7 +275,7 @@ Set while designing My Scheduled Flights (section 4.4). Apply them to other pilo
 
 **Charts and motion**
 - A time bar is drawn to scale. No icon, ticks or legend dots; labels are small and quiet, with one accent colour (amber) for the action point.
-- Motion is rare: one entrance on first load (never on refetch), off under `prefers-reduced-motion`.
+- Motion is rare: one entrance on first load (never on refetch) and slow contrails while airborne, both off under `prefers-reduced-motion`.
 
 ## 4. Component Architecture: shadcn/ui + Kokonut UI
 
@@ -483,17 +483,21 @@ The `/` route is a single-glance home view. In order, top to bottom:
 
 1. **Header:** `My Scheduled Flights` title.
 2. **`OperationalGuardBanner`:** only when an active guard alert of type `stopped_at_tod` or `takeoff_deadline_expired` matches the pilot. An alert matches when `pilotId` equals the signed-in pilot, or it has no `pilotId` and its `registration` equals the assigned airframe. No handlers are passed, so it shows no reminder or force-release buttons (those belong to `TASK-7.10`).
-3. **`FlightAssignment`** (`components/ops/FlightAssignment.tsx`): no enclosing card around the whole assignment and no section subtitles.
+3. **Takeoff countdown** (`TASK-7.2`, two legs only): one line right above the legs, `Takeoff required within 01h 42m` with a timer icon, the time in tabular monospace, rounded up to the minute. Plain coloured text, no badge: amber above 30 minutes, rose at 30 or less, then `Takeoff deadline passed`. Hidden once a leg is airborne.
+4. **`FlightAssignment`** (`components/ops/FlightAssignment.tsx`): no enclosing card around the whole assignment and no section subtitles.
    - **Airframe:** a large registration on the left, close under the page title; on the right the side view for that ICAO type (`assets/aircraft-photos/`, one `<ICAO>.webp` per type, trimmed and 900 px wide; an A332 in a cargo livery uses `A332F`). No livery or model name is written out (the photo keeps the model as its alternative text). On phones the registration spans the screen and the aircraft overlaps its lower edge, in front of it. The photos show Qatar paint, so none is shown for another airline's livery or a type without one.
+   - **Contrails:** while a leg is airborne, two thin sky-blue trails stream from under the aircraft towards its tail (the nose points left), behind the picture. They drift slowly; still under `prefers-reduced-motion`. None otherwise, or without a picture.
    - **Fly-in:** the aircraft enters from the right when the assignment first loads (`.animate-fly-in`), never on a refetch or when cached data is shown again. Off under `prefers-reduced-motion`.
    - **One panel per leg** (no visible "Leg 1" / "Leg 2" text; each keeps that accessible name): flight number, origin, timeline, destination, and Oryxie's two links. On phones there are no cards: legs are separated by a hairline, departure sits left and destination right with flags to the screen edges, and the timeline runs full width below them.
    - **State:** no badge while a leg is only scheduled; "Airborne" or "Stopped" appears as plain coloured text with an icon.
    - **Airports:** a flag as tall as the ICAO code and city together, flush with the outer edge of the card and rounded on its inner side only. From md up it also sits on the lower edge of the card, which has no bottom border, and its two diagonal corners are rounded: the inner top one, and the outer bottom one that follows the card; the city under the code in `--font-artistic` (Playball, Google Fonts), coloured `--primary`.
    - **Flags:** every country (`country-flag-icons`), 3:2, with a hairline ring so white fields stay visible.
    - **Flight number:** links to the Crew Center route search (`crew.qatarivirtual.com/routes/search`) with only `dep` and `arr` filled, in a new tab.
-   - **Timeline** (only when the route duration is known): total time and a slim bar drawn to scale in time (no icon, ticks or legend dots; the TOD time is amber), split into Climb, AP+ (the pilot can close Infinite Flight) and descent from TOD; climb is labelled with an up-right arrow and TOD with a down-right arrow (names kept for screen readers). Climb is 25 min (at most a quarter of the flight), descent 30 min (at most 30 %), AP+ the rest; these are estimates. While the leg is airborne, a plane marker sits on the bar at the live `route_progress_percent` (distance flown, so only approximately the time position).
+   - **Timeline** (only when the route duration is known): total time and a slim bar drawn to scale in time (no icon, ticks or legend dots; the TOD time is amber), split into Climb, AP+ (the pilot can close Infinite Flight) and descent from TOD; climb is labelled with an up-right arrow and TOD with a down-right arrow (names kept for screen readers). Climb is 25 min (at most a quarter of the flight), descent 30 min (at most 30 %), AP+ the rest; these are estimates. While the leg is airborne, the bar is filled emerald up to the live `route_progress_percent` (distance flown, so only approximately the time position) with a plane marker in the same colour at its end; the rest keeps the phase colours.
+   - **In flight:** the airborne leg shows clock times in UTC (`08:12z`) instead of phase lengths: above the bar the current time and the time left, below it departure, TOD (amber) and arrival. Departure is the real takeoff time (`takeoff_at`); without one it is estimated from the route progress, and shown the same way. TOD is departure plus the planned TOD offset, arrival is departure plus the route duration. With neither, the phase lengths stay.
    - **Links** (same URLs as Oryxie, new tab): SimBrief `system/dispatch.php?orig&dest&type&callsign&airline=QRV` (left out when the type is unknown) and FlightAware `live/findflight?origin&destination`.
-4. **Book more flights:** below the legs, when a flight is assigned. One link to `/fleet`, shaped like a leg panel (a hairline on phones, a card from md up). The empty state keeps its own `Find Available Aircraft` button instead.
+5. **Actions**, below the legs when a flight is assigned, shaped like leg panels (hairlines on phones, cards from md up): `Book more flights` (link to `/fleet`) and `Hold to unassign flights`: side by side from md up, on phones the unassign button comes first. The empty state keeps its own `Find Available Aircraft` button instead.
+   - **Release** (`TASK-7.2`): a 1.5 s `HoldToConfirmButton`, quiet until hovered; letting go early sends nothing. It calls `POST /api/v1/fleet/{registration}/release`; on success the page goes to the empty state and refetches. On failure the assignment stays and the reason is shown. Hidden while a leg is airborne.
 
 **States**
 
@@ -502,7 +506,7 @@ The `/` route is a single-glance home view. In order, top to bottom:
 | Assignment loading | `Skeleton` placeholder |
 | Assignment request failed (OryxGate down) | Error message with a `Retry` button. It must not claim the pilot is unassigned. |
 | Pilot has no Infinite Flight user ID | Message that the account is not linked to Infinite Flight |
-| No crew assignment | "No active airframe assigned" with a `Find Available Aircraft` link to `/fleet` |
+| No crew assignment | A sad oryx (the logo mark with its head drooped and two falling tears outlined in white; still under `prefers-reduced-motion`), "No flights booked? Our oryx is heartbroken." and a `Find Available Aircraft` link to `/fleet` |
 | Assigned | Airframe and one or two legs |
 
 **Leg state:** `Stopped` (leg 1, matching `stopped_at_tod` alert) or `Airborne` (the airframe is actively flying to that leg's arrival); nothing otherwise. On phones `Airborne` is an icon only.
