@@ -7,6 +7,8 @@
 
 export type AircraftCategory = "Widebody" | "Narrowbody" | "Cargo" | "Other";
 
+export type LegStatus = "booked" | "dispatched" | "airborne" | "arrived";
+
 export interface RouteLeg {
   scheduleId: number;
   flightNumber: string | null;
@@ -15,7 +17,10 @@ export interface RouteLeg {
   /** ICAO code. */
   arrival: string;
   scheduledDeparture: string;
-  scheduledArrival: string;
+  /** Null when the schedule has no known duration. */
+  scheduledArrival: string | null;
+  /** Only set for booked legs. */
+  status?: LegStatus;
 }
 
 export interface AvailableAircraft {
