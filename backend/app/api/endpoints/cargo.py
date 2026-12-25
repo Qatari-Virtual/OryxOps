@@ -1,0 +1,716 @@
+from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi.responses import FileResponse
+from sqlalchemy import func, or_, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.cargo_database import get_cargo_db
+from app.core.dependencies import get_current_pilot, get_current_staff
+from app.models.cargo_models import (
+    CargoAirport,
+    CargoFleet,
+    CargoManifest,
+    CargoManifestItem,
+    CargoPallet,
+    CargoPalletEvent,
+    CargoPalletTemplate,
+    CargoProductTier,
+    CargoSetting,
+)
+from app.schemas.cargo import (
+    CargoAdminOverviewOut,
+    CargoAirportCreate,
+    CargoAirportOut,
+    CargoAirportUpdate,
+    CargoClaimRequest,
+    CargoCleanupRunOut,
+    CargoCompleteRequest,
+    CargoDeckOut,
+    CargoDepartRequest,
+    CargoFleetCreate,
+    CargoFleetOut,
+    CargoFleetUpdate,
+    CargoGeneratorRunOut,
+    CargoGeneratorRunRequest,
+    CargoLoadRequest,
+    CargoManifestDetailOut,
+    CargoManifestOut,
+    CargoMoveSlotRequest,
+    CargoPalletAdminUpdate,
+    CargoPalletEventOut,
+    CargoPalletOut,
+    CargoPalletTemplateCreate,
+    CargoPalletTemplateOut,
+    CargoPalletTemplateUpdate,
+    CargoProductTierOut,
+    CargoProductTierUpdate,
+    CargoSettingOut,
+    CargoSettingUpdate,
+    CargoUnloadToWarehouseRequest,
+    CargoWarehouseResponse,
+)
+from app.services import cargo_service
+from app.services.cargo_generator import run_generator
+from app.services.cargo_packing import kg_to_lbs
+
+router = APIRouter(prefix="/cargo", tags=["cargo"])
+
+
+# =============================================================================
+# Public / Pilot Asset Serving
+# =============================================================================
+@router.get("/assets/{image_id}")
+async def get_cargo_asset(image_id: str):
+    path = cargo_service.resolve_cargo_asset_path(image_id)
+    if path is None:
+        raise HTTPException(status_code=404, detail="Cargo asset not found")
+    media_type = "image/webp" if path.suffix.lower() == ".webp" else "image/png"
+    return FileResponse(path, media_type=media_type)
+
+
+# =============================================================================
+# Pilot Endpoints
+# =============================================================================
+@router.get("/warehouse", response_model=CargoWarehouseResponse)
+async def list_warehouse_pallets(
+    origin_icao: str | None = None,
+    current_icao: str | None = None,
+    destination_icao: str | None = None,
+    product_id: int | None = None,
+    deck_rule: str | None = None,
+    is_q_prime: bool | None = None,
+    is_dangerous_goods: bool | None = None,
+    status: str | None = Query(None, description="OPEN, RESERVED, or ALL_WAREHOUSE"),
+    reserved_by_me: bool = False,
+    search: str | None = None,
+    page: int = Query(1, ge=1),
+    page_size: int = Query(30, ge=1, le=100),
+    pilot=Depends(get_current_pilot),
+    db: AsyncSession = Depends(get_cargo_db),
+):
+    query = select(CargoPallet)
+
+    if status == "OPEN":
+        query = query.where(CargoPallet.status == "OPEN")
+    elif status == "RESERVED":
+        query = query.where(CargoPallet.status == "RESERVED")
+    else:
+        query = query.where(CargoPallet.status.in_(("OPEN", "RESERVED")))
+
+    if origin_icao:
+        query = query.where(CargoPallet.origin_icao == origin_icao.upper())
+    if current_icao:
+        query = query.where(CargoPallet.current_icao == current_icao.upper())
+    if destination_icao:
+        query = query.where(CargoPallet.destination_icao == destination_icao.upper())
+    if product_id is not None:
+        query = query.where(CargoPallet.product_id == product_id)
+    if is_q_prime is not None:
+        query = query.where(CargoPallet.is_q_prime.is_(is_q_prime))
+    if is_dangerous_goods is not None:
+        query = query.where(CargoPallet.is_dangerous_goods.is_(is_dangerous_goods))
+    if reserved_by_me:
+        query = query.where(CargoPallet.reserved_by_pilot_id == pilot.id)
+    if search:
+        term = f"%{search.strip()}%"
+        query = query.where(
+            or_(
+                CargoPallet.pallet_id.ilike(term),
+                CargoPallet.destination_icao.ilike(term),
+                CargoPallet.current_icao.ilike(term),
+            )
+        )
+
+    rows = list(
+        (await db.execute(query.order_by(CargoPallet.created_at.desc())))
+        .scalars()
+        .all()
+    )
+    serialized = [cargo_service.serialize_pallet(p) for p in rows]
+    if deck_rule:
+        serialized = [p for p in serialized if p["effective_deck_rule"] == deck_rule]
+
+    total = len(serialized)
+    start = (page - 1) * page_size
+    end = start + page_size
+    return {
+        "items": serialized[start:end],
+        "total": total,
+        "page": page,
+        "page_size": page_size,
+    }
+
+
+@router.post("/pallets/{pallet_id}/reserve", response_model=CargoPalletOut)
+async def reserve_pallet_endpoint(
+    pallet_id: str,
+    pilot=Depends(get_current_pilot),
+    db: AsyncSession = Depends(get_cargo_db),
+):
+    pallet = await cargo_service.reserve_pallet(db, pallet_id, pilot.id)
+    return cargo_service.serialize_pallet(pallet)
+
+
+@router.post("/pallets/{pallet_id}/unreserve", response_model=CargoPalletOut)
+async def unreserve_pallet_endpoint(
+    pallet_id: str,
+    pilot=Depends(get_current_pilot),
+    db: AsyncSession = Depends(get_cargo_db),
+):
+    pallet = await cargo_service.unreserve_pallet(db, pallet_id, pilot.id)
+    return cargo_service.serialize_pallet(pallet)
+
+
+@router.get("/pallets/{pallet_id}/events", response_model=list[CargoPalletEventOut])
+async def list_pallet_events(
+    pallet_id: str,
+    pilot=Depends(get_current_pilot),
+    db: AsyncSession = Depends(get_cargo_db),
+):
+    res = await db.execute(
+        select(CargoPalletEvent)
+        .where(CargoPalletEvent.pallet_id == pallet_id)
+        .order_by(CargoPalletEvent.created_at.asc(), CargoPalletEvent.id.asc())
+    )
+    return list(res.scalars().all())
+
+
+@router.get("/fleet", response_model=list[CargoFleetOut])
+async def list_cargo_fleet(
+    mode: str | None = None,
+    status: str | None = None,
+    current_icao: str | None = None,
+    pilot=Depends(get_current_pilot),
+    db: AsyncSession = Depends(get_cargo_db),
+):
+    query = select(CargoFleet).where(CargoFleet.mode != "RETIRED")
+    if mode:
+        query = query.where(CargoFleet.mode == mode.upper())
+    if status:
+        query = query.where(CargoFleet.status == status.upper())
+    if current_icao:
+        query = query.where(CargoFleet.current_icao == current_icao.upper())
+    res = await db.execute(query.order_by(CargoFleet.mode.asc(), CargoFleet.registration.asc()))
+    return list(res.scalars().all())
+
+
+@router.post("/fleet/{fleet_id}/claim", response_model=CargoFleetOut)
+async def claim_cargo_fleet(
+    fleet_id: int,
+    body: CargoClaimRequest | None = None,
+    pilot=Depends(get_current_pilot),
+    db: AsyncSession = Depends(get_cargo_db),
+):
+    copilot_id = body.copilot_pilot_id if body else None
+    return await cargo_service.claim_fleet(db, fleet_id, pilot.id, copilot_id)
+
+
+@router.post("/fleet/{fleet_id}/release", response_model=CargoFleetOut)
+async def release_cargo_fleet(
+    fleet_id: int,
+    pilot=Depends(get_current_pilot),
+    db: AsyncSession = Depends(get_cargo_db),
+):
+    return await cargo_service.release_fleet(db, fleet_id, pilot.id)
+
+
+@router.get("/fleet/{fleet_id}/deck", response_model=CargoDeckOut)
+async def get_cargo_deck(
+    fleet_id: int,
+    pilot=Depends(get_current_pilot),
+    db: AsyncSession = Depends(get_cargo_db),
+):
+    return await cargo_service.get_fleet_deck(db, fleet_id)
+
+
+@router.post("/fleet/{fleet_id}/load", response_model=CargoDeckOut)
+async def load_cargo_onto_deck(
+    fleet_id: int,
+    body: CargoLoadRequest,
+    pilot=Depends(get_current_pilot),
+    db: AsyncSession = Depends(get_cargo_db),
+):
+    pairs = [(i.pallet_id, i.slot_code) for i in body.items]
+    return await cargo_service.load_pallets(
+        db, fleet_id, pilot.id, pairs, auto_pack=body.auto_pack
+    )
+
+
+@router.post("/fleet/{fleet_id}/move-slot", response_model=CargoDeckOut)
+async def move_cargo_slot(
+    fleet_id: int,
+    body: CargoMoveSlotRequest,
+    pilot=Depends(get_current_pilot),
+    db: AsyncSession = Depends(get_cargo_db),
+):
+    return await cargo_service.move_pallet_slot(
+        db, fleet_id, pilot.id, body.pallet_id, body.to_slot_code
+    )
+
+
+@router.post("/fleet/{fleet_id}/unload-to-warehouse", response_model=CargoDeckOut)
+async def unload_cargo_to_warehouse(
+    fleet_id: int,
+    body: CargoUnloadToWarehouseRequest,
+    pilot=Depends(get_current_pilot),
+    db: AsyncSession = Depends(get_cargo_db),
+):
+    return await cargo_service.unload_to_warehouse(db, fleet_id, pilot.id, body.pallet_ids)
+
+
+@router.post("/manifests/{manifest_id}/depart", response_model=CargoManifestOut)
+async def depart_cargo_manifest(
+    manifest_id: int,
+    body: CargoDepartRequest,
+    pilot=Depends(get_current_pilot),
+    db: AsyncSession = Depends(get_cargo_db),
+):
+    return await cargo_service.depart_manifest(
+        db,
+        manifest_id,
+        pilot.id,
+        body.destination_icao,
+        schedule_id=body.schedule_id,
+        arrival_pilot_id=body.arrival_pilot_id,
+    )
+
+
+@router.post("/manifests/{manifest_id}/complete", response_model=CargoManifestOut)
+async def complete_cargo_manifest(
+    manifest_id: int,
+    body: CargoCompleteRequest,
+    pilot=Depends(get_current_pilot),
+    db: AsyncSession = Depends(get_cargo_db),
+):
+    return await cargo_service.complete_manifest(
+        db,
+        manifest_id,
+        pilot.id,
+        body.arrival_icao,
+        landing_fpm=body.landing_fpm,
+        departure_pirep_id=body.departure_pirep_id,
+        arrival_pirep_id=body.arrival_pirep_id,
+        carry_over_pallet_ids=body.carry_over_pallet_ids,
+    )
+
+
+@router.get("/manifests/{manifest_id}", response_model=CargoManifestDetailOut)
+async def get_cargo_manifest_detail(
+    manifest_id: int,
+    pilot=Depends(get_current_pilot),
+    db: AsyncSession = Depends(get_cargo_db),
+):
+    manifest = (
+        await db.execute(select(CargoManifest).where(CargoManifest.id == manifest_id))
+    ).scalar_one_or_none()
+    if manifest is None:
+        raise HTTPException(status_code=404, detail="Manifest not found")
+
+    items = list(
+        (
+            await db.execute(
+                select(CargoManifestItem)
+                .where(CargoManifestItem.manifest_id == manifest.id)
+                .order_by(CargoManifestItem.slot_code.asc())
+            )
+        )
+        .scalars()
+        .all()
+    )
+    notoc_items: list[CargoManifestItem] = []
+    if items:
+        pids = [i.pallet_id for i in items]
+        p_rows = list(
+            (await db.execute(select(CargoPallet).where(CargoPallet.pallet_id.in_(pids))))
+            .scalars()
+            .all()
+        )
+        notoc_pids = {
+            p.pallet_id for p in p_rows if p.is_dangerous_goods or bool(p.product.notoc_code)
+        }
+        notoc_items = [i for i in items if i.pallet_id in notoc_pids]
+
+    base = CargoManifestOut.model_validate(manifest).model_dump()
+    base["items"] = items
+    base["notoc_items"] = notoc_items
+    base["total_weight_lbs"] = kg_to_lbs(manifest.total_weight_kg)
+    return base
+
+
+# =============================================================================
+# Admin Endpoints (Replaces phpMyAdmin — Staff Only)
+# =============================================================================
+@router.get("/admin/overview", response_model=CargoAdminOverviewOut)
+async def admin_overview(
+    staff=Depends(get_current_staff),
+    db: AsyncSession = Depends(get_cargo_db),
+):
+    return await cargo_service.get_admin_overview(db)
+
+
+@router.post("/admin/generator/run", response_model=CargoGeneratorRunOut)
+async def admin_run_generator(
+    body: CargoGeneratorRunRequest | None = None,
+    staff=Depends(get_current_staff),
+    db: AsyncSession = Depends(get_cargo_db),
+):
+    req = body or CargoGeneratorRunRequest()
+    return await run_generator(
+        db,
+        origin_icao=req.origin_icao,
+        batches_override=req.batches,
+        ignore_paused=req.ignore_paused,
+    )
+
+
+@router.post("/admin/cleanup/run", response_model=CargoCleanupRunOut)
+async def admin_run_cleanup(
+    staff=Depends(get_current_staff),
+    db: AsyncSession = Depends(get_cargo_db),
+):
+    return await cargo_service.run_cleanup(db)
+
+
+# Settings CRUD
+@router.get("/admin/settings", response_model=list[CargoSettingOut])
+async def admin_list_settings(
+    staff=Depends(get_current_staff),
+    db: AsyncSession = Depends(get_cargo_db),
+):
+    res = await db.execute(select(CargoSetting).order_by(CargoSetting.setting_key.asc()))
+    return list(res.scalars().all())
+
+
+@router.patch("/admin/settings/{setting_key}", response_model=CargoSettingOut)
+async def admin_update_setting(
+    setting_key: str,
+    body: CargoSettingUpdate,
+    staff=Depends(get_current_staff),
+    db: AsyncSession = Depends(get_cargo_db),
+):
+    row = (
+        await db.execute(select(CargoSetting).where(CargoSetting.setting_key == setting_key))
+    ).scalar_one_or_none()
+    if row is None:
+        raise HTTPException(status_code=404, detail="Setting not found")
+    row.setting_value = body.setting_value
+    row.updated_by_pilot_id = staff.id
+    await db.commit()
+    await db.refresh(row)
+    return row
+
+
+# Airports CRUD
+@router.get("/admin/airports", response_model=list[CargoAirportOut])
+async def admin_list_airports(
+    staff=Depends(get_current_staff),
+    db: AsyncSession = Depends(get_cargo_db),
+):
+    res = await db.execute(select(CargoAirport).order_by(CargoAirport.tier.asc(), CargoAirport.icao.asc()))
+    return list(res.scalars().all())
+
+
+@router.post("/admin/airports", response_model=CargoAirportOut, status_code=201)
+async def admin_create_airport(
+    body: CargoAirportCreate,
+    staff=Depends(get_current_staff),
+    db: AsyncSession = Depends(get_cargo_db),
+):
+    icao = body.icao.upper()
+    existing = (
+        await db.execute(select(CargoAirport).where(CargoAirport.icao == icao))
+    ).scalar_one_or_none()
+    if existing:
+        raise HTTPException(status_code=409, detail=f"Airport {icao} already exists")
+    ap = CargoAirport(
+        icao=icao,
+        tier=body.tier,
+        pallet_capacity=body.pallet_capacity,
+        is_active=body.is_active,
+    )
+    db.add(ap)
+    await db.commit()
+    await db.refresh(ap)
+    return ap
+
+
+@router.patch("/admin/airports/{icao}", response_model=CargoAirportOut)
+async def admin_update_airport(
+    icao: str,
+    body: CargoAirportUpdate,
+    staff=Depends(get_current_staff),
+    db: AsyncSession = Depends(get_cargo_db),
+):
+    ap = (
+        await db.execute(select(CargoAirport).where(CargoAirport.icao == icao.upper()))
+    ).scalar_one_or_none()
+    if ap is None:
+        raise HTTPException(status_code=404, detail="Airport not found")
+    for k, v in body.model_dump(exclude_unset=True).items():
+        setattr(ap, k, v)
+    await db.commit()
+    await db.refresh(ap)
+    return ap
+
+
+# Product Tiers CRUD
+@router.get("/admin/product-tiers", response_model=list[CargoProductTierOut])
+async def admin_list_product_tiers(
+    staff=Depends(get_current_staff),
+    db: AsyncSession = Depends(get_cargo_db),
+):
+    res = await db.execute(select(CargoProductTier).order_by(CargoProductTier.id.asc()))
+    return list(res.scalars().all())
+
+
+@router.patch("/admin/product-tiers/{tier_id}", response_model=CargoProductTierOut)
+async def admin_update_product_tier(
+    tier_id: int,
+    body: CargoProductTierUpdate,
+    staff=Depends(get_current_staff),
+    db: AsyncSession = Depends(get_cargo_db),
+):
+    tier = (
+        await db.execute(select(CargoProductTier).where(CargoProductTier.id == tier_id))
+    ).scalar_one_or_none()
+    if tier is None:
+        raise HTTPException(status_code=404, detail="Product tier not found")
+    for k, v in body.model_dump(exclude_unset=True).items():
+        setattr(tier, k, v)
+    await db.commit()
+    await db.refresh(tier)
+    return tier
+
+
+# Pallet Templates CRUD
+@router.get("/admin/templates", response_model=list[CargoPalletTemplateOut])
+async def admin_list_templates(
+    product_id: int | None = None,
+    staff=Depends(get_current_staff),
+    db: AsyncSession = Depends(get_cargo_db),
+):
+    query = select(CargoPalletTemplate)
+    if product_id is not None:
+        query = query.where(CargoPalletTemplate.product_id == product_id)
+    res = await db.execute(query.order_by(CargoPalletTemplate.product_id.asc(), CargoPalletTemplate.id.asc()))
+    return list(res.scalars().all())
+
+
+@router.post("/admin/templates", response_model=CargoPalletTemplateOut, status_code=201)
+async def admin_create_template(
+    body: CargoPalletTemplateCreate,
+    staff=Depends(get_current_staff),
+    db: AsyncSession = Depends(get_cargo_db),
+):
+    tpl = CargoPalletTemplate(**body.model_dump())
+    db.add(tpl)
+    await db.commit()
+    await db.refresh(tpl)
+    return tpl
+
+
+@router.patch("/admin/templates/{template_id}", response_model=CargoPalletTemplateOut)
+async def admin_update_template(
+    template_id: int,
+    body: CargoPalletTemplateUpdate,
+    staff=Depends(get_current_staff),
+    db: AsyncSession = Depends(get_cargo_db),
+):
+    tpl = (
+        await db.execute(
+            select(CargoPalletTemplate).where(CargoPalletTemplate.id == template_id)
+        )
+    ).scalar_one_or_none()
+    if tpl is None:
+        raise HTTPException(status_code=404, detail="Template not found")
+    for k, v in body.model_dump(exclude_unset=True).items():
+        setattr(tpl, k, v)
+    await db.commit()
+    await db.refresh(tpl)
+    return tpl
+
+
+@router.delete("/admin/templates/{template_id}", status_code=204)
+async def admin_delete_template(
+    template_id: int,
+    staff=Depends(get_current_staff),
+    db: AsyncSession = Depends(get_cargo_db),
+):
+    tpl = (
+        await db.execute(
+            select(CargoPalletTemplate).where(CargoPalletTemplate.id == template_id)
+        )
+    ).scalar_one_or_none()
+    if tpl is None:
+        raise HTTPException(status_code=404, detail="Template not found")
+    await db.delete(tpl)
+    await db.commit()
+
+
+# Fleet CRUD
+@router.get("/admin/fleet", response_model=list[CargoFleetOut])
+async def admin_list_fleet(
+    staff=Depends(get_current_staff),
+    db: AsyncSession = Depends(get_cargo_db),
+):
+    res = await db.execute(select(CargoFleet).order_by(CargoFleet.mode.asc(), CargoFleet.registration.asc()))
+    return list(res.scalars().all())
+
+
+@router.post("/admin/fleet", response_model=CargoFleetOut, status_code=201)
+async def admin_create_fleet(
+    body: CargoFleetCreate,
+    staff=Depends(get_current_staff),
+    db: AsyncSession = Depends(get_cargo_db),
+):
+    reg = body.registration.upper()
+    existing = (
+        await db.execute(select(CargoFleet).where(CargoFleet.registration == reg))
+    ).scalar_one_or_none()
+    if existing:
+        raise HTTPException(status_code=409, detail=f"Aircraft {reg} already exists")
+    fl = CargoFleet(
+        registration=reg,
+        type_icao=body.type_icao.upper(),
+        mode=body.mode,
+        live_aircraft_id=body.live_aircraft_id,
+        current_icao=body.current_icao.upper(),
+        status=body.status,
+    )
+    db.add(fl)
+    await db.commit()
+    await db.refresh(fl)
+    return fl
+
+
+@router.patch("/admin/fleet/{fleet_id}", response_model=CargoFleetOut)
+async def admin_update_fleet(
+    fleet_id: int,
+    body: CargoFleetUpdate,
+    staff=Depends(get_current_staff),
+    db: AsyncSession = Depends(get_cargo_db),
+):
+    fl = (
+        await db.execute(select(CargoFleet).where(CargoFleet.id == fleet_id))
+    ).scalar_one_or_none()
+    if fl is None:
+        raise HTTPException(status_code=404, detail="Aircraft not found")
+    for k, v in body.model_dump(exclude_unset=True).items():
+        if k == "current_icao" and v is not None:
+            v = v.upper()
+        setattr(fl, k, v)
+    await db.commit()
+    await db.refresh(fl)
+    return fl
+
+
+@router.post("/admin/fleet/{fleet_id}/force-release", response_model=CargoFleetOut)
+async def admin_force_release_fleet(
+    fleet_id: int,
+    staff=Depends(get_current_staff),
+    db: AsyncSession = Depends(get_cargo_db),
+):
+    return await cargo_service.release_fleet(
+        db, fleet_id, staff.id, force=True, reason="Force-released by staff"
+    )
+
+
+# Pallets CRUD
+@router.get("/admin/pallets", response_model=CargoWarehouseResponse)
+async def admin_list_pallets(
+    status: str | None = None,
+    current_icao: str | None = None,
+    search: str | None = None,
+    page: int = Query(1, ge=1),
+    page_size: int = Query(50, ge=1, le=200),
+    staff=Depends(get_current_staff),
+    db: AsyncSession = Depends(get_cargo_db),
+):
+    query = select(CargoPallet)
+    if status:
+        query = query.where(CargoPallet.status == status.upper())
+    if current_icao:
+        query = query.where(CargoPallet.current_icao == current_icao.upper())
+    if search:
+        term = f"%{search.strip()}%"
+        query = query.where(
+            or_(
+                CargoPallet.pallet_id.ilike(term),
+                CargoPallet.origin_icao.ilike(term),
+                CargoPallet.destination_icao.ilike(term),
+            )
+        )
+
+    total = (
+        await db.execute(select(func.count()).select_from(query.subquery()))
+    ).scalar_one()
+    rows = list(
+        (
+            await db.execute(
+                query.order_by(CargoPallet.created_at.desc())
+                .offset((page - 1) * page_size)
+                .limit(page_size)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    return {
+        "items": [cargo_service.serialize_pallet(p) for p in rows],
+        "total": total,
+        "page": page,
+        "page_size": page_size,
+    }
+
+
+@router.patch("/admin/pallets/{pallet_id}", response_model=CargoPalletOut)
+async def admin_update_pallet(
+    pallet_id: str,
+    body: CargoPalletAdminUpdate,
+    staff=Depends(get_current_staff),
+    db: AsyncSession = Depends(get_cargo_db),
+):
+    p = (
+        await db.execute(select(CargoPallet).where(CargoPallet.pallet_id == pallet_id))
+    ).scalar_one_or_none()
+    if p is None:
+        raise HTTPException(status_code=404, detail="Pallet not found")
+    for k, v in body.model_dump(exclude_unset=True).items():
+        if k == "current_icao" and v is not None:
+            v = v.upper()
+        setattr(p, k, v)
+    await db.commit()
+    await db.refresh(p)
+    return cargo_service.serialize_pallet(p)
+
+
+@router.delete("/admin/pallets/{pallet_id}", status_code=204)
+async def admin_delete_pallet(
+    pallet_id: str,
+    staff=Depends(get_current_staff),
+    db: AsyncSession = Depends(get_cargo_db),
+):
+    p = (
+        await db.execute(select(CargoPallet).where(CargoPallet.pallet_id == pallet_id))
+    ).scalar_one_or_none()
+    if p is None:
+        raise HTTPException(status_code=404, detail="Pallet not found")
+    await db.delete(p)
+    await db.commit()
+
+
+# Manifests Viewer
+@router.get("/admin/manifests", response_model=list[CargoManifestOut])
+async def admin_list_manifests(
+    status: str | None = None,
+    fleet_id: int | None = None,
+    limit: int = Query(50, ge=1, le=200),
+    staff=Depends(get_current_staff),
+    db: AsyncSession = Depends(get_cargo_db),
+):
+    query = select(CargoManifest)
+    if status:
+        query = query.where(CargoManifest.status == status.upper())
+    if fleet_id is not None:
+        query = query.where(CargoManifest.fleet_id == fleet_id)
+    res = await db.execute(query.order_by(CargoManifest.id.desc()).limit(limit))
+    return list(res.scalars().all())
