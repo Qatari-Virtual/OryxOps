@@ -9,7 +9,7 @@ import Layout from "../Layout";
 
 vi.mock("../../../api/client", () => ({
   api: {
-    get: vi.fn().mockResolvedValue({ pending_proposals: 0, pending_approvals: 0 }),
+    get: vi.fn().mockResolvedValue({ pending_approvals: 0 }),
     post: vi.fn(),
   },
 }));

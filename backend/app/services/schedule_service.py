@@ -1,6 +1,5 @@
 import asyncio
 from datetime import datetime, time, timedelta
-from typing import Any
 
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -36,9 +35,10 @@ def queue_proposal_notification(pilot_id: int, schedule_id: int):
         _pending_proposal_timers[pilot_id] = asyncio.create_task(_auto_flush_proposals_after_delay(pilot_id, 300))
 
 
-def queue_approval_notification(schedule_id: int, pilot_id: int | None = None):
-    if pilot_id and pilot_id in _pending_proposals:
-        _pending_proposals[pilot_id].discard(schedule_id)
+def queue_approval_notification(schedule_id: int):
+    # Already approved, so staff no longer need to be told it is waiting
+    for proposal_ids in _pending_proposals.values():
+        proposal_ids.discard(schedule_id)
     _pending_approvals.add(schedule_id)
     global _pending_approval_timer
     if _pending_approval_timer is None or _pending_approval_timer.done():
@@ -67,7 +67,8 @@ async def flush_staff_proposal_notification(db: AsyncSession, pilot_id: int) -> 
         return 0
 
     task = _pending_proposal_timers.pop(pilot_id, None)
-    if task and not task.done():
+    # The timer calls this itself: cancelling it here would stop the message being sent
+    if task and task is not asyncio.current_task() and not task.done():
         task.cancel()
 
     pilot_res = await db.execute(select(Pilot).where(Pilot.id == pilot_id))
@@ -131,11 +132,8 @@ async def flush_pilot_approval_notifications(db: AsyncSession) -> int:
     return total_count
 
 
-def get_pending_notification_counts(pilot_id: int, is_staff: bool) -> dict[str, int]:
-    return {
-        "pending_proposals": len(_pending_proposals.get(pilot_id, set())),
-        "pending_approvals": len(_pending_approvals) if is_staff else 0,
-    }
+def get_pending_notification_counts(is_staff: bool) -> dict[str, int]:
+    return {"pending_approvals": len(_pending_approvals) if is_staff else 0}
 
 
 async def get_schedules(
@@ -266,119 +264,6 @@ async def delete_schedule(db: AsyncSession, schedule_id: int) -> bool:
     return True
 
 
-async def get_pilot_proposal_quota(
-    db: AsyncSession, pilot_id: int, week_start: str
-) -> dict:
-    from sqlalchemy import func
-    from app.models.live_models import LiveCurrencyTransaction
-
-    weekly_limit = 3
-
-    count_res = await db.execute(
-        select(func.count(LiveFlightSchedule.id)).where(
-            LiveFlightSchedule.created_by == pilot_id,
-            LiveFlightSchedule.week_start == week_start,
-            LiveFlightSchedule.status != "cancelled",
-        )
-    )
-    proposals_used = count_res.scalar() or 0
-
-    # Query for unused short-haul tokens (-1000)
-    short_tokens_res = await db.execute(
-        select(func.count(LiveCurrencyTransaction.id)).where(
-            LiveCurrencyTransaction.pilot_id == pilot_id,
-            LiveCurrencyTransaction.transaction_type == "extra_proposal_slot",
-            LiveCurrencyTransaction.amount == -1000,
-            (LiveCurrencyTransaction.reference_id.is_(None)) | (LiveCurrencyTransaction.reference_id == 0)
-        )
-    )
-    purchased_short_slots = short_tokens_res.scalar() or 0
-
-    # Query for unused long-haul tokens (-2000)
-    long_tokens_res = await db.execute(
-        select(func.count(LiveCurrencyTransaction.id)).where(
-            LiveCurrencyTransaction.pilot_id == pilot_id,
-            LiveCurrencyTransaction.transaction_type == "extra_proposal_slot",
-            LiveCurrencyTransaction.amount == -2000,
-            (LiveCurrencyTransaction.reference_id.is_(None)) | (LiveCurrencyTransaction.reference_id == 0)
-        )
-    )
-    purchased_long_slots = long_tokens_res.scalar() or 0
-
-    return {
-        "weekly_limit": weekly_limit,
-        "proposals_used": proposals_used,
-        "remaining_free_slots": max(0, weekly_limit - proposals_used),
-        "purchased_short_slots": purchased_short_slots,
-        "purchased_long_slots": purchased_long_slots,
-        "extra_slot_fee_short_haul": 1000,
-        "extra_slot_fee_long_haul": 2000,
-    }
-
-
-async def check_and_process_proposal_slot(
-    db: AsyncSession, pilot_id: int, week_start: Any, schedule: LiveFlightSchedule
-) -> int:
-    from sqlalchemy import func
-    from app.models.live_models import (
-        LiveCurrency,
-        LiveCurrencyTransaction,
-    )
-
-    weekly_limit = 3
-
-    count_res = await db.execute(
-        select(func.count(LiveFlightSchedule.id)).where(
-            LiveFlightSchedule.created_by == pilot_id,
-            LiveFlightSchedule.week_start == week_start,
-            LiveFlightSchedule.status != "cancelled",
-            LiveFlightSchedule.id != schedule.id,
-        )
-    )
-    proposals_used = count_res.scalar() or 0
-
-    if proposals_used < weekly_limit:
-        schedule.proposal_cost_qar = 0
-        return 0
-
-    duration_hours = 0.0
-    if schedule.scheduled_departure and schedule.scheduled_arrival:
-        diff = schedule.scheduled_arrival - schedule.scheduled_departure
-        duration_hours = diff.total_seconds() / 3600.0
-    elif schedule.route and schedule.route.duration:
-        duration_hours = schedule.route.duration / 3600.0
-
-    cost = 1000 if duration_hours < 8.0 else 2000
-    slot_label = "Short" if duration_hours < 8.0 else "Long"
-
-    # Look for an unused pre-purchased slot transaction of matching cost
-    unused_tx_res = await db.execute(
-        select(LiveCurrencyTransaction)
-        .where(
-            LiveCurrencyTransaction.pilot_id == pilot_id,
-            LiveCurrencyTransaction.transaction_type == "extra_proposal_slot",
-            LiveCurrencyTransaction.amount == -cost,
-            (LiveCurrencyTransaction.reference_id.is_(None)) | (LiveCurrencyTransaction.reference_id == 0)
-        )
-        .order_by(LiveCurrencyTransaction.created_at.asc())
-        .limit(1)
-    )
-    unused_tx = unused_tx_res.scalar_one_or_none()
-
-    if unused_tx:
-        # Consume the token: link it to the schedule ID and update description
-        unused_tx.reference_id = schedule.id
-        unused_tx.description = f"Pre-purchased slot consumed for flight #{schedule.id} ({duration_hours:.1f}h flight)"
-        schedule.proposal_cost_qar = 0
-        return 0
-
-    # If no token is available, block proposal and require shop purchase
-    raise ValueError(
-        f"Weekly rank proposal limit ({weekly_limit}) reached. "
-        f"You must purchase a {slot_label}-Haul Proposal Token in the Shop to propose this flight."
-    )
-
-
 async def update_schedule_status(
     db: AsyncSession, schedule_id: int, status: str, approved_by: int | None = None, pilot_id: int | None = None
 ) -> LiveFlightSchedule | None:
@@ -386,13 +271,12 @@ async def update_schedule_status(
     if not schedule:
         return None
     if status == "proposed" and schedule.status != "proposed":
-        effective_pilot_id = pilot_id or schedule.created_by
-        if effective_pilot_id:
-            await check_and_process_proposal_slot(db, effective_pilot_id, schedule.week_start, schedule)
-            queue_proposal_notification(effective_pilot_id, schedule.id)
+        proposer_id = pilot_id or schedule.created_by
+        if proposer_id:
+            queue_proposal_notification(proposer_id, schedule.id)
 
     if status == "approved" and schedule.status != "approved":
-        queue_approval_notification(schedule.id, schedule.created_by)
+        queue_approval_notification(schedule.id)
 
     # Refund token if moving from proposed/approved back to draft (rejection)
     if status == "draft" and schedule.status in ["proposed", "approved"]:
@@ -432,7 +316,7 @@ async def bulk_approve_schedules(
     for schedule in schedules:
         schedule.status = "approved"
         schedule.approved_by = approved_by
-        queue_approval_notification(schedule.id, schedule.created_by)
+        queue_approval_notification(schedule.id)
         count += 1
     await db.commit()
     return count

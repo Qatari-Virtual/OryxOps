@@ -34,6 +34,8 @@ export default function Calendar() {
   const { airframes, types } = useAppSelector((s) => s.aircraft);
   const { currentPilot } = useAppSelector((s) => s.pilot);
   const user = useAppSelector((s: any) => s.auth.user);
+  // Staff add and change schedules; pilots only see and book them.
+  const isStaff = Boolean(user?.is_staff);
 
   const [weekStart, setWeekStart] = useState(getWeekStart);
   const [filterAircraftId, setFilterAircraftId] = useState(0);
@@ -64,8 +66,6 @@ export default function Calendar() {
       return new Set();
     }
   });
-  const [quota, setQuota] = useState<any>(null);
-
 
   // Filter airframes to strictly the 25 specified aircraft
   const fleetAirframes = useMemo(() => {
@@ -109,15 +109,6 @@ export default function Calendar() {
 
 
 
-  const fetchQuota = async () => {
-    try {
-      const data = await api.get<any>(`/schedules/proposal-quota?week_start=${weekStart}`);
-      if (data) setQuota(data);
-    } catch (e) {
-      console.error("Failed to load quota", e);
-    }
-  };
-
   const days = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
   const HOUR_HEIGHT = 40;
   const HEADER_HEIGHT = 36;
@@ -142,7 +133,6 @@ export default function Calendar() {
     dispatch(fetchSchedules({ week_start: weekStart, status: "all" }));
     dispatch(fetchWaves({}));
     dispatch(fetchAirframes());
-    fetchQuota();
   }, [weekStart, dispatch]);
 
   // Fetch bookings for displayed schedules
@@ -493,7 +483,7 @@ export default function Calendar() {
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-6">
         <div>
           <h1 className="text-3xl md:text-5xl font-bold text-brand">Schedule Calendar</h1>
-          <p className="text-xs text-gray-500 font-medium mt-1">View, draft, and manage flight schedules for Qatar Virtual fleet</p>
+          <p className="text-xs text-gray-500 font-medium mt-1">{isStaff ? "View, draft, and manage" : "View and book"} flight schedules for Qatar Virtual fleet</p>
         </div>
       </div>
 
@@ -867,20 +857,23 @@ export default function Calendar() {
                     </div>
                     {days.map((_, di) => {
                       const isPast = isPastDay(di);
+                      const canDrop = isStaff && !isPast;
                       return (
                         <div
                           key={`cell-${di}-${h}`}
-                          onClick={() => {
+                          onClick={!isStaff ? undefined : () => {
                             if (isPast) {
                               alert("Cannot schedule flights for past dates.");
                               return;
                             }
                             openPopup(di, h);
                           }}
-                          onDragOver={isPast ? undefined : handleDragOver}
-                          onDrop={isPast ? undefined : (e => handleDrop(e, di, h))}
+                          onDragOver={canDrop ? handleDragOver : undefined}
+                          onDrop={canDrop ? (e => handleDrop(e, di, h)) : undefined}
                           className={`border-b border-r border-brand-border transition-colors ${
-                            isPast ? "bg-gray-100/30 cursor-not-allowed" : "cursor-pointer hover:bg-brand-hover-bg/40"
+                            isPast ? "bg-gray-100/30" : ""
+                          } ${
+                            !isStaff ? "" : isPast ? "cursor-not-allowed" : "cursor-pointer hover:bg-brand-hover-bg/40"
                           }`}
                           style={{ height: HOUR_HEIGHT }}
                         />
@@ -975,9 +968,9 @@ export default function Calendar() {
                   return (
                     <div
                       key={`fb-${s.id}-${idx}`}
-                      draggable={!isPast}
-                      onDragStart={isPast ? undefined : (e => handleDragStart(e, s.id))}
-                      onDragEnd={isPast ? undefined : handleDragEnd}
+                      draggable={isStaff && !isPast}
+                      onDragStart={isStaff && !isPast ? (e => handleDragStart(e, s.id)) : undefined}
+                      onDragEnd={isStaff && !isPast ? handleDragEnd : undefined}
                       onClick={(e) => { e.stopPropagation(); setEditingSchedule(s); }}
                       className={`absolute z-10 transition-all select-none p-1 flex flex-col justify-between ${
                         isPast ? "cursor-pointer opacity-80" : "cursor-pointer hover:z-30 hover:scale-[1.01]"
@@ -1203,8 +1196,8 @@ export default function Calendar() {
                           )}
                         </div>
 
-                        {/* Single + ADD FLIGHT Button or Locked Badge for Past Dates */}
-                        {isPastDay(colIdx) ? (
+                        {/* Staff only: + ADD FLIGHT Button or Locked Badge for Past Dates */}
+                        {!isStaff ? null : isPastDay(colIdx) ? (
                           <div
                             className="flex items-center justify-center gap-1 py-0.5 px-2 rounded-md text-gray-400 text-[9px] font-extrabold uppercase tracking-wider cursor-not-allowed select-none bg-black/5"
                             title="Cannot schedule flights for past dates"
@@ -1532,8 +1525,8 @@ export default function Calendar() {
               })()}
             </div>
             
-            {/* Shift/Edit Times Form */}
-            <div className="border-t border-brand-border/40 pt-3.5 mt-3.5 mb-4 space-y-3">
+            {/* Shift/Edit Times Form (staff only) */}
+            {isStaff && <div className="border-t border-brand-border/40 pt-3.5 mt-3.5 mb-4 space-y-3">
               <h4 className="text-[11px] font-bold text-brand uppercase tracking-wider">Shift Flight Times (UTC)</h4>
               <div>
                 <label className="block text-[9px] font-bold text-gray-500 mb-1">Departure</label>
@@ -1585,7 +1578,7 @@ export default function Calendar() {
               >
                 {updatingTime ? "Saving..." : "Save Shifted Times"}
               </button>
-            </div>
+            </div>}
             <div className="flex flex-col gap-3 text-xs font-bold">
               {editingSchedule.status === "approved" && (() => {
                 const bkd = bookings[editingSchedule.id] || [];
@@ -1651,91 +1644,25 @@ export default function Calendar() {
                 );
               })()}
 
-              {editingSchedule.status === "draft" && (
-                (() => {
-                  const depDate = new Date(editingSchedule.scheduled_departure + "Z");
-                  const arrDate = new Date(editingSchedule.scheduled_arrival + "Z");
-                  const durHrs = (arrDate.getTime() - depDate.getTime()) / 3600000;
-                  const isShort = durHrs < 8.0;
-                  const tokenCount = isShort ? (quota?.purchased_short_slots ?? 0) : (quota?.purchased_long_slots ?? 0);
-                  const tokenLabel = isShort ? "Short-Haul" : "Long-Haul";
-                  const isBlocked = quota && quota.remaining_free_slots === 0 && tokenCount === 0;
-
-                  return (
-                    <div className="w-full text-[11px] bg-brand-pale border border-brand-border rounded-xl p-2.5 space-y-1 mb-2">
-                      <p className="font-bold text-brand-dark flex justify-between">
-                        <span>Proposal Quota:</span>
-                        <a href="/shop" className="text-brand hover:underline font-extrabold">Shop &rarr;</a>
-                      </p>
-                      {quota ? (
-                        <div className="text-gray-600 space-y-0.5">
-                          <div className="flex justify-between">
-                            <span>Weekly Free Limit:</span>
-                            <span className="font-bold">{quota.proposals_used} / {quota.weekly_limit}</span>
-                          </div>
-                          {quota.remaining_free_slots > 0 ? (
-                            <p className="text-emerald-700 font-bold mt-1">✓ Proposing this flight is FREE (uses weekly slot)</p>
-                          ) : (
-                            <div className="space-y-1 border-t border-brand-border/40 pt-1 mt-1 font-semibold">
-                              {isBlocked ? (
-                                <p className="text-rose-600 font-bold">❌ Weekly free slots exhausted. No {tokenLabel} token available. Buy one in the Shop to propose.</p>
-                              ) : (
-                                <>
-                                  <p className="text-amber-800 text-[10px]">Weekly quota reached! Proposing will consume 1x {tokenLabel} token.</p>
-                                  <div className="grid grid-cols-2 gap-1 text-[9px] text-gray-500 font-bold uppercase tracking-wider text-center">
-                                    <div className={`p-1 rounded border ${isShort ? "bg-brand/10 border-brand text-brand" : "bg-white/60 border-brand-border/40"}`}>
-                                      <div>Short Token</div>
-                                      <div className="text-xs font-black">{quota.purchased_short_slots} left</div>
-                                    </div>
-                                    <div className={`p-1 rounded border ${!isShort ? "bg-brand/10 border-brand text-brand" : "bg-white/60 border-brand-border/40"}`}>
-                                      <div>Long Token</div>
-                                      <div className="text-xs font-black">{quota.purchased_long_slots} left</div>
-                                    </div>
-                                  </div>
-                                </>
-                              )}
-                            </div>
-                          )}
-                        </div>
-                      ) : (
-                        <p className="text-gray-400">Loading quota details...</p>
-                      )}
-                    </div>
-                  );
-                })()
-              )}
-
               <div className="flex gap-2 flex-wrap w-full">
-                {editingSchedule.status === "draft" && (
-                  (() => {
-                    const depDate = new Date(editingSchedule.scheduled_departure + "Z");
-                    const arrDate = new Date(editingSchedule.scheduled_arrival + "Z");
-                    const durHrs = (arrDate.getTime() - depDate.getTime()) / 3600000;
-                    const isShort = durHrs < 8.0;
-                    const tokenCount = isShort ? (quota?.purchased_short_slots ?? 0) : (quota?.purchased_long_slots ?? 0);
-                    const isBlocked = quota && quota.remaining_free_slots === 0 && tokenCount === 0;
-
-                    return (
-                      <button 
-                        onClick={async () => { 
-                          const res = await dispatch(proposeSchedule(editingSchedule.id)); 
-                          if (proposeSchedule.fulfilled.match(res)) {
-                            alert("Schedule proposed successfully!");
-                            refreshSchedules(); 
-                            setEditingSchedule(null); 
-                          } else {
-                            alert("Failed to propose schedule: " + ((res.payload as string) || res.error?.message || "Unknown error"));
-                          }
-                        }} 
-                        disabled={Boolean(isBlocked)}
-                        className="flex-1 rounded-full bg-blue-500 hover:bg-blue-600 disabled:bg-gray-200 disabled:text-gray-400 text-white py-2 cursor-pointer font-bold disabled:cursor-not-allowed text-center"
-                      >
-                        Propose
-                      </button>
-                    );
-                  })()
+                {isStaff && editingSchedule.status === "draft" && (
+                  <button
+                    onClick={async () => {
+                      const res = await dispatch(proposeSchedule(editingSchedule.id));
+                      if (proposeSchedule.fulfilled.match(res)) {
+                        alert("Schedule proposed successfully!");
+                        refreshSchedules();
+                        setEditingSchedule(null);
+                      } else {
+                        alert("Failed to propose schedule: " + ((res.payload as string) || res.error?.message || "Unknown error"));
+                      }
+                    }}
+                    className="flex-1 rounded-full bg-blue-500 hover:bg-blue-600 text-white py-2 cursor-pointer font-bold text-center"
+                  >
+                    Propose
+                  </button>
                 )}
-                {editingSchedule.status === "proposed" && (
+                {isStaff && editingSchedule.status === "proposed" && (
                   <>
                     <button 
                       onClick={async () => { 
@@ -1842,7 +1769,7 @@ export default function Calendar() {
                   );
                 })()}
 
-                <button 
+                {isStaff && <button
                   onClick={async () => { 
                     if (confirm("Cancel this flight?")) { 
                       const res = await dispatch(deleteSchedule(editingSchedule.id)); 
@@ -1858,7 +1785,7 @@ export default function Calendar() {
                   className="flex-1 rounded-full bg-red-500 text-white py-2 hover:bg-red-600 cursor-pointer"
                 >
                   Delete
-                </button>
+                </button>}
                 <button onClick={() => setEditingSchedule(null)} className="flex-1 rounded-full bg-gray-200 text-gray-600 py-2 hover:bg-gray-300 cursor-pointer">Close</button>
               </div>
             </div>

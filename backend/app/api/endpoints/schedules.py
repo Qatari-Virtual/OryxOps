@@ -346,7 +346,7 @@ async def check_group_access(db: AsyncSession, group_id: int, pilot: Pilot):
 async def create_schedule_route(
     data: ScheduleCreate,
     db: AsyncSession = Depends(get_db),
-    pilot: Pilot = Depends(get_current_pilot),
+    pilot: Pilot = Depends(get_current_staff),
 ):
     schedule = await create_schedule(db, {**data.model_dump(), "created_by": pilot.id, "status": "draft"})
     full_schedule = await get_schedule(db, schedule.id)
@@ -379,7 +379,7 @@ async def update_schedule_route(
     schedule_id: int,
     data: ScheduleUpdate,
     db: AsyncSession = Depends(get_db),
-    pilot: Pilot = Depends(get_current_pilot),
+    pilot: Pilot = Depends(get_current_staff),
 ):
     schedule = await get_schedule(db, schedule_id)
     if not schedule:
@@ -417,7 +417,7 @@ async def update_schedule_route(
 async def delete_schedule_route(
     schedule_id: int,
     db: AsyncSession = Depends(get_db),
-    pilot: Pilot = Depends(get_current_pilot),
+    pilot: Pilot = Depends(get_current_staff),
 ):
     schedule = await get_schedule(db, schedule_id)
     if not schedule:
@@ -443,29 +443,15 @@ async def delete_schedule_route(
     return {"detail": "Schedule deleted"}
 
 
-@router.get("/proposal-quota")
-async def get_proposal_quota_route(
-    week_start: str = Query(...),
-    db: AsyncSession = Depends(get_db),
-    pilot: Pilot = Depends(get_current_pilot),
-):
-    from app.services.schedule_service import get_pilot_proposal_quota
-    return await get_pilot_proposal_quota(db, pilot.id, week_start)
-
-
 @router.post("/{schedule_id}/propose", response_model=ScheduleOut)
 async def propose_schedule(
     schedule_id: int,
     db: AsyncSession = Depends(get_db),
-    pilot: Pilot = Depends(get_current_pilot),
+    pilot: Pilot = Depends(get_current_staff),
 ):
-    schedule = await get_schedule(db, schedule_id)
+    schedule = await update_schedule_status(db, schedule_id, "proposed", pilot_id=pilot.id)
     if not schedule:
         raise HTTPException(status_code=404, detail="Schedule not found")
-    try:
-        schedule = await update_schedule_status(db, schedule_id, "proposed", pilot_id=pilot.id)
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
 
     full_schedule = await get_schedule(db, schedule.id)
     s = full_schedule or schedule
@@ -647,7 +633,7 @@ async def delete_wave_route(
 async def auto_generate_schedules_route(
     data: AutoScheduleRequest,
     db: AsyncSession = Depends(get_db),
-    pilot: Pilot = Depends(get_current_pilot),
+    pilot: Pilot = Depends(get_current_staff),
 ):
     try:
         count = await generate_auto_schedules(
@@ -666,46 +652,6 @@ async def auto_generate_schedules_route(
         raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Generation failed: {str(e)}")
-
-
-@router.post("/buy-proposal-token")
-async def buy_proposal_token(
-    slot_type: str = Query(...),
-    db: AsyncSession = Depends(get_db),
-    pilot: Pilot = Depends(get_current_pilot),
-):
-    from app.models.live_models import LiveCurrency, LiveCurrencyTransaction
-
-    if slot_type not in ["short", "long"]:
-        raise HTTPException(status_code=400, detail="Invalid slot type. Must be 'short' or 'long'.")
-
-    cost = 1000 if slot_type == "short" else 2000
-    description = f"Pre-purchased {'Short' if slot_type == 'short' else 'Long'}-Haul Slot Token"
-
-    curr_res = await db.execute(select(LiveCurrency).where(LiveCurrency.pilot_id == pilot.id))
-    currency = curr_res.scalar_one_or_none()
-    if not currency or currency.balance < cost:
-        raise HTTPException(
-            status_code=400,
-            detail=f"Insufficient balance. Purchasing a {slot_type}-haul token requires {cost:,.0f} QAR, but your balance is {currency.balance if currency else 0:,.0f} QAR."
-        )
-
-    # Deduct QAR
-    currency.balance -= cost
-    currency.total_spent += cost
-
-    # Insert unused extra_proposal_slot transaction (reference_id = 0)
-    tx = LiveCurrencyTransaction(
-        pilot_id=pilot.id,
-        amount=-cost,
-        transaction_type="extra_proposal_slot",
-        reference_id=0,
-        description=description,
-    )
-    db.add(tx)
-    await db.commit()
-
-    return {"detail": f"Successfully purchased {slot_type}-haul proposal token.", "balance": currency.balance}
 
 
 async def _check_pilot_is_staff(db: AsyncSession, pilot: Pilot) -> bool:
@@ -729,17 +675,7 @@ async def get_pending_notifications_endpoint(
 ):
     from app.services.schedule_service import get_pending_notification_counts
     is_staff = await _check_pilot_is_staff(db, pilot)
-    return get_pending_notification_counts(pilot.id, is_staff)
-
-
-@router.post("/notify-staff")
-async def notify_staff_endpoint(
-    db: AsyncSession = Depends(get_db),
-    pilot: Pilot = Depends(get_current_pilot),
-):
-    from app.services.schedule_service import flush_staff_proposal_notification
-    count = await flush_staff_proposal_notification(db, pilot.id)
-    return {"detail": f"Notification sent to staff for {count} proposal(s).", "count": count}
+    return get_pending_notification_counts(is_staff)
 
 
 @router.post("/notify-pilots")

@@ -3,7 +3,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
-from app.core.dependencies import get_current_pilot
+from app.core.dependencies import get_current_pilot, is_staff_pilot
 from app.models.live_models import Pilot
 from app.services.pilot_utils import get_pilot_avatar
 
@@ -60,6 +60,7 @@ async def get_me(
         "avatar": get_pilot_avatar(pilot),
         "is_executive": is_executive,
         "is_admin": is_admin,
+        "is_staff": await is_staff_pilot(db, pilot),
         "has_award_9": has_award_9,
         "has_pilot_access": has_pilot_access,
         "simbrief_id": pilot.simbrief_id,
