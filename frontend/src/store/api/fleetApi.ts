@@ -9,6 +9,7 @@ interface MyAssignmentResponse {
     aircraft_icao?: string | null;
     aircraft_name?: string | null;
     livery_name?: string | null;
+    takeoff_deadline_at?: string | null;
     legs: {
       schedule_id: string | null;
       callsign: string | null;
@@ -19,6 +20,7 @@ interface MyAssignmentResponse {
       destination_city?: string | null;
       destination_country?: string | null;
       duration_seconds?: number | null;
+      takeoff_at?: string | null;
     }[];
   } | null;
 }
@@ -31,6 +33,7 @@ function toMyAssignment({ linked, assignment }: MyAssignmentResponse): MyAssignm
       aircraftIcao: assignment.aircraft_icao ?? null,
       aircraftName: assignment.aircraft_name ?? null,
       liveryName: assignment.livery_name ?? null,
+      takeoffDeadlineAt: assignment.takeoff_deadline_at ?? null,
       legs: assignment.legs.map((leg) => ({
         scheduleId: leg.schedule_id,
         callsign: leg.callsign,
@@ -41,6 +44,7 @@ function toMyAssignment({ linked, assignment }: MyAssignmentResponse): MyAssignm
         arrivalCity: leg.destination_city ?? null,
         arrivalCountry: leg.destination_country ?? null,
         durationSeconds: leg.duration_seconds ?? null,
+        takeoffAt: leg.takeoff_at ?? null,
       })),
     },
   };
@@ -55,7 +59,16 @@ export const fleetApi = oryxOpsApi.injectEndpoints({
       transformResponse: toMyAssignment,
       providesTags: ["ActiveBooking"],
     }),
+    releaseAirframe: build.mutation<void, { registration: string; pilotId: number }>({
+      query: ({ registration }) => ({
+        url: `/v1/fleet/${encodeURIComponent(registration)}/release`,
+        method: "POST",
+      }),
+      transformResponse: () => undefined,
+      // Also after an error: a 404 from OryxGate still clears the local claim.
+      invalidatesTags: () => ["ActiveBooking", "AvailableFleet"],
+    }),
   }),
 });
 
-export const { useGetMyAssignmentQuery } = fleetApi;
+export const { useGetMyAssignmentQuery, useReleaseAirframeMutation } = fleetApi;

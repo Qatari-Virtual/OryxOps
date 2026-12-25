@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import unittest
+from datetime import datetime
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -10,8 +11,9 @@ from fastapi.testclient import TestClient
 from app.api.fleet_ops import get_oryxgate_client, router
 from app.core.database import get_db
 from app.core.dependencies import get_current_pilot
+from app.models.guard_alert import GroundTakeoffMonitorState
 from app.models.live_models import Aircraft, Route
-from app.schemas.telemetry import FleetSchedulesData, LiveFleetData
+from app.schemas.telemetry import FleetSchedulesData, LiveFleetData, PilotFlightsData
 from app.services.oryxgate import OryxGateError, OryxGateTimeoutError
 
 ME = "if-user-me"
@@ -39,7 +41,7 @@ class FakeDB:
 
 
 class MyAssignmentTests(unittest.TestCase):
-    def get(self, schedules=(), *, ifuserid=ME, error=None, fleet=(), rows=None):
+    def get(self, schedules=(), *, ifuserid=ME, error=None, fleet=(), rows=None, flights=(), flights_error=None):
         self.client = AsyncMock()
         if error:
             self.client.get_fleet_schedules.side_effect = error
@@ -51,6 +53,13 @@ class MyAssignmentTests(unittest.TestCase):
         self.client.get_live_fleet.return_value = LiveFleetData.model_validate(
             {"aircraft": list(fleet)}
         )
+
+        if flights_error:
+            self.client.get_pilot_flights.side_effect = flights_error
+        else:
+            self.client.get_pilot_flights.return_value = PilotFlightsData.model_validate(
+                {"if_user_id": ME, "flights": list(flights)}
+            )
 
         async def db():
             yield FakeDB(rows or {})
@@ -118,6 +127,39 @@ class MyAssignmentTests(unittest.TestCase):
         self.assertIsNone(body["aircraft_name"])
         self.assertIsNone(body["legs"][0]["duration_seconds"])
         self.assertIsNone(body["legs"][0]["destination_city"])
+
+    def test_two_legs_carry_the_takeoff_deadline(self):
+        rows = {
+            GroundTakeoffMonitorState: [
+                SimpleNamespace(assigned_since=datetime(2027, 1, 15, 8), takeoff_limit_hours=6)
+            ]
+        }
+        two = [schedule("1", "OTHH", "EGLL"), schedule("2", "EGLL", "OTHH")]
+
+        body = self.get(two, rows=rows).json()["assignment"]
+        self.assertEqual(body["takeoff_deadline_at"], "2027-01-15T14:00:00Z")
+
+        one = self.get(two[:1], rows=rows).json()["assignment"]
+        self.assertIsNone(one["takeoff_deadline_at"])
+        self.assertIsNone(self.get(two).json()["assignment"]["takeoff_deadline_at"])
+
+    def test_the_leg_being_flown_carries_its_takeoff_time(self):
+        flight = {
+            "flight_id": "f-1",
+            "origin_icao": "OTHH",
+            "destination_icao": "EGLL",
+            "is_active": True,
+            "has_taken_off": True,
+            "takeoff_at": "2027-01-15T08:12:00Z",
+        }
+        two = [schedule("1", "OTHH", "EGLL"), schedule("2", "EGLL", "OTHH")]
+
+        legs = self.get(two, flights=[flight]).json()["assignment"]["legs"]
+
+        self.assertEqual([leg["takeoff_at"] for leg in legs], ["2027-01-15T08:12:00Z", None])
+        self.client.get_pilot_flights.side_effect = None
+        down = self.get(two, flights_error=OryxGateError("down")).json()["assignment"]["legs"]
+        self.assertIsNone(down[0]["takeoff_at"])
 
     def test_no_assignment(self):
         self.assertEqual(self.get([]).json(), {"linked": True, "assignment": None})
