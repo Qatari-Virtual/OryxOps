@@ -186,7 +186,7 @@ Sprint 7 pages and widgets share one set of domain types (`TASK-6.10`). They are
 | Domain type | API model | Endpoint |
 | :--- | :--- | :--- |
 | `AvailableAircraft` | `AvailableAircraftOut` | `GET /api/v1/fleet/available` |
-| `ActiveBooking`, `RouteLeg` | Pending `TASK-6.6` (`RouteLeg` follows `NextScheduleOut`) | `POST /api/v1/bookings` |
+| `ActiveBooking`, `RouteLeg` | `BookingOut`, one per leg (`bookingsApi`) | `GET /api/bookings?pilot_id=` |
 | `LiveFlightTelemetry` | `LiveTelemetryFlight` | `GET /api/v1/telemetry/live` |
 | `ACARSEvent` | `AcarsLogEntry` | `GET /api/v1/telemetry/acars/{callsign}` |
 | `GuardAlert` | `GuardAlertOut` (`TASK-6.8`) | `GET /api/v1/guards/alerts` |
@@ -203,6 +203,28 @@ Conventions:
 - Altitudes are in feet. `FlightTrackerHUD` takes flight levels, so divide by 100.
 - Aircraft categories use the API's casing: `Widebody`, `Narrowbody`, `Cargo`, `Other`.
 - Tests build data with the factories in `frontend/src/test/fixtures/opsFixtures.ts`, which return fixed timestamps and a new object on every call.
+
+### 4.2 My Flight Dashboard (`/`, `TASK-7.1`)
+
+The home page answers one question: what is the pilot flying next, and does anything need attention? From top to bottom:
+
+1. **Guard banner** (`OperationalGuardBanner`): shown when `/v1/guards/alerts` has a `stopped_at_tod` or `takeoff_deadline_expired` alert for the pilot's assigned aircraft. A stopped flight takes priority. The takeoff alert exists from the moment of booking, so it is hidden once a leg is dispatched. Reminder and force-release buttons are left to the staff console (`TASK-7.10`).
+2. **Assignment card** (`SelfAssignmentCard`): callsign, rank, flight hours, the claimed aircraft, and one or two legs with UTC times and a `StatusPill`.
+3. **Summary** (`BentoGrid`): pilot flight hours, active VA flights, available aircraft.
+
+| State | Card shows | Action |
+| :--- | :--- | :--- |
+| Nothing claimed or booked | Empty state | `Find Available Aircraft` to `/fleet` |
+| Aircraft claimed, no booking | Aircraft only | `Book a Route` to `/bookings` |
+| 1 or 2 legs booked | Aircraft and legs | `View Booking` to `/bookings` |
+| Booking request failed | Error message, never the empty state | `Try Again` |
+
+Data rules:
+
+- Guard alerts and the summary counts refresh every 60 seconds. Bookings refresh every 5 minutes with a single request, because `GET /bookings` also reconciles payouts for the whole airline.
+- `GET /bookings` returns one row per leg. Rows for the same aircraft and `booked_at` form one booking. If a pilot has several, a dispatched one wins, then the earliest departure. `no_show` rows are ignored.
+- Flight hours are the pilot's completed OryxOps bookings, the same rule as `hours_service.py`. Rank is derived from `grade`: 4 and up is Captain, 2 and up is First Officer, otherwise Pilot.
+- A failed summary or guard request shows a dash or no banner. It never blocks the assignment card.
 
 ---
 

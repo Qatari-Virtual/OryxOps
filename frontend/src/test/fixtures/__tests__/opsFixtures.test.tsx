@@ -44,7 +44,7 @@ describe("ops fixtures", () => {
     expect(legs[1].departure).toBe(legs[0].arrival);
     expect(legs[1].scheduleId).not.toBe(legs[0].scheduleId);
     expect(Date.parse(legs[1].scheduledDeparture)).toBeGreaterThan(
-      Date.parse(legs[0].scheduledArrival),
+      Date.parse(legs[0].scheduledArrival!),
     );
     expect(Date.parse(takeoffDeadlineAt!)).toBeGreaterThan(Date.parse(bookedAt));
   });
@@ -117,24 +117,25 @@ describe("ops widgets with domain data", () => {
   });
 
   it("shows a booked leg", () => {
-    const utc = (iso: string) => `${iso.slice(11, 16)} UTC`;
-    const toAssignment = (booking: ActiveBooking): SelfAssignment => {
-      const [leg] = booking.legs;
-      return {
-        registration: booking.registration,
-        aircraft: booking.aircraftName ?? "Unknown type",
-        homeBase: booking.homeBase ?? "OTHH",
+    const utc = (iso: string | null) => (iso ? `${iso.slice(11, 16)} UTC` : "—");
+    const toAssignment = (booking: ActiveBooking): SelfAssignment => ({
+      registration: booking.registration,
+      aircraft: booking.aircraftName ?? "Unknown type",
+      homeBase: booking.homeBase,
+      legs: booking.legs.map((leg) => ({
         flightNumber: leg.flightNumber,
         departure: leg.departure,
         arrival: leg.arrival,
         std: utc(leg.scheduledDeparture),
         sta: utc(leg.scheduledArrival),
-      };
-    };
+      })),
+    });
     const booking = createMockTwoLegBooking();
     render(<SelfAssignmentCard assignment={toAssignment(booking)} />);
     expect(screen.getByText(booking.registration)).toBeInTheDocument();
-    expect(screen.getByText(booking.legs[0].flightNumber!)).toBeInTheDocument();
+    for (const leg of booking.legs) {
+      expect(screen.getByText(leg.flightNumber!)).toBeInTheDocument();
+    }
   });
 
   it("tracks a live flight", () => {
