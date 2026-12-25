@@ -1,5 +1,4 @@
-import { render, screen } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import CargoAdmin from "../CargoAdmin";
 
@@ -30,13 +29,12 @@ describe("CargoAdmin shell", () => {
     );
   });
 
-  it("switches active tab panel on click and keyboard arrow navigation", async () => {
-    const user = userEvent.setup();
+  it("switches active tab panel on click and keyboard arrow navigation", () => {
     render(<CargoAdmin />);
 
     const overviewTab = screen.getByRole("tab", { name: "Overview" });
     overviewTab.focus();
-    await user.keyboard("{ArrowRight}");
+    fireEvent.keyDown(overviewTab, { key: "ArrowRight" });
 
     expect(screen.getByRole("tab", { name: "Settings" })).toHaveAttribute(
       "data-state",
@@ -44,11 +42,10 @@ describe("CargoAdmin shell", () => {
     );
     expect(screen.getByText(/TASK-C3\.3/i)).toBeInTheDocument();
 
-    await user.click(screen.getByRole("tab", { name: "Fleet" }));
-    expect(screen.getByRole("tab", { name: "Fleet" })).toHaveAttribute(
-      "data-state",
-      "active",
-    );
+    const fleetTab = screen.getByRole("tab", { name: "Fleet" });
+    fireEvent.mouseDown(fleetTab, { button: 0 });
+    fireEvent.click(fleetTab);
+    expect(fleetTab).toHaveAttribute("data-state", "active");
     expect(screen.getByText(/TASK-C3\.6/i)).toBeInTheDocument();
   });
 });
