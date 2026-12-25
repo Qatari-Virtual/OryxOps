@@ -45,6 +45,27 @@ describe("CargoAdmin shell", () => {
           : input instanceof URL
             ? input.toString()
             : input.url;
+      if (url.includes("/admin/fleet")) {
+        return new Response(
+          JSON.stringify([
+            {
+              id: 1,
+              registration: "A7-BFA",
+              type_icao: "B77F",
+              mode: "LIVE",
+              live_aircraft_id: null,
+              current_icao: "OTHH",
+              status: "READY",
+              claimed_by_pilot_id: null,
+              claimed_by_copilot_id: null,
+              claimed_at: null,
+              claim_expires_at: null,
+              profile: null,
+            },
+          ]),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
       if (url.includes("/admin/product-tiers") || url.includes("/admin/templates")) {
         return new Response(JSON.stringify([]), {
           status: 200,
@@ -134,6 +155,6 @@ describe("CargoAdmin shell", () => {
     fireEvent.mouseDown(fleetTab, { button: 0 });
     fireEvent.click(fleetTab);
     expect(fleetTab).toHaveAttribute("data-state", "active");
-    expect(screen.getAllByText(/TASK-C3\.6/i).length).toBeGreaterThan(0);
+    expect(await screen.findByText("A7-BFA")).toBeInTheDocument();
   });
 });
