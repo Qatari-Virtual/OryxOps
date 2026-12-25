@@ -5,8 +5,9 @@ import {
   type FetchArgs,
   type FetchBaseQueryError,
 } from "@reduxjs/toolkit/query/react";
-import { BASE_URL } from "../../api/client";
 import { logout } from "../slices/authSlice";
+
+const API_BASE_URL = import.meta.env.VITE_API_URL || "/api";
 
 function getStoredToken(): string | null {
   if (typeof localStorage === "undefined") return null;
@@ -49,7 +50,7 @@ function resolveBaseUrl(baseUrl: string): string {
 }
 
 const rawBaseQuery = fetchBaseQuery({
-  baseUrl: resolveBaseUrl(BASE_URL),
+  baseUrl: resolveBaseUrl(API_BASE_URL),
   prepareHeaders: (headers, { getState }) => {
     const stateToken = (getState() as { auth?: { token?: string | null } })?.auth?.token;
     const token = stateToken || getStoredToken();
