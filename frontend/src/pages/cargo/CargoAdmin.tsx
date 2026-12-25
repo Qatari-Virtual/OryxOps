@@ -8,19 +8,14 @@ import {
   type RemixiconComponentType,
 } from "@remixicon/react";
 import { Badge } from "@/components/ui/badge";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import AdminOverviewTab from "@/components/cargo/admin/AdminOverviewTab";
 import AdminSettingsTab from "@/components/cargo/admin/AdminSettingsTab";
 import AdminAirportsTab from "@/components/cargo/admin/AdminAirportsTab";
 import AdminTiersAndTemplatesTab from "@/components/cargo/admin/AdminTiersAndTemplatesTab";
 import AdminFleetTab from "@/components/cargo/admin/AdminFleetTab";
+import AdminPalletsTab from "@/components/cargo/admin/AdminPalletsTab";
+import AdminManifestsTab from "@/components/cargo/admin/AdminManifestsTab";
 
 interface AdminTabSpec {
   value: string;
@@ -127,7 +122,7 @@ export default function CargoAdmin() {
           </TabsList>
         </div>
 
-        {ADMIN_TABS.map(({ value, label, taskId, description, icon: Icon }) => (
+        {ADMIN_TABS.map(({ value }) => (
           <TabsContent key={value} value={value} className="mt-0">
             {value === "overview" ? (
               <AdminOverviewTab />
@@ -139,26 +134,10 @@ export default function CargoAdmin() {
               <AdminTiersAndTemplatesTab />
             ) : value === "fleet" ? (
               <AdminFleetTab />
+            ) : value === "pallets" ? (
+              <AdminPalletsTab />
             ) : (
-              <Card variant="accent-stripe">
-                <CardHeader>
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <CardTitle className="flex items-center gap-2 text-lg">
-                      <Icon size={20} className="text-primary" aria-hidden="true" />
-                      <span>{label}</span>
-                    </CardTitle>
-                    <Badge variant="outline" className="font-mono">
-                      {taskId}
-                    </Badge>
-                  </div>
-                  <CardDescription>{description}</CardDescription>
-                </CardHeader>
-                <CardContent>
-                  <p className="text-sm text-muted-foreground">
-                    This tab slot is ready for <span className="font-mono font-semibold text-foreground">{taskId}</span> to mount directly.
-                  </p>
-                </CardContent>
-              </Card>
+              <AdminManifestsTab />
             )}
           </TabsContent>
         ))}

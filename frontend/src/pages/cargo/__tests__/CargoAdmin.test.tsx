@@ -45,6 +45,23 @@ describe("CargoAdmin shell", () => {
           : input instanceof URL
             ? input.toString()
             : input.url;
+      if (url.includes("/admin/pallets")) {
+        return new Response(
+          JSON.stringify({
+            items: [],
+            total: 0,
+            page: 1,
+            page_size: 20,
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      if (url.includes("/admin/manifests")) {
+        return new Response(JSON.stringify([]), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
       if (url.includes("/admin/fleet")) {
         return new Response(
           JSON.stringify([
@@ -156,5 +173,21 @@ describe("CargoAdmin shell", () => {
     fireEvent.click(fleetTab);
     expect(fleetTab).toHaveAttribute("data-state", "active");
     expect(await screen.findByText("A7-BFA")).toBeInTheDocument();
+
+    const palletsTab = screen.getByRole("tab", { name: "Pallets & Events" });
+    fireEvent.mouseDown(palletsTab, { button: 0 });
+    fireEvent.click(palletsTab);
+    expect(palletsTab).toHaveAttribute("data-state", "active");
+    expect(
+      await screen.findByText(/no pallets match the current filters/i),
+    ).toBeInTheDocument();
+
+    const manifestsTab = screen.getByRole("tab", { name: "Manifests" });
+    fireEvent.mouseDown(manifestsTab, { button: 0 });
+    fireEvent.click(manifestsTab);
+    expect(manifestsTab).toHaveAttribute("data-state", "active");
+    expect(
+      await screen.findByText(/no manifests match the current filters/i),
+    ).toBeInTheDocument();
   });
 });
