@@ -32,6 +32,8 @@ export interface Booking {
   diverted?: boolean;
   actual_arrival?: string;
   scheduled_duration_minutes?: number | null;
+  /** First leg of a 2-leg booking, until takeoff. */
+  takeoff_deadline_at?: string | null;
 
   actual_departure?: string | null;
   actual_arrival_if?: string | null;

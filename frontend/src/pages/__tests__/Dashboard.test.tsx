@@ -1,5 +1,5 @@
 import { configureStore } from "@reduxjs/toolkit";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { Provider } from "react-redux";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -71,6 +71,7 @@ interface Backend {
   alerts: unknown[] | number;
   available: unknown | number;
   telemetry: unknown | number;
+  release: () => unknown;
 }
 
 let backend: Backend;
@@ -108,8 +109,30 @@ function route(input: RequestInfo | URL): Response {
       return reply(backend.available);
     case "/api/v1/telemetry/live":
       return reply(backend.telemetry);
+    case "/api/v1/fleet/A7-APC/release":
+      expect((input as Request).method).toBe("POST");
+      return reply(backend.release());
     default:
       throw new Error(`Unexpected request: ${url.pathname}`);
+  }
+}
+
+const minutesFromNow = (minutes: number) =>
+  new Date(Date.now() + minutes * 60_000).toISOString();
+
+const releaseCalls = () =>
+  fetchMock.mock.calls.filter(([input]) => (input as Request).url.endsWith("/release"));
+
+/** Holds the release button for the given time, then lets go. */
+function holdRelease(button: HTMLElement, milliseconds: number) {
+  vi.useFakeTimers();
+  try {
+    fireEvent.pointerDown(button);
+    act(() => void vi.advanceTimersByTime(milliseconds));
+    fireEvent.pointerUp(button);
+    act(() => void vi.advanceTimersByTime(2000));
+  } finally {
+    vi.useRealTimers();
   }
 }
 
@@ -137,6 +160,7 @@ describe("Dashboard", () => {
       alerts: [],
       available: { count: 12, aircraft: [] },
       telemetry: { active_flights_count: 5, flights: [] },
+      release: () => 500,
     };
     fetchMock.mockReset().mockImplementation(async (input) => route(input));
     vi.stubGlobal("fetch", fetchMock);
@@ -223,7 +247,7 @@ describe("Dashboard", () => {
       renderDashboard();
 
       expect(await screen.findByText("A7-APC")).toBeInTheDocument();
-      expect(screen.getByRole("link", { name: /book a route/i })).toHaveAttribute(
+      expect(screen.getByRole("link", { name: /book route/i })).toHaveAttribute(
         "href",
         "/bookings",
       );
@@ -247,7 +271,103 @@ describe("Dashboard", () => {
       renderDashboard();
       await screen.findByText("QR1");
       expect(screen.queryByRole("button", { name: /confirm assignment/i })).toBeNull();
-      expect(screen.queryByRole("button", { name: /release airframe/i })).toBeNull();
+      // One hold-to-release button, and no separate dialog button.
+      expect(screen.getAllByRole("button", { name: /release airframe/i })).toHaveLength(1);
+    });
+  });
+
+  describe("takeoff countdown", () => {
+    it("shows the time left for a 2-leg booking", async () => {
+      backend.bookings = [{ ...LEG_1, takeoff_deadline_at: minutesFromNow(102) }, LEG_2];
+      renderDashboard();
+      expect(await screen.findByRole("timer")).toHaveTextContent(
+        "Takeoff required within 01h 42m",
+      );
+    });
+
+    it("is hidden for a 1-leg booking", async () => {
+      backend.bookings = [{ ...LEG_1, takeoff_deadline_at: minutesFromNow(102) }];
+      renderDashboard();
+      await screen.findByText("QR1");
+      expect(screen.queryByRole("timer")).not.toBeInTheDocument();
+    });
+
+    it("is hidden once the first leg has taken off", async () => {
+      backend.bookings = [
+        { ...LEG_1, status: "dispatched", takeoff_deadline_at: minutesFromNow(102) },
+        LEG_2,
+      ];
+      renderDashboard();
+      await screen.findByText("QR1");
+      expect(screen.queryByRole("timer")).not.toBeInTheDocument();
+    });
+  });
+
+  describe("self-release", () => {
+    beforeEach(() => {
+      backend.bookings = [LEG_1, LEG_2];
+      backend.aircraft = [AIRFRAME];
+      backend.release = () => {
+        backend.bookings = [];
+        backend.aircraft = [{ ...AIRFRAME, current_pilot_id: null }];
+        backend.available = { count: 13, aircraft: [] };
+        return { aircraft_id: "if-ac-1", registration: "A7-APC", status: "AVAILABLE" };
+      };
+    });
+
+    const findButton = () =>
+      screen.findByRole("button", { name: /hold to release airframe/i });
+
+    it("does nothing when let go before 1.5 seconds", async () => {
+      renderDashboard();
+      holdRelease(await findButton(), 1499);
+      expect(releaseCalls()).toHaveLength(0);
+      expect(screen.getByText("QR1")).toBeInTheDocument();
+    });
+
+    it("releases after the full hold and refreshes bookings and fleet", async () => {
+      renderDashboard();
+      await screen.findByText("12");
+      holdRelease(await findButton(), 1500);
+
+      expect(await screen.findByText(/no active airframe assigned/i)).toBeInTheDocument();
+      expect(screen.getByRole("link", { name: /find available aircraft/i })).toBeInTheDocument();
+      expect(releaseCalls()).toHaveLength(1);
+      // Only a refetch can bring in the new count.
+      expect(await screen.findByText("13")).toBeInTheDocument();
+      const bookingRequests = fetchMock.mock.calls.filter(([input]) =>
+        (input as Request).url.includes("/bookings"),
+      );
+      expect(bookingRequests).toHaveLength(2);
+    });
+
+    it("releases an aircraft that was claimed without a booking", async () => {
+      backend.bookings = [];
+      renderDashboard();
+      holdRelease(await findButton(), 1500);
+      expect(await screen.findByText(/no active airframe assigned/i)).toBeInTheDocument();
+    });
+
+    it("keeps the assignment and explains a failed release", async () => {
+      backend.release = () => 502;
+      renderDashboard();
+      holdRelease(await findButton(), 1500);
+
+      expect(await screen.findByRole("alert")).toHaveTextContent(/could not be released/i);
+      expect(screen.getByText("QR1")).toBeInTheDocument();
+      await waitFor(async () => expect(await findButton()).toBeEnabled());
+    });
+
+    it("shows the empty state when the backend only cleared a stale claim", async () => {
+      const release = backend.release;
+      backend.release = () => {
+        release();
+        return 404;
+      };
+      renderDashboard();
+      holdRelease(await findButton(), 1500);
+      expect(await screen.findByText(/no active airframe assigned/i)).toBeInTheDocument();
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     });
   });
 

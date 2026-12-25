@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy.pool import StaticPool
 
 from app.api.bookings import router as bookings_router
+from app.api.endpoints.bookings import router as booking_list_router
 from app.api.fleet_ops import get_oryxgate_client, router as fleet_ops_router
 from app.core.config import settings
 from app.core.database import Base, get_db
@@ -63,7 +64,10 @@ class AsyncSessionAdapter:
             self._awaited = False
 
     async def execute(self, statement):
-        return self._run(self._session.execute, statement)
+        # AsyncSession also buffers rows, so eager loads run inside the awaited call.
+        return self._run(
+            lambda: self._session.execute(statement, execution_options={"prebuffer_rows": True})
+        )
 
     async def flush(self):
         self._run(self._session.flush)
@@ -172,6 +176,7 @@ class BookingsApiTests(unittest.TestCase):
         app = FastAPI()
         app.include_router(bookings_router, prefix="/api")
         app.include_router(fleet_ops_router, prefix="/api")
+        app.include_router(booking_list_router, prefix="/api")
 
         async def override_db():
             db = AsyncSessionAdapter(self.engine)
@@ -238,6 +243,54 @@ class BookingsApiTests(unittest.TestCase):
         self.assertEqual(self.rows(LiveFlightSchedule), [])
         self.assertEqual(self.rows(GroundTakeoffMonitorState), [])
         self.assertTrue(all(a.current_pilot_id is None for a in self.rows(LiveAircraft)))
+
+    # -- takeoff deadline in GET /bookings (TASK-7.2) ------------------
+
+    def listed_deadlines(self):
+        with patch("app.api.endpoints.bookings.reconcile_all_payouts", AsyncMock()):
+            res = self.client().get("/api/bookings", params={"pilot_id": 1})
+        self.assertEqual(res.status_code, 200, res.text)
+        rows = sorted(res.json(), key=lambda row: row["id"])
+        return [row["takeoff_deadline_at"] for row in rows]
+
+    def test_list_returns_deadline_on_first_of_two_legs(self):
+        with patch.object(settings, "takeoff_deadline_hours", 9):
+            booked = self.book([1, 2]).json()
+
+        first, second = self.listed_deadlines()
+        self.assertEqual(
+            datetime.fromisoformat(first), datetime.fromisoformat(booked["takeoff_deadline_at"])
+        )
+        self.assertIsNone(second)
+
+    def test_list_finds_monitor_stored_under_local_schedule_id(self):
+        self.gate.claim_aircraft.return_value.schedule_id = None
+        self.book([1, 2])
+        self.assertIsNotNone(self.listed_deadlines()[0])
+
+    def test_list_has_no_deadline_for_one_leg(self):
+        self.book([1])
+        self.assertEqual(self.listed_deadlines(), [None])
+
+    def test_list_has_no_deadline_once_dispatched_or_closed(self):
+        self.book([1, 2])
+        first = min(row.id for row in self.rows(LiveFlightBooking))
+        self.update(LiveFlightBooking, first, status="dispatched")
+        self.assertEqual(self.listed_deadlines(), [None, None])
+
+        self.update(LiveFlightBooking, first, status="booked")
+        self.assertIsNotNone(self.listed_deadlines()[0])
+        self.update(GroundTakeoffMonitorState, GATE_SCHEDULE_ID, unassigned=True)
+        self.assertEqual(self.listed_deadlines(), [None, None])
+
+    def test_list_ignores_monitor_of_another_assignment(self):
+        self.book([1, 2])
+        self.update(
+            GroundTakeoffMonitorState,
+            GATE_SCHEDULE_ID,
+            assigned_since=datetime.utcnow() - timedelta(days=2),
+        )
+        self.assertEqual(self.listed_deadlines(), [None, None])
 
     # -- success -------------------------------------------------------
 
