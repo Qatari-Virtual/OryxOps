@@ -1,0 +1,125 @@
+{
+  "_comment": "Maps every cargo_v2 image_id to its asset filename in backend/app/assets/cargo/. Set 'file' to null until the artwork is added. Target spec: 512x512 transparent .webp (or .png during prototyping).",
+  "assets": {
+    "qr_general_01": {
+      "tier": "Qrgeneral",
+      "display_name": "General Freight Pallet",
+      "file": "qr_general_01.png"
+    },
+    "qr_general_02": {
+      "tier": "Qrgeneral",
+      "display_name": "Retail Goods Crate",
+      "file": null
+    },
+    "qr_fresh_01": {
+      "tier": "Qrfresh",
+      "display_name": "Dutch Cut Flowers",
+      "file": null
+    },
+    "qr_fresh_02": {
+      "tier": "Qrfresh",
+      "display_name": "Chilled Seafood & Produce",
+      "file": null
+    },
+    "qr_pharma_01": {
+      "tier": "Qrpharma",
+      "display_name": "Envirotainer Vaccines",
+      "file": "qr_pharma_01.png"
+    },
+    "qr_pharma_02": {
+      "tier": "Qrpharma",
+      "display_name": "Temperature-Controlled Medicine",
+      "file": null
+    },
+    "qr_courier_01": {
+      "tier": "Qrcourier",
+      "display_name": "Express Parcel Cage",
+      "file": null
+    },
+    "qr_courier_02": {
+      "tier": "Qrcourier",
+      "display_name": "E-Commerce Air Pallet",
+      "file": null
+    },
+    "qr_mail_01": {
+      "tier": "Qrmail",
+      "display_name": "International Postal Sacks",
+      "file": null
+    },
+    "qr_mail_02": {
+      "tier": "Qrmail",
+      "display_name": "Diplomatic Mail Container",
+      "file": null
+    },
+    "qr_techlift_01": {
+      "tier": "Qrtechlift",
+      "display_name": "AI Server Rack",
+      "file": null
+    },
+    "qr_techlift_02": {
+      "tier": "Qrtechlift",
+      "display_name": "Semiconductor Wafer Crate",
+      "file": null
+    },
+    "qr_securelift_01": {
+      "tier": "Qrsecurelift",
+      "display_name": "High-Value Armored Vault",
+      "file": null
+    },
+    "qr_securelift_02": {
+      "tier": "Qrsecurelift",
+      "display_name": "Flagship Electronics Lockbox",
+      "file": null
+    },
+    "qr_masterpiece_01": {
+      "tier": "Qrmasterpiece",
+      "display_name": "Fine Art Museum Crate",
+      "file": null
+    },
+    "qr_masterpiece_02": {
+      "tier": "Qrmasterpiece",
+      "display_name": "Climate-Sealed Sculpture Crate",
+      "file": null
+    },
+    "qr_live_01": {
+      "tier": "Qrlive",
+      "display_name": "Racehorse Air Stall",
+      "file": "qr_live_01.png"
+    },
+    "qr_live_02": {
+      "tier": "Qrlive",
+      "display_name": "Livestock Transport Pen",
+      "file": null
+    },
+    "qr_aerospace_01": {
+      "tier": "Qraerospace",
+      "display_name": "Rolls-Royce Jet Engine",
+      "file": "qr_aerospace_01.png"
+    },
+    "qr_aerospace_02": {
+      "tier": "Qraerospace",
+      "display_name": "AOG Avionics Spare Crate",
+      "file": null
+    },
+    "qr_energylift_01": {
+      "tier": "Qrenergylift",
+      "display_name": "Industrial Turbine Skids",
+      "file": "qr_energylift_01.png"
+    },
+    "qr_energylift_02": {
+      "tier": "Qrenergylift",
+      "display_name": "Oil & Gas Transformer Crate",
+      "file": null
+    },
+    "qr_drive_01": {
+      "tier": "Qrdrive",
+      "display_name": "Supercar Air Deck Rack",
+      "file": "qr_drive_01.png"
+    },
+    "qr_drive_02": {
+      "tier": "Qrdrive",
+      "display_name": "Luxury SUV Transport Frame",
+      "file": null
+    }
+  }
+}
