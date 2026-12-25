@@ -20,6 +20,7 @@ import AdminOverviewTab from "@/components/cargo/admin/AdminOverviewTab";
 import AdminSettingsTab from "@/components/cargo/admin/AdminSettingsTab";
 import AdminAirportsTab from "@/components/cargo/admin/AdminAirportsTab";
 import AdminTiersAndTemplatesTab from "@/components/cargo/admin/AdminTiersAndTemplatesTab";
+import AdminFleetTab from "@/components/cargo/admin/AdminFleetTab";
 
 interface AdminTabSpec {
   value: string;
@@ -136,6 +137,8 @@ export default function CargoAdmin() {
               <AdminAirportsTab />
             ) : value === "tiers" ? (
               <AdminTiersAndTemplatesTab />
+            ) : value === "fleet" ? (
+              <AdminFleetTab />
             ) : (
               <Card variant="accent-stripe">
                 <CardHeader>
