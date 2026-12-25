@@ -1,12 +1,16 @@
+import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
 import {
+  RiAddLine,
   RiAlertLine,
   RiArrowRightLine,
   RiFlightTakeoffLine,
+  RiLockUnlockLine,
   RiPlaneLine,
   RiTimeLine,
 } from "@remixicon/react";
 import { BentoCard, BentoGrid } from "@/components/kokonut/bento-grid";
+import { HoldToConfirmButton } from "@/components/kokonut/hold-to-confirm";
 import { OperationalGuardBanner } from "@/components/ops/OperationalGuardBanner";
 import {
   SelfAssignmentCard,
@@ -20,7 +24,11 @@ import type { FlightStatus } from "@/components/ui/status-pill";
 import { cn } from "@/lib/utils";
 import type { ActiveBooking, GuardAlert, LegStatus, RouteLeg } from "@/types/ops";
 import { useGetPilotBookingsQuery } from "../store/api/bookingsApi";
-import { useGetAirframesQuery, useGetAvailableFleetCountQuery } from "../store/api/fleetApi";
+import {
+  useGetAirframesQuery,
+  useGetAvailableFleetCountQuery,
+  useReleaseAirframeMutation,
+} from "../store/api/fleetApi";
 import { useGetGuardAlertsQuery } from "../store/api/guardsApi";
 import { useGetActiveFlightCountQuery } from "../store/api/telemetryApi";
 import { useAppSelector } from "../store/hooks";
@@ -73,6 +81,16 @@ function sameRegistration(a: string, b: string): boolean {
   return normalize(a) === normalize(b);
 }
 
+function isAwaitingTakeoff(booking: ActiveBooking): boolean {
+  return booking.legs.every((leg) => leg.status === "booked");
+}
+
+function getReleaseError(error: unknown): string {
+  const detail = (error as { data?: { detail?: unknown } } | undefined)?.data?.detail;
+  const message = "The aircraft could not be released.";
+  return typeof detail === "string" ? `${message} ${detail}` : `${message} Try again shortly.`;
+}
+
 function findGuardAlert(
   alerts: GuardAlert[],
   registration: string,
@@ -85,7 +103,7 @@ function findGuardAlert(
       (alert.pilotId === null || alert.pilotId === pilotId),
   );
   // The takeoff alert opens at booking time and is not closed by the takeoff itself.
-  const awaitingTakeoff = booking?.legs.every((leg) => leg.status === "booked");
+  const awaitingTakeoff = booking !== null && isAwaitingTakeoff(booking);
   return (
     own.find((alert) => alert.type === "stopped_at_tod") ??
     (awaitingTakeoff
@@ -94,11 +112,10 @@ function findGuardAlert(
   );
 }
 
-function ActionLink({ to, children }: { to: string; children: string }) {
+function ActionLink({ to, children }: { to: string; children: ReactNode }) {
   return (
-    <Link to={to} className={cn(buttonVariants(), "w-full sm:w-auto")}>
+    <Link to={to} className={cn(buttonVariants(), "h-11 w-full sm:w-auto")}>
       {children}
-      <RiArrowRightLine aria-hidden="true" />
     </Link>
   );
 }
@@ -121,6 +138,7 @@ export default function Dashboard() {
   const guardAlerts = useGetGuardAlertsQuery(undefined, LIVE);
   const activeFlights = useGetActiveFlightCountQuery(undefined, LIVE);
   const availableFleet = useGetAvailableFleetCountQuery(undefined, LIVE);
+  const [releaseAirframe, release] = useReleaseAirframeMutation();
 
   const booking = bookings.data?.activeBooking ?? null;
   const airframe = airframes.data?.find((candidate) =>
@@ -136,6 +154,10 @@ export default function Dashboard() {
         aircraft: airframe?.aircraftName ?? booking?.aircraftName ?? "Unknown type",
         homeBase: airframe?.homeBase ?? null,
         legs: booking?.legs.map(toCardLeg) ?? [],
+        takeoffDeadlineAt:
+          booking?.legs.length === 2 && isAwaitingTakeoff(booking)
+            ? booking.takeoffDeadlineAt
+            : null,
       }
     : null;
 
@@ -202,12 +224,48 @@ export default function Dashboard() {
           }}
           assignment={assignment}
           actions={
-            !assignment ? (
-              <ActionLink to="/fleet">Find Available Aircraft</ActionLink>
-            ) : (
-              <ActionLink to="/bookings">
-                {booking ? "View Booking" : "Book a Route"}
+            !assignment || !user ? (
+              <ActionLink to="/fleet">
+                Find Available Aircraft
+                <RiArrowRightLine aria-hidden="true" />
               </ActionLink>
+            ) : (
+              <>
+                <ActionLink to="/bookings">
+                  {booking ? (
+                    <>
+                      View Booking
+                      <RiArrowRightLine aria-hidden="true" />
+                    </>
+                  ) : (
+                    <>
+                      <RiAddLine aria-hidden="true" />
+                      Book Route
+                    </>
+                  )}
+                </ActionLink>
+                <HoldToConfirmButton
+                  duration={1500}
+                  disabled={release.isLoading}
+                  onConfirm={() =>
+                    void releaseAirframe({
+                      registration: assignment.registration,
+                      pilotId: user.id,
+                    })
+                  }
+                  className="w-full border-destructive/40 text-destructive hover:bg-destructive/5 sm:w-auto"
+                >
+                  <span className="inline-flex items-center gap-2">
+                    <RiLockUnlockLine className="size-4" aria-hidden="true" />
+                    {release.isLoading ? "Releasing..." : "Hold to Release Airframe"}
+                  </span>
+                </HoldToConfirmButton>
+                {release.isError && (
+                  <p role="alert" className="w-full text-sm font-medium text-destructive">
+                    {getReleaseError(release.error)}
+                  </p>
+                )}
+              </>
             )
           }
         />

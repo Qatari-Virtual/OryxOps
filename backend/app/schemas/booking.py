@@ -24,6 +24,8 @@ class BookingOut(BaseModel):
     flight_time_minutes: int | None = None
     fuel_burned: float | None = None
     scheduled_duration_minutes: int | None = None
+    # First leg of a 2-leg booking, until takeoff (ISO 8601 UTC)
+    takeoff_deadline_at: str | None = None
     
     # Flight/Schedule details
     flight_departure: str | None = None
