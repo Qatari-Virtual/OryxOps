@@ -26,7 +26,7 @@ def _get_session_maker() -> async_sessionmaker[AsyncSession]:
             echo=False,
             pool_size=5,
             max_overflow=10,
-            pool_pre_ping=True,
+            pool_recycle=1800,
         )
         _cargo_session_maker = async_sessionmaker(
             _cargo_engine,
