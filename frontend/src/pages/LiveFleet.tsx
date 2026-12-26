@@ -1,6 +1,6 @@
 import * as React from "react";
 import { Link } from "react-router-dom";
-import { RiAlertLine, RiArrowDownSLine, RiArrowRightLine, RiTimerLine } from "@remixicon/react";
+import { RiAlertLine, RiArrowDownSLine, RiArrowRightLine, RiCalendarScheduleLine, RiTimerLine } from "@remixicon/react";
 
 import { ShimmerInput } from "@/components/kokonut/shimmer-input";
 import { Airport } from "@/components/ops/Airport";
@@ -33,8 +33,14 @@ const STATUSES = {
   stopped: { label: "Stopped", test: (item: FleetAircraft) => item.state === "stopped" },
   ground: { label: "On ground", test: (item: FleetAircraft) => item.state === "ground" },
   waiting: { label: "Waiting to take off", test: (item: FleetAircraft) => item.claimedSince !== null },
+  schedules: { label: "Needs schedules", test: (item: FleetAircraft) => (item.schedulesNeeded ?? 0) > 0 },
 };
 type Status = keyof typeof STATUSES;
+
+/** The server's `_SCHEDULES_AHEAD`. */
+const SCHEDULES_AHEAD = 6;
+/** Choices about creating schedules, which only staff are told about. */
+const STAFF_ONLY = new Set(["schedules", "scheduled"]);
 
 /** Milliseconds to the current flight's top of descent and arrival, both estimated as on the timeline. */
 function ahead(item: FleetAircraft): { tod: number; arrival: number } | null {
@@ -65,6 +71,10 @@ const SORTS = {
   ground: { label: "Longest on ground", value: (item: FleetAircraft) => timeOf(item.groundSince) },
   takeoff: { label: "Takeoff due soonest", value: (item: FleetAircraft) => timeOf(item.takeoffDeadlineAt) },
   stopped: { label: "Longest stopped", value: (item: FleetAircraft) => timeOf(item.stoppedSince) },
+  scheduled: {
+    label: "Fewest scheduled",
+    value: (item: FleetAircraft) => (item.schedulesNeeded === null ? null : -item.schedulesNeeded),
+  },
   registration: { label: "Registration", value: () => 0 },
 };
 type Sort = keyof typeof SORTS;
@@ -336,6 +346,12 @@ function AircraftRow({ item, now, sort }: { item: FleetAircraft; now: number; so
           aria-hidden="true"
         />
         {/* Its own line under the picture, so it has the whole width on phones. */}
+        {!!item.schedulesNeeded && (
+          <span className="flex w-full items-center gap-1 text-sm font-semibold tabular-nums text-primary">
+            <RiCalendarScheduleLine className="size-4 shrink-0" aria-hidden="true" />
+            {SCHEDULES_AHEAD - item.schedulesNeeded} of {SCHEDULES_AHEAD} scheduled
+          </span>
+        )}
         {item.claimedSince && (
           <span className="flex w-full items-start gap-1 text-sm font-semibold text-amber-600 dark:text-amber-400">
             <RiTimerLine className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
@@ -424,6 +440,8 @@ export default function LiveFleet() {
       (type === "all" || typeOf(item) === type) &&
       (!needle || matches(item, needle)),
   );
+  const staff = all.some((item) => item.schedulesNeeded !== null);
+  const offered = (key: string) => staff || !STAFF_ONLY.has(key);
   const manufacturers = unique(all.map((item) => item.manufacturer));
   const types = unique(
     all.filter((item) => manufacturer === "all" || item.manufacturer === manufacturer).map(typeOf),
@@ -458,7 +476,7 @@ export default function LiveFleet() {
           <Filter
             label="Status"
             value={status}
-            options={(Object.keys(STATUSES) as Status[]).map((key) => [key, STATUSES[key].label])}
+            options={(Object.keys(STATUSES) as Status[]).filter(offered).map((key) => [key, STATUSES[key].label])}
             onChange={(value) => setStatus(value as Status)}
           />
           <Filter
@@ -479,7 +497,7 @@ export default function LiveFleet() {
           <Filter
             label="Sort"
             value={sort}
-            options={(Object.keys(SORTS) as Sort[]).map((key) => [key, SORTS[key].label])}
+            options={(Object.keys(SORTS) as Sort[]).filter(offered).map((key) => [key, SORTS[key].label])}
             onChange={(value) => setSort(value as Sort)}
           />
         </div>
