@@ -1,6 +1,11 @@
+import asyncio
 import random
 import unittest
 from types import SimpleNamespace
+
+from fastapi import HTTPException
+
+from app.core.dependencies import get_current_cargo_admin, is_cargo_full_admin
 
 from app.services.cargo_generator import (
     choose_destination,
@@ -180,8 +185,25 @@ class TestCargoGeneratorHelpers(unittest.TestCase):
         p_direct = resolve_cargo_asset_path("qr_live_01.webp")
         self.assertIsNotNone(p_direct)
         self.assertEqual(p_direct.name, "qr_live_01.webp")
-        self.assertIsNone(resolve_cargo_asset_path("qr_fresh_01"))
+        self.assertIsNone(resolve_cargo_asset_path("qr_nonexistent_99"))
         self.assertIsNone(resolve_cargo_asset_path("../../etc/passwd"))
+
+
+class TestCargoAdminAccess(unittest.TestCase):
+    def test_full_admin_callsigns_allowed(self):
+        for cs in ("QRV001", "QRV002", "QRV003", "QRV004", "QRV005", " qrv005 "):
+            pilot = SimpleNamespace(callsign=cs)
+            self.assertTrue(is_cargo_full_admin(pilot))
+            result = asyncio.run(get_current_cargo_admin(pilot=pilot))
+            self.assertIs(result, pilot)
+
+    def test_other_staff_denied_full_cargo_admin(self):
+        for cs in ("QRV006", "QRV008", "QRV100", "", None):
+            pilot = SimpleNamespace(callsign=cs)
+            self.assertFalse(is_cargo_full_admin(pilot))
+            with self.assertRaises(HTTPException) as ctx:
+                asyncio.run(get_current_cargo_admin(pilot=pilot))
+            self.assertEqual(ctx.exception.status_code, 403)
 
 
 if __name__ == "__main__":

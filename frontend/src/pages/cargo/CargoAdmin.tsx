@@ -9,6 +9,7 @@ import {
 } from "@remixicon/react";
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { useAppSelector } from "@/store/hooks";
 import AdminOverviewTab from "@/components/cargo/admin/AdminOverviewTab";
 import AdminSettingsTab from "@/components/cargo/admin/AdminSettingsTab";
 import AdminAirportsTab from "@/components/cargo/admin/AdminAirportsTab";
@@ -84,7 +85,25 @@ const ADMIN_TABS: AdminTabSpec[] = [
   },
 ];
 
+const CARGO_FULL_ADMIN_CALLSIGNS = new Set([
+  "QRV001",
+  "QRV002",
+  "QRV003",
+  "QRV004",
+  "QRV005",
+]);
+
+const STAFF_ALLOWED_TABS = new Set(["airports", "tiers"]);
+
 export default function CargoAdmin() {
+  const user = useAppSelector((state) => state.auth.user);
+  const callsign = (user?.callsign ?? "").trim().toUpperCase();
+  const isFullCargoAdmin = CARGO_FULL_ADMIN_CALLSIGNS.has(callsign);
+  const visibleTabs = isFullCargoAdmin
+    ? ADMIN_TABS
+    : ADMIN_TABS.filter((tab) => STAFF_ALLOWED_TABS.has(tab.value));
+  const defaultTab = isFullCargoAdmin ? "overview" : "airports";
+
   return (
     <div className="mx-auto max-w-6xl space-y-6 px-4 py-8 sm:px-6">
       <header className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
@@ -103,17 +122,28 @@ export default function CargoAdmin() {
             </Badge>
           </div>
           <p className="mt-1 text-sm text-muted-foreground">
-            Staff control panel for all isolated{" "}
-            <span className="font-mono">cargo_v2_*</span> tables, generator rules, and fleet
-            management.
+            {isFullCargoAdmin ? (
+              <>
+                Staff control panel for all isolated{" "}
+                <span className="font-mono">cargo_v2_*</span> tables, generator rules, and fleet
+                management.
+              </>
+            ) : (
+              "Staff editor for cargo airports, product tiers, and pallet templates."
+            )}
           </p>
         </div>
       </header>
 
-      <Tabs defaultValue="overview" variant="pill" className="space-y-6">
+      <Tabs
+        key={isFullCargoAdmin ? "full" : "staff"}
+        defaultValue={defaultTab}
+        variant="pill"
+        className="space-y-6"
+      >
         <div className="overflow-x-auto pb-1">
           <TabsList className="h-auto w-max min-w-full justify-start gap-1 sm:w-auto">
-            {ADMIN_TABS.map(({ value, label, icon: Icon }) => (
+            {visibleTabs.map(({ value, label, icon: Icon }) => (
               <TabsTrigger key={value} value={value} className="gap-1.5 px-3 py-2">
                 <Icon size={16} aria-hidden="true" />
                 <span>{label}</span>
@@ -122,7 +152,7 @@ export default function CargoAdmin() {
           </TabsList>
         </div>
 
-        {ADMIN_TABS.map(({ value }) => (
+        {visibleTabs.map(({ value }) => (
           <TabsContent key={value} value={value} className="mt-0">
             {value === "overview" ? (
               <AdminOverviewTab />

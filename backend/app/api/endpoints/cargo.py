@@ -4,7 +4,11 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.cargo_database import get_cargo_db
-from app.core.dependencies import get_current_pilot, get_current_staff
+from app.core.dependencies import (
+    get_current_cargo_admin,
+    get_current_pilot,
+    get_current_staff,
+)
 from app.models.cargo_models import (
     CargoAirport,
     CargoFleet,
@@ -49,6 +53,7 @@ from app.schemas.cargo import (
     CargoWarehouseResponse,
 )
 from app.services import cargo_service
+from app.services.cargo_audit import log_cargo_admin_action
 from app.services.cargo_generator import run_generator
 from app.services.cargo_packing import kg_to_lbs
 
@@ -354,7 +359,7 @@ async def get_cargo_manifest_detail(
 # =============================================================================
 @router.get("/admin/overview", response_model=CargoAdminOverviewOut)
 async def admin_overview(
-    staff=Depends(get_current_staff),
+    staff=Depends(get_current_cargo_admin),
     db: AsyncSession = Depends(get_cargo_db),
 ):
     return await cargo_service.get_admin_overview(db)
@@ -363,30 +368,47 @@ async def admin_overview(
 @router.post("/admin/generator/run", response_model=CargoGeneratorRunOut)
 async def admin_run_generator(
     body: CargoGeneratorRunRequest | None = None,
-    staff=Depends(get_current_staff),
+    staff=Depends(get_current_cargo_admin),
     db: AsyncSession = Depends(get_cargo_db),
 ):
     req = body or CargoGeneratorRunRequest()
-    return await run_generator(
+    result = await run_generator(
         db,
         origin_icao=req.origin_icao,
         batches_override=req.batches,
         ignore_paused=req.ignore_paused,
     )
+    log_cargo_admin_action(
+        staff,
+        "Run Generator",
+        req.origin_icao or "ALL",
+        {
+            "batches": req.batches,
+            "spawned_pallets": result.get("spawned_pallets") if isinstance(result, dict) else None,
+        },
+    )
+    return result
 
 
 @router.post("/admin/cleanup/run", response_model=CargoCleanupRunOut)
 async def admin_run_cleanup(
-    staff=Depends(get_current_staff),
+    staff=Depends(get_current_cargo_admin),
     db: AsyncSession = Depends(get_cargo_db),
 ):
-    return await cargo_service.run_cleanup(db)
+    result = await cargo_service.run_cleanup(db)
+    log_cargo_admin_action(
+        staff,
+        "Run Cleanup",
+        "cargo_v2_pallets",
+        result if isinstance(result, dict) else None,
+    )
+    return result
 
 
 # Settings CRUD
 @router.get("/admin/settings", response_model=list[CargoSettingOut])
 async def admin_list_settings(
-    staff=Depends(get_current_staff),
+    staff=Depends(get_current_cargo_admin),
     db: AsyncSession = Depends(get_cargo_db),
 ):
     res = await db.execute(select(CargoSetting).order_by(CargoSetting.setting_key.asc()))
@@ -397,7 +419,7 @@ async def admin_list_settings(
 async def admin_update_setting(
     setting_key: str,
     body: CargoSettingUpdate,
-    staff=Depends(get_current_staff),
+    staff=Depends(get_current_cargo_admin),
     db: AsyncSession = Depends(get_cargo_db),
 ):
     row = (
@@ -405,10 +427,17 @@ async def admin_update_setting(
     ).scalar_one_or_none()
     if row is None:
         raise HTTPException(status_code=404, detail="Setting not found")
+    old_val = row.setting_value
     row.setting_value = body.setting_value
     row.updated_by_pilot_id = staff.id
     await db.commit()
     await db.refresh(row)
+    log_cargo_admin_action(
+        staff,
+        "Update Setting",
+        setting_key,
+        {"old": old_val, "new": body.setting_value},
+    )
     return row
 
 
@@ -443,6 +472,12 @@ async def admin_create_airport(
     db.add(ap)
     await db.commit()
     await db.refresh(ap)
+    log_cargo_admin_action(
+        staff,
+        "Create Airport",
+        ap.icao,
+        {"tier": ap.tier, "capacity": ap.pallet_capacity, "active": ap.is_active},
+    )
     return ap
 
 
@@ -458,10 +493,12 @@ async def admin_update_airport(
     ).scalar_one_or_none()
     if ap is None:
         raise HTTPException(status_code=404, detail="Airport not found")
-    for k, v in body.model_dump(exclude_unset=True).items():
+    changes = body.model_dump(exclude_unset=True)
+    for k, v in changes.items():
         setattr(ap, k, v)
     await db.commit()
     await db.refresh(ap)
+    log_cargo_admin_action(staff, "Update Airport", ap.icao, changes)
     return ap
 
 
@@ -487,10 +524,12 @@ async def admin_update_product_tier(
     ).scalar_one_or_none()
     if tier is None:
         raise HTTPException(status_code=404, detail="Product tier not found")
-    for k, v in body.model_dump(exclude_unset=True).items():
+    changes = body.model_dump(exclude_unset=True)
+    for k, v in changes.items():
         setattr(tier, k, v)
     await db.commit()
     await db.refresh(tier)
+    log_cargo_admin_action(staff, "Update Product Tier", tier.name, changes)
     return tier
 
 
@@ -518,6 +557,12 @@ async def admin_create_template(
     db.add(tpl)
     await db.commit()
     await db.refresh(tpl)
+    log_cargo_admin_action(
+        staff,
+        "Create Template",
+        tpl.display_name,
+        {"product_id": tpl.product_id, "image_id": tpl.image_id},
+    )
     return tpl
 
 
@@ -535,10 +580,12 @@ async def admin_update_template(
     ).scalar_one_or_none()
     if tpl is None:
         raise HTTPException(status_code=404, detail="Template not found")
-    for k, v in body.model_dump(exclude_unset=True).items():
+    changes = body.model_dump(exclude_unset=True)
+    for k, v in changes.items():
         setattr(tpl, k, v)
     await db.commit()
     await db.refresh(tpl)
+    log_cargo_admin_action(staff, "Update Template", tpl.display_name, changes)
     return tpl
 
 
@@ -555,14 +602,16 @@ async def admin_delete_template(
     ).scalar_one_or_none()
     if tpl is None:
         raise HTTPException(status_code=404, detail="Template not found")
+    name = tpl.display_name
     await db.delete(tpl)
     await db.commit()
+    log_cargo_admin_action(staff, "Delete Template", name)
 
 
 # Fleet CRUD
 @router.get("/admin/fleet", response_model=list[CargoFleetOut])
 async def admin_list_fleet(
-    staff=Depends(get_current_staff),
+    staff=Depends(get_current_cargo_admin),
     db: AsyncSession = Depends(get_cargo_db),
 ):
     res = await db.execute(select(CargoFleet).order_by(CargoFleet.mode.asc(), CargoFleet.registration.asc()))
@@ -572,7 +621,7 @@ async def admin_list_fleet(
 @router.post("/admin/fleet", response_model=CargoFleetOut, status_code=201)
 async def admin_create_fleet(
     body: CargoFleetCreate,
-    staff=Depends(get_current_staff),
+    staff=Depends(get_current_cargo_admin),
     db: AsyncSession = Depends(get_cargo_db),
 ):
     reg = body.registration.upper()
@@ -592,6 +641,12 @@ async def admin_create_fleet(
     db.add(fl)
     await db.commit()
     await db.refresh(fl)
+    log_cargo_admin_action(
+        staff,
+        "Create Fleet Aircraft",
+        fl.registration,
+        {"type": fl.type_icao, "mode": fl.mode, "location": fl.current_icao},
+    )
     return fl
 
 
@@ -599,7 +654,7 @@ async def admin_create_fleet(
 async def admin_update_fleet(
     fleet_id: int,
     body: CargoFleetUpdate,
-    staff=Depends(get_current_staff),
+    staff=Depends(get_current_cargo_admin),
     db: AsyncSession = Depends(get_cargo_db),
 ):
     fl = (
@@ -607,24 +662,29 @@ async def admin_update_fleet(
     ).scalar_one_or_none()
     if fl is None:
         raise HTTPException(status_code=404, detail="Aircraft not found")
-    for k, v in body.model_dump(exclude_unset=True).items():
+    changes = body.model_dump(exclude_unset=True)
+    for k, v in changes.items():
         if k == "current_icao" and v is not None:
             v = v.upper()
         setattr(fl, k, v)
     await db.commit()
     await db.refresh(fl)
+    log_cargo_admin_action(staff, "Update Fleet Aircraft", fl.registration, changes)
     return fl
 
 
 @router.post("/admin/fleet/{fleet_id}/force-release", response_model=CargoFleetOut)
 async def admin_force_release_fleet(
     fleet_id: int,
-    staff=Depends(get_current_staff),
+    staff=Depends(get_current_cargo_admin),
     db: AsyncSession = Depends(get_cargo_db),
 ):
-    return await cargo_service.release_fleet(
+    result = await cargo_service.release_fleet(
         db, fleet_id, staff.id, force=True, reason="Force-released by staff"
     )
+    reg = result.get("registration", f"#{fleet_id}") if isinstance(result, dict) else getattr(result, "registration", f"#{fleet_id}")
+    log_cargo_admin_action(staff, "Force-Release Aircraft", str(reg))
+    return result
 
 
 # Pallets CRUD
@@ -635,7 +695,7 @@ async def admin_list_pallets(
     search: str | None = None,
     page: int = Query(1, ge=1),
     page_size: int = Query(50, ge=1, le=200),
-    staff=Depends(get_current_staff),
+    staff=Depends(get_current_cargo_admin),
     db: AsyncSession = Depends(get_cargo_db),
 ):
     query = select(CargoPallet)
@@ -679,7 +739,7 @@ async def admin_list_pallets(
 async def admin_update_pallet(
     pallet_id: str,
     body: CargoPalletAdminUpdate,
-    staff=Depends(get_current_staff),
+    staff=Depends(get_current_cargo_admin),
     db: AsyncSession = Depends(get_cargo_db),
 ):
     p = (
@@ -687,19 +747,21 @@ async def admin_update_pallet(
     ).scalar_one_or_none()
     if p is None:
         raise HTTPException(status_code=404, detail="Pallet not found")
-    for k, v in body.model_dump(exclude_unset=True).items():
+    changes = body.model_dump(exclude_unset=True)
+    for k, v in changes.items():
         if k == "current_icao" and v is not None:
             v = v.upper()
         setattr(p, k, v)
     await db.commit()
     await db.refresh(p)
+    log_cargo_admin_action(staff, "Update Pallet", pallet_id, changes)
     return cargo_service.serialize_pallet(p)
 
 
 @router.delete("/admin/pallets/{pallet_id}", status_code=204)
 async def admin_delete_pallet(
     pallet_id: str,
-    staff=Depends(get_current_staff),
+    staff=Depends(get_current_cargo_admin),
     db: AsyncSession = Depends(get_cargo_db),
 ):
     p = (
@@ -709,6 +771,7 @@ async def admin_delete_pallet(
         raise HTTPException(status_code=404, detail="Pallet not found")
     await db.delete(p)
     await db.commit()
+    log_cargo_admin_action(staff, "Delete Pallet", pallet_id)
 
 
 # Manifests Viewer
@@ -717,7 +780,7 @@ async def admin_list_manifests(
     status: str | None = None,
     fleet_id: int | None = None,
     limit: int = Query(50, ge=1, le=200),
-    staff=Depends(get_current_staff),
+    staff=Depends(get_current_cargo_admin),
     db: AsyncSession = Depends(get_cargo_db),
 ):
     query = select(CargoManifest)

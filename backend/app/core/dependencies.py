@@ -62,6 +62,28 @@ async def is_staff(db: AsyncSession, pilot) -> bool:
     return result.scalar_one_or_none() is not None
 
 
+CARGO_FULL_ADMIN_CALLSIGNS = frozenset(
+    {"QRV001", "QRV002", "QRV003", "QRV004", "QRV005"}
+)
+
+
+def is_cargo_full_admin(pilot) -> bool:
+    clean_callsign = (getattr(pilot, "callsign", None) or "").strip().upper()
+    return clean_callsign in CARGO_FULL_ADMIN_CALLSIGNS
+
+
+async def get_current_cargo_admin(
+    pilot=Depends(get_current_pilot),
+):
+    if is_cargo_full_admin(pilot):
+        return pilot
+
+    raise HTTPException(
+        status_code=status.HTTP_403_FORBIDDEN,
+        detail="Cargo full admin access required (QRV001–QRV005)",
+    )
+
+
 async def get_current_staff(
     pilot=Depends(get_current_pilot),
     db: AsyncSession = Depends(get_db),
