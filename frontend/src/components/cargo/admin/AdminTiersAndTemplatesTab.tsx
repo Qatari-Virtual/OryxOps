@@ -48,6 +48,7 @@ import { getCargoAssetUrl } from "@/store/api/cargoApi";
 import {
   useCreateCargoTemplateMutation,
   useDeleteCargoTemplateMutation,
+  useListCargoAssetsQuery,
   useListCargoProductTiersQuery,
   useListCargoTemplatesQuery,
   useUpdateCargoProductTierMutation,
@@ -173,6 +174,7 @@ export default function AdminTiersAndTemplatesTab() {
     isError: templatesError,
     refetch: refetchTemplates,
   } = useListCargoTemplatesQuery();
+  const { data: cargoAssets = [] } = useListCargoAssetsQuery();
 
   const [updateTier] = useUpdateCargoProductTierMutation();
   const [createTemplate, { isLoading: isCreatingTemplate }] =
@@ -943,22 +945,62 @@ export default function AdminTiersAndTemplatesTab() {
                 </Select>
               </div>
 
-              <div className="space-y-1.5">
+              <div className="space-y-1.5 sm:col-span-2">
                 <label
                   htmlFor="tpl-image-id"
                   className="block text-xs font-semibold text-muted-foreground"
                 >
-                  Image ID
+                  Image ID / Asset File
                 </label>
                 <Input
                   id="tpl-image-id"
                   mono
-                  placeholder="e.g. qr_aerospace_01"
+                  placeholder="e.g. qr_aerospace_01.webp"
                   value={templateForm.image_id}
                   onChange={(e) =>
                     setTemplateForm((f) => ({ ...f, image_id: e.target.value }))
                   }
                 />
+                {cargoAssets.length > 0 && (
+                  <div className="pt-1.5">
+                    <p className="mb-1.5 text-[11px] font-medium text-muted-foreground">
+                      Pick from <span className="font-mono">backend/app/assets/cargo/</span>:
+                    </p>
+                    <div className="grid max-h-40 grid-cols-3 gap-2 overflow-y-auto rounded-lg border border-border bg-muted/30 p-2 sm:grid-cols-4">
+                      {cargoAssets.map((asset) => {
+                        const selected =
+                          templateForm.image_id === asset.filename ||
+                          templateForm.image_id === asset.image_id;
+                        return (
+                          <button
+                            key={asset.filename}
+                            type="button"
+                            onClick={() =>
+                              setTemplateForm((f) => ({
+                                ...f,
+                                image_id: asset.filename,
+                              }))
+                            }
+                            className={`flex flex-col items-center gap-1 rounded-lg border p-1.5 text-center transition-colors ${
+                              selected
+                                ? "border-primary bg-primary/10 ring-1 ring-primary"
+                                : "border-border bg-card hover:border-primary/50"
+                            }`}
+                          >
+                            <img
+                              src={getCargoAssetUrl(asset.filename)}
+                              alt={asset.filename}
+                              className="h-12 w-12 object-contain"
+                            />
+                            <span className="w-full truncate font-mono text-[10px] text-foreground">
+                              {asset.filename}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
               </div>
 
               <div className="space-y-1.5">

@@ -146,7 +146,7 @@ Single shared pool of **all** pallets (both active and recently finished). A cle
 | `pallet_id` | `VARCHAR(32)` | NO | — | **PRIMARY KEY** | Unique ID (`<id_prefix><7 digits>`, e.g., `Qrlive1000001`). |
 | `product_id` | `SMALLINT UNSIGNED` | NO | — | FK → `cargo_v2_product_tiers(id)` | Product tier for this pallet. |
 | `template_id` | `INT UNSIGNED` | YES | `NULL` | FK → `cargo_v2_pallet_templates(id)` | Optional template linking to specific item name & image. |
-| `image_id` | `VARCHAR(64)` | NO | — | — | Image ID mapped in `backend/app/assets/cargo/` (copied from template or tier). |
+| `image_id` | `VARCHAR(64)` | NO | — | — | Filename (e.g., `qr_drive_01.webp`) or stem (`qr_drive_01`) inside `backend/app/assets/cargo/`. No JSON map needed. |
 | `origin_icao` | `CHAR(4)` | NO | — | INDEX | Airport where the pallet originally spawned. |
 | `current_icao` | `CHAR(4)` | YES | `NULL` | INDEX | 4-letter airport ICAO when at a warehouse (`OPEN`/`RESERVED`), or `NULL` when loaded on a deck (`IN_PLANE`). |
 | `current_fleet_id` | `INT UNSIGNED` | YES | `NULL` | FK → `cargo_v2_fleet(id)` | Aircraft holding this pallet when `status = 'IN_PLANE'`. |
@@ -319,7 +319,7 @@ Lookup table of individual cargo item names connected to a product tier and imag
 | `id` | `INT UNSIGNED` | NO | AUTO_INCREMENT | **PRIMARY KEY** | Template ID. |
 | `product_id` | `SMALLINT UNSIGNED` | NO | — | FK → `cargo_v2_product_tiers(id)` | Parent product tier (e.g., `QR Live`, `QR Aerospace`). |
 | `display_name` | `VARCHAR(100)` | NO | — | — | Specific item name (e.g., `Rolls-Royce Trent 7000`, `Dutch Cut Flowers`). |
-| `image_id` | `VARCHAR(64)` | NO | — | — | Image ID mapped to `backend/app/assets/cargo/` assets. |
+| `image_id` | `VARCHAR(64)` | NO | — | — | Filename (e.g., `qr_drive_01.webp`) or stem (`qr_drive_01`) picked from `backend/app/assets/cargo/` in Cargo Admin. |
 | `deck_rule` | `ENUM('ANY', 'MAIN_ONLY')` | YES | `NULL` | — | Optional override (`NULL` = inherit from `cargo_v2_product_tiers`). |
 | `slots_required` | `TINYINT UNSIGNED` | YES | `NULL` | — | Optional override (`NULL` = inherit from tier). |
 | `min_weight_kg` | `SMALLINT UNSIGNED` | YES | `NULL` | — | Optional override (`NULL` = inherit from tier). |

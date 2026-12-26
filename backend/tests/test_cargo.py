@@ -177,6 +177,9 @@ class TestCargoGeneratorHelpers(unittest.TestCase):
         p = resolve_cargo_asset_path("qr_live_01")
         self.assertIsNotNone(p)
         self.assertEqual(p.name, "qr_live_01.webp")
+        p_direct = resolve_cargo_asset_path("qr_live_01.webp")
+        self.assertIsNotNone(p_direct)
+        self.assertEqual(p_direct.name, "qr_live_01.webp")
         self.assertIsNone(resolve_cargo_asset_path("qr_fresh_01"))
         self.assertIsNone(resolve_cargo_asset_path("../../etc/passwd"))
 

@@ -34,7 +34,38 @@ from app.services.cargo_packing import (
 )
 
 CARGO_ASSETS_DIR = Path(__file__).resolve().parents[1] / "assets" / "cargo"
-CARGO_ASSETS_JSON = CARGO_ASSETS_DIR / "cargo_assets.json"
+_ALLOWED_ASSET_EXTS = (".webp", ".png", ".jpg", ".jpeg")
+
+
+def list_cargo_assets() -> list[dict[str, str]]:
+    """List all image files directly in backend/app/assets/cargo/ (no JSON manifest needed)."""
+    if not CARGO_ASSETS_DIR.exists():
+        return []
+    items: list[dict[str, str]] = []
+    for path in sorted(CARGO_ASSETS_DIR.iterdir()):
+        if not path.is_file() or path.suffix.lower() not in _ALLOWED_ASSET_EXTS:
+            continue
+        items.append({"filename": path.name, "image_id": path.stem})
+    return items
+
+
+def resolve_cargo_asset_path(image_id: str) -> Path | None:
+    """Resolve an image_id (bare stem like 'qr_drive_01' OR filename like 'qr_drive_01.webp')."""
+    if not image_id or "/" in image_id or "\\" in image_id or ".." in image_id:
+        return None
+    if not CARGO_ASSETS_DIR.exists():
+        return None
+
+    base_dir = CARGO_ASSETS_DIR.resolve()
+    direct = (base_dir / image_id).resolve()
+    if direct.parent == base_dir and direct.is_file() and direct.suffix.lower() in _ALLOWED_ASSET_EXTS:
+        return direct
+
+    for ext in _ALLOWED_ASSET_EXTS:
+        candidate = (base_dir / f"{image_id}{ext}").resolve()
+        if candidate.parent == base_dir and candidate.is_file():
+            return candidate
+    return None
 
 
 def serialize_pallet(pallet: CargoPallet) -> dict[str, Any]:
@@ -73,19 +104,6 @@ def serialize_pallet(pallet: CargoPallet) -> dict[str, Any]:
         "created_at": pallet.created_at,
         "updated_at": pallet.updated_at,
     }
-
-
-def resolve_cargo_asset_path(image_id: str) -> Path | None:
-    if not CARGO_ASSETS_JSON.exists():
-        return None
-    data = json.loads(CARGO_ASSETS_JSON.read_text(encoding="utf-8"))
-    entry = data.get("assets", {}).get(image_id)
-    if not entry or not entry.get("file"):
-        return None
-    candidate = (CARGO_ASSETS_DIR / entry["file"]).resolve()
-    if candidate.parent != CARGO_ASSETS_DIR.resolve() or not candidate.exists():
-        return None
-    return candidate
 
 
 async def _get_active_manifest_for_fleet(
