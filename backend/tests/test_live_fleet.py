@@ -18,6 +18,7 @@ from app.schemas.telemetry import (
     LiveFleetData,
     OrganizationScheduleData,
     PilotData,
+    RefreshData,
     ScheduleCrewData,
     StoppedAircraft,
     StoppedFleetData,
@@ -288,6 +289,28 @@ class LiveFleetTests(unittest.TestCase):
             {"A7-OUT": 5, "A7-FULL": 0, "A7-NONE": 6},
         )
         self.assertEqual({item["schedules_needed"] for item in pilot.values()}, {None})
+
+    def test_only_staff_can_ask_for_fresh_data(self):
+        gate = SimpleNamespace(
+            refresh_fleet=AsyncMock(return_value=RefreshData(refreshed=True, retry_after_seconds=30))
+        )
+
+        def post(db):
+            app = FastAPI()
+            app.include_router(fleet_ops_router)
+            app.dependency_overrides[get_current_pilot] = lambda: SimpleNamespace(id=1, callsign="QRV500")
+            app.dependency_overrides[get_db] = lambda: db
+            app.dependency_overrides[get_oryxgate_client] = lambda: gate
+            return TestClient(app).post("/v1/fleet/refresh")
+
+        self.assertEqual(post(FakeAsyncDB()).status_code, 403)
+        gate.refresh_fleet.assert_not_awaited()
+
+        response = post(FakeAsyncDB(StaffRole=[SimpleNamespace()]))
+
+        self.assertEqual(response.json(), {"refreshed": True, "retry_after_seconds": 30})
+        gate.refresh_fleet.side_effect = OryxGateError("down")
+        self.assertEqual(post(FakeAsyncDB(StaffRole=[SimpleNamespace()])).status_code, 502)
 
     def test_gateway_error_is_a_bad_gateway(self):
         response, gate = get_live([])
