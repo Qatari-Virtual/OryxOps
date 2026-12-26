@@ -198,6 +198,8 @@ export default function AdminTiersAndTemplatesTab() {
   const [modalError, setModalError] = useState<string | null>(null);
   const [confirmDeleteTarget, setConfirmDeleteTarget] =
     useState<CargoPalletTemplateOut | null>(null);
+  const [previewTarget, setPreviewTarget] =
+    useState<CargoPalletTemplateOut | null>(null);
 
   const [feedback, setFeedback] = useState<{
     kind: "success" | "error";
@@ -793,10 +795,18 @@ export default function AdminTiersAndTemplatesTab() {
                       <TableRow key={tpl.id}>
                         <TableCell>
                           <div className="flex items-center gap-3">
-                            <TemplateThumbnail
-                              imageId={tpl.image_id}
-                              alt={tpl.display_name}
-                            />
+                            <button
+                              type="button"
+                              onClick={() => setPreviewTarget(tpl)}
+                              className="cursor-zoom-in rounded-lg focus:outline-none focus:ring-2 focus:ring-ring"
+                              aria-label={`Preview ${tpl.display_name} image`}
+                              title="Click to enlarge"
+                            >
+                              <TemplateThumbnail
+                                imageId={tpl.image_id}
+                                alt={tpl.display_name}
+                              />
+                            </button>
                             <div>
                               <div className="font-semibold text-foreground">
                                 {tpl.display_name}
@@ -889,7 +899,7 @@ export default function AdminTiersAndTemplatesTab() {
 
       {/* Add / Edit Template Dialog */}
       <Dialog open={isTemplateModalOpen} onOpenChange={setIsTemplateModalOpen}>
-        <DialogContent>
+        <DialogContent className="sm:max-w-2xl">
           <DialogHeader>
             <DialogTitle>
               {editingTemplate ? "Edit Pallet Template" : "Add Pallet Template"}
@@ -1154,6 +1164,34 @@ export default function AdminTiersAndTemplatesTab() {
               </Button>
             </DialogFooter>
           </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* Large Image Preview Dialog */}
+      <Dialog
+        open={Boolean(previewTarget)}
+        onOpenChange={(open) => {
+          if (!open) setPreviewTarget(null);
+        }}
+      >
+        <DialogContent className="sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle>{previewTarget?.display_name}</DialogTitle>
+            <DialogDescription>
+              {previewTarget
+                ? `${tierMap.get(previewTarget.product_id)?.name ?? `Tier #${previewTarget.product_id}`} • ${previewTarget.image_id}`
+                : ""}
+            </DialogDescription>
+          </DialogHeader>
+          {previewTarget && (
+            <div className="flex items-center justify-center rounded-xl border border-border bg-white p-4">
+              <img
+                src={`/api/cargo/assets/${encodeURIComponent(previewTarget.image_id)}`}
+                alt={previewTarget.display_name}
+                className="max-h-[65vh] w-full max-w-md object-contain"
+              />
+            </div>
+          )}
         </DialogContent>
       </Dialog>
 
