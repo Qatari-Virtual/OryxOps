@@ -1186,7 +1186,7 @@ export default function AdminTiersAndTemplatesTab() {
           {previewTarget && (
             <div className="flex items-center justify-center rounded-xl border border-border bg-white p-4">
               <img
-                src={`/api/cargo/assets/${encodeURIComponent(previewTarget.image_id)}`}
+                src={getCargoAssetUrl(previewTarget.image_id)}
                 alt={previewTarget.display_name}
                 className="max-h-[65vh] w-full max-w-md object-contain"
               />
