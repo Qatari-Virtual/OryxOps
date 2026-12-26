@@ -21,7 +21,7 @@ from app.services.assignment import (
     release_airframe,
 )
 from app.services.my_assignment import MyAssignmentResponse, get_my_assignment
-from app.services.availability import AvailableFleetResponse, get_available_fleet
+from app.services.live_fleet import LiveFleetResponse, get_live_fleet_overview
 from app.services.oryxgate import OryxGateClient, OryxGateError, OryxGateTimeoutError
 
 router = APIRouter(prefix="/v1/fleet", tags=["fleet-ops"])
@@ -33,34 +33,19 @@ async def get_oryxgate_client() -> AsyncIterator[OryxGateClient]:
         yield client
 
 
-@router.get("/available", response_model=AvailableFleetResponse)
-async def list_available_fleet(
-    category: str | None = Query(default=None, description="Widebody, Narrowbody, or Cargo"),
-    search: str | None = Query(default=None, description="Filter by registration or ICAO code"),
-    hub: str | None = Query(default=None, description="Filter by hub airport ICAO (e.g. OTHH)"),
-    _pilot: Pilot = Depends(get_current_pilot),
+@router.get("/live", response_model=LiveFleetResponse)
+async def list_live_fleet(
+    pilot: Pilot = Depends(get_current_pilot),
     db: AsyncSession = Depends(get_db),
     oryxgate: OryxGateClient = Depends(get_oryxgate_client),
-) -> AvailableFleetResponse:
-    """Return aircraft whose next scheduled route is unclaimed, plus recently released TOD airframes."""
+) -> LiveFleetResponse:
+    """Every airframe: where it is, how long for, and who holds its flights."""
     try:
-        return await get_available_fleet(
-            db,
-            oryxgate,
-            category=category,
-            search=search,
-            hub=hub,
-        )
+        return await get_live_fleet_overview(db, oryxgate, pilot)
     except OryxGateTimeoutError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_504_GATEWAY_TIMEOUT,
-            detail=str(exc),
-        ) from exc
+        raise HTTPException(status_code=status.HTTP_504_GATEWAY_TIMEOUT, detail=str(exc)) from exc
     except OryxGateError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_502_BAD_GATEWAY,
-            detail=str(exc),
-        ) from exc
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
 
 
 @router.get("/my-assignment", response_model=MyAssignmentResponse)

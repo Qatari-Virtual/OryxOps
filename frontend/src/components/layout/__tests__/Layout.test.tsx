@@ -17,8 +17,7 @@ vi.mock("../../../api/client", () => ({
 const PILOT_NAV = [
   ["My Scheduled Flights", "/"],
   ["Available Fleet", "/fleet"],
-  ["Routes & Book", "/bookings"],
-  ["Live Ops", "/operations"],
+  ["Live Fleet", "/live-fleet"],
   ["Cargo Fleet", "/cargo"],
   ["Warehouse", "/cargo/warehouse"],
 ];
@@ -71,7 +70,7 @@ afterEach(() => {
 });
 
 describe("Layout desktop navigation", () => {
-  it("shows pilots only the four MVP routes, each with an icon", () => {
+  it("shows pilots only the pilot routes, each with an icon", () => {
     renderLayout();
     expect(navEntries(desktopNav())).toEqual(PILOT_NAV);
     for (const link of within(desktopNav()).getAllByRole("link")) {
@@ -96,8 +95,7 @@ describe("Layout desktop navigation", () => {
     ["/", "My Scheduled Flights"],
     ["/fleet", "Available Fleet"],
     ["/fleet/12", "Available Fleet"],
-    ["/bookings", "Routes & Book"],
-    ["/operations", "Live Ops"],
+    ["/live-fleet", "Live Fleet"],
     ["/admin/track", "Guard Console"],
   ])("marks only the matching item active on %s", (path, label) => {
     renderLayout({ user: { ...pilot, is_admin: true }, path });
@@ -135,9 +133,9 @@ describe("Layout mobile drawer", () => {
   it("closes after navigating and activates the chosen route", async () => {
     renderLayout();
     const drawer = await openDrawer();
-    fireEvent.click(within(drawer).getByRole("link", { name: "Routes & Book" }));
+    fireEvent.click(within(drawer).getByRole("link", { name: "Live Fleet" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-    expect(within(desktopNav()).getByRole("link", { name: "Routes & Book" })).toHaveAttribute(
+    expect(within(desktopNav()).getByRole("link", { name: "Live Fleet" })).toHaveAttribute(
       "aria-current",
       "page",
     );

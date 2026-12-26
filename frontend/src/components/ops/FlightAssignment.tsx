@@ -64,7 +64,7 @@ export function formatDuration(seconds: number): string {
 }
 
 /** Estimates from the route time alone; see docs/design-system-spec.md §4.4. */
-function flightPhases(seconds: number) {
+export function flightPhases(seconds: number) {
   const total = Math.round(seconds / 60);
   const climb = Math.min(25, Math.round(total * 0.25));
   const descent = Math.min(30, Math.round(total * 0.3));
@@ -184,7 +184,7 @@ export function LandingTimeline({ seconds }: { seconds: number }) {
   );
 }
 
-function Timeline({
+export function Timeline({
   seconds,
   progress,
   airborne,

@@ -191,7 +191,7 @@ Sprint 7 pages and widgets share one set of domain types (`TASK-6.10`). They are
 
 | Domain type | API model | Endpoint |
 | :--- | :--- | :--- |
-| `AvailableAircraft` | `AvailableAircraftOut` | `GET /api/v1/fleet/available` |
+| `AvailableAircraft` | `AvailableAircraftOut` | `GET /api/v1/fleet/live` (entries with `trips`) |
 | `ActiveBooking`, `RouteLeg` | `BookingOut`, one per leg (`bookingsApi`) | `GET /api/bookings?pilot_id=` |
 | `LiveFlightTelemetry` | `LiveTelemetryFlight` | `GET /api/v1/telemetry/live` |
 | `ACARSEvent` | `AcarsLogEntry` | `GET /api/v1/telemetry/acars/{callsign}` |
@@ -199,7 +199,7 @@ Sprint 7 pages and widgets share one set of domain types (`TASK-6.10`). They are
 
 Fields the frontend must derive, because no endpoint returns them:
 
-- `GET /fleet/available` follows Oryxie and reads OryxGate (`/fleet/live`, `/fleet/stopped`, `/fleet/schedules`); the database only adds aircraft type, livery and route duration. It lists flights stopped in the air for 6 hours or more that nobody has taken over yet, then every aircraft on the ground with `trips`: a chain of connected routes with no crew, up to the first that reaches the hub or returns to where it started (usually 2 legs, cargo can be 4, at most 6). A chain that never gets back is not offered. Unlike Oryxie, cargo rotations are not split into pairs. Flying aircraft and retired registrations (`A7BFC`) are left out.
+- `GET /fleet/live` serves both fleet pages. It fills `trips` following Oryxie and reads OryxGate (`/fleet/live`, `/fleet/stopped`, `/fleet/schedules`); the database only adds aircraft type, livery and route duration. A flight stopped in the air for 6 hours or more that nobody has taken over yet has one trip, its current flight. An aircraft on the ground has `trips`: a chain of connected routes with no crew, up to the first that reaches the hub or returns to where it started (usually 2 legs, cargo can be 4, at most 6). A chain that never gets back is not offered. Unlike Oryxie, cargo rotations are not split into pairs. Flying aircraft have none, and retired registrations (`A7BFC`) are left out.
 - `POST /fleet/{registration}/claim` with `schedule_ids` adds the pilot to the crew of every leg of one offered trip, or of none. It writes no local booking. A rate limit of up to 35 s from OryxGate is waited out once; a longer one returns `429`.
 - `POST /fleet/{registration}/takeover` checks the 6 hours and calls OryxGate's takeover, which replaces the flight's crew.
 - Not yet covered: OryxGate cannot reorder an aircraft's schedules, so a picked trip is not moved ahead of unclaimed ones as Oryxie does.
@@ -272,3 +272,14 @@ The backend runs no background sync against Infinite Flight: the former 60 s tra
 ## 5. Next Steps for Planning
 
 When the UI component design system and showcase page are fully established and verified, a formal specification phase for the **OryxOps Core Backend & Oryxie Migration** will be launched, referencing the domain requirements laid out in this document.
+
+## Live Fleet overview (TASK-7.6)
+
+`GET /api/v1/fleet/live` lists every airframe (retired ones left out). Live Fleet shows them all, view only; Available Fleet shows those with `trips`.
+
+- **Live state and schedules** come from OryxGate (`/fleet/live`, `/fleet/stopped`, `/fleet/schedules`). The airport of a parked aircraft is the nearest airport (within 10 km) to its last position.
+- **Position:** on the ground it is `hub` or `away`; in the air `inbound` when the current flight ends at its hub, `outbound` when it starts there, else `enroute`. Hubs are per registration, as in Oryxie.
+- **Time on the ground:** OryxGate `on_ground_since`.
+- **Claim not yet flown:** read from `if_ground_takeoff_monitor_state`, which Oryxie's takeoff window monitor writes for every parked aircraft with a crew (6 h at a hub, 12 h elsewhere). As in Oryxie, the window starts at the later of `assigned_since` and `on_ground_since`. No row (the monitor has not seen it yet) means no time is shown. This page only reads the table.
+- **Who booked:** schedule crew from OryxGate, shown as the Crew Center callsign and name matched on the Infinite Flight user id.
+- **Departure times:** Infinite Flight schedules have none, so the takeoff deadline is the only "when".
