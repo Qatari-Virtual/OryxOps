@@ -18,6 +18,7 @@ import {
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { cn } from "@/lib/utils";
 import { useAppSelector } from "../../store/hooks";
+import { hasPilotAccess as checkPilotAccess, isExecutive as checkIsExecutive, isStaff as checkIsStaff } from "../../lib/access";
 import { signOut } from "../../lib/sso";
 import { useCurrency } from "../../hooks/useCurrency";
 import { api } from "../../api/client";
@@ -81,8 +82,8 @@ interface SidebarContentProps {
 }
 
 function SidebarContent({ user, theme, navLabel, collapsed = false }: SidebarContentProps) {
-  const isStaff = Boolean(user?.is_executive || user?.is_admin);
-  const hasPilotAccess = isStaff || Boolean(user?.has_pilot_access);
+  const isStaff = checkIsStaff(user);
+  const hasPilotAccess = checkPilotAccess(user);
   const logoTone = theme === "dark" ? "white" : "colored";
 
   return (
@@ -223,11 +224,7 @@ export default function Layout() {
     }
   };
 
-  const isExecutive = Boolean(
-    user?.is_executive ||
-    user?.is_admin ||
-    ["QRV001", "QRV002", "QRV003", "QRV004"].includes(user?.callsign?.toUpperCase() || "")
-  );
+  const isExecutive = checkIsExecutive(user);
 
   const [sidebarCollapsed, setSidebarCollapsed] = useState(() => {
     return localStorage.getItem("sidebar_collapsed") === "true";

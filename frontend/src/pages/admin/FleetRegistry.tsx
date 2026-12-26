@@ -27,11 +27,12 @@ const visibilityColor: Record<number, string> = {
   2: "bg-yellow-100 text-yellow-700",
 };
 
+import { isStaff as checkIsStaff } from "../../lib/access";
 export default function FleetRegistry() {
   const dispatch = useAppDispatch();
   const { airframes, types } = useAppSelector((s) => s.aircraft);
   const { currentPilot } = useAppSelector((s) => s.pilot);
-  const isStaff = useAppSelector((s) => Boolean(s.auth.user?.is_admin || s.auth.user?.is_executive));
+  const isStaff = useAppSelector((s) => checkIsStaff(s.auth.user));
 
   const [ifData, setIfData] = useState<Map<number, IfFleetEntry>>(new Map());
   const [ifError, setIfError] = useState<string | null>(null);

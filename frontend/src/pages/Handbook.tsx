@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { useAppSelector } from "../store/hooks";
+import { isExecutive as checkIsExecutive } from "../lib/access";
 import { api } from "../api/client";
 
 export interface HandbookSection {
@@ -163,12 +164,7 @@ export default function Handbook() {
   const { sectionId } = useParams();
   const user = useAppSelector((state: any) => state.auth.user);
   
-  // Executive check: Call-sign QRV001..QRV004 or is_executive or is_admin flag
-  const isExecutive = Boolean(
-    user?.is_executive ||
-    user?.is_admin ||
-    ["QRV001", "QRV002", "QRV003", "QRV004"].includes(user?.callsign?.toUpperCase() || "")
-  );
+  const isExecutive = checkIsExecutive(user);
 
   const [data, setData] = useState<HandbookData>(DEFAULT_HANDBOOK);
   const [loading, setLoading] = useState<boolean>(true);
