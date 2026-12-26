@@ -1,0 +1,551 @@
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { configureStore } from "@reduxjs/toolkit";
+import { Provider } from "react-redux";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import authReducer from "@/store/slices/authSlice";
+import { oryxOpsApi } from "@/store/api/oryxOpsApi";
+import type {
+  CargoDeckOut,
+  CargoFleetOut,
+  CargoManifestDetailOut,
+  CargoManifestOut,
+  CargoPalletOut,
+} from "@/types/cargo";
+import CargoDispatch from "../CargoDispatch";
+
+function jsonResponse(data: unknown, status = 200): Response {
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: { "Content-Type": "application/json" },
+  });
+}
+
+function getRequestUrl(input: RequestInfo | URL): string {
+  return typeof input === "string"
+    ? input
+    : input instanceof URL
+      ? input.toString()
+      : input.url;
+}
+
+function getRequestMethod(input: RequestInfo | URL, init?: RequestInit): string {
+  if (init?.method) return init.method.toUpperCase();
+  if (typeof Request !== "undefined" && input instanceof Request) {
+    return input.method.toUpperCase();
+  }
+  return "GET";
+}
+
+async function getRequestBody(
+  input: RequestInfo | URL,
+  init?: RequestInit,
+): Promise<Record<string, unknown>> {
+  if (typeof init?.body === "string") {
+    return JSON.parse(init.body) as Record<string, unknown>;
+  }
+  if (typeof Request !== "undefined" && input instanceof Request) {
+    const text = await input.clone().text();
+    return text ? (JSON.parse(text) as Record<string, unknown>) : {};
+  }
+  return {};
+}
+
+const MAIN_SLOTS = Array.from(
+  { length: 27 },
+  (_, i) => `MD-${String(i + 1).padStart(2, "0")}`,
+);
+const LOWER_SLOTS = Array.from(
+  { length: 10 },
+  (_, i) => `LD-${String(i + 1).padStart(2, "0")}`,
+);
+
+function makeInitialState() {
+  const fleet: CargoFleetOut = {
+    id: 1,
+    registration: "A7-BFA",
+    type_icao: "B77F",
+    mode: "LIVE",
+    live_aircraft_id: "3fde48c3-14ee-440a-ade7-224b44c1ec83",
+    current_icao: "OTHH",
+    status: "CLAIMED",
+    claimed_by_pilot_id: 42,
+    claimed_by_copilot_id: null,
+    claimed_at: "2026-12-26T10:00:00Z",
+    claim_expires_at: "2099-12-26T22:00:00Z",
+    profile: {
+      type_icao: "B77F",
+      display_name: "Boeing 777F",
+      main_deck_slots: 27,
+      lower_deck_slots: 10,
+      max_payload_kg: 102000,
+      max_range_nm: 4970,
+      is_active: true,
+    },
+    live_status: null,
+  };
+
+  let manifest: CargoManifestOut = {
+    id: 10,
+    schedule_id: "QR8102",
+    fleet_id: 1,
+    mode: "LIVE",
+    departure_pilot_id: 42,
+    arrival_pilot_id: 42,
+    origin_icao: "OTHH",
+    destination_icao: "EBLG",
+    status: "LOADING",
+    total_pallets: 0,
+    total_weight_kg: 0,
+    has_notoc: false,
+    landing_fpm: null,
+    departure_pirep_id: null,
+    arrival_pirep_id: null,
+    departed_at: null,
+    arrived_at: null,
+    created_at: "2026-12-26T10:00:00Z",
+    updated_at: "2026-12-26T10:00:00Z",
+  };
+
+  let pallets: CargoPalletOut[] = [
+    {
+      pallet_id: "Qrlive1000001",
+      product_id: 9,
+      tier_name: "QR LIVE",
+      id_prefix: "Qrlive",
+      template_id: 1,
+      display_name: "Equine Air Stall",
+      image_id: "qr_live_01",
+      origin_icao: "OTHH",
+      current_icao: "OTHH",
+      current_fleet_id: null,
+      current_slot_code: null,
+      destination_icao: "OMDB",
+      weight_kg: 3200,
+      slots_required: 1,
+      effective_deck_rule: "MAIN_ONLY",
+      notoc_code: "AVI",
+      is_q_prime: false,
+      is_dangerous_goods: false,
+      status: "RESERVED",
+      reserved_by_pilot_id: 42,
+      reserved_expires_at: "2099-12-26T22:00:00Z",
+      current_manifest_id: null,
+      expires_at: null,
+      delivered_at: null,
+      created_at: "2026-12-26T09:00:00Z",
+      updated_at: "2026-12-26T09:00:00Z",
+    },
+    {
+      pallet_id: "Qrpharma200014",
+      product_id: 2,
+      tier_name: "QR PHARMA",
+      id_prefix: "Qrpharma",
+      template_id: 2,
+      display_name: "Cold Chain Vaccines",
+      image_id: "qr_pharma_01",
+      origin_icao: "OTHH",
+      current_icao: "OTHH",
+      current_fleet_id: null,
+      current_slot_code: null,
+      destination_icao: "EBLG",
+      weight_kg: 2400,
+      slots_required: 1,
+      effective_deck_rule: "ANY",
+      notoc_code: null,
+      is_q_prime: true,
+      is_dangerous_goods: false,
+      status: "OPEN",
+      reserved_by_pilot_id: null,
+      reserved_expires_at: null,
+      current_manifest_id: null,
+      expires_at: null,
+      delivered_at: null,
+      created_at: "2026-12-26T09:00:00Z",
+      updated_at: "2026-12-26T09:00:00Z",
+    },
+  ];
+
+  const getDeck = (): CargoDeckOut => {
+    const loaded = pallets.filter((p) => p.status === "IN_PLANE" && p.current_fleet_id === 1);
+    const totalWeightKg = loaded.reduce((acc, p) => acc + p.weight_kg, 0);
+    const hasNotoc = loaded.some((p) => p.is_dangerous_goods || Boolean(p.notoc_code));
+    manifest = {
+      ...manifest,
+      total_pallets: loaded.length,
+      total_weight_kg: totalWeightKg,
+      has_notoc: hasNotoc,
+    };
+    return {
+      fleet,
+      manifest,
+      main_deck_slots: MAIN_SLOTS,
+      lower_deck_slots: LOWER_SLOTS,
+      loaded_pallets: loaded,
+      total_weight_kg: totalWeightKg,
+      total_weight_lbs: Math.round(totalWeightKg * 2.20462),
+      max_payload_kg: 102000,
+      has_notoc: hasNotoc,
+    };
+  };
+
+  const getManifestDetail = (): CargoManifestDetailOut => {
+    const loaded = pallets.filter((p) => p.status === "IN_PLANE" && p.current_fleet_id === 1);
+    const items = loaded.map((p, idx) => ({
+      id: idx + 1,
+      manifest_id: manifest.id,
+      pallet_id: p.pallet_id,
+      slot_code: p.current_slot_code ?? "MD-01",
+      slots_required: p.slots_required,
+      unloaded_action: "ONBOARD" as const,
+      landing_check: "PENDING" as const,
+      created_at: p.created_at,
+    }));
+    const notocIds = new Set(
+      loaded.filter((p) => p.is_dangerous_goods || Boolean(p.notoc_code)).map((p) => p.pallet_id),
+    );
+    return {
+      ...manifest,
+      items,
+      notoc_items: items.filter((item) => notocIds.has(item.pallet_id)),
+      total_weight_lbs: Math.round(manifest.total_weight_kg * 2.20462),
+    };
+  };
+
+  return {
+    fleet,
+    getManifest: () => manifest,
+    setManifest: (next: CargoManifestOut) => {
+      manifest = next;
+    },
+    getPallets: () => pallets,
+    setPallets: (next: CargoPalletOut[]) => {
+      pallets = next;
+    },
+    getDeck,
+    getManifestDetail,
+  };
+}
+
+function renderCargoDispatch(fleetId = "1") {
+  const store = configureStore({
+    reducer: {
+      auth: authReducer,
+      [oryxOpsApi.reducerPath]: oryxOpsApi.reducer,
+    },
+    preloadedState: {
+      auth: {
+        user: {
+          id: 42,
+          username: "QRV003",
+          callsign: "QRV003",
+          has_pilot_access: true,
+        } as never,
+        token: "pilot-token",
+        loading: false,
+        error: null,
+      },
+    },
+    middleware: (getDefaultMiddleware) =>
+      getDefaultMiddleware().concat(oryxOpsApi.middleware),
+  });
+
+  return render(
+    <Provider store={store}>
+      <MemoryRouter initialEntries={[`/cargo/dispatch/${fleetId}`]}>
+        <Routes>
+          <Route path="/cargo/dispatch/:fleetId" element={<CargoDispatch />} />
+          <Route path="/cargo" element={<div data-testid="cargo-fleet-route">Cargo Fleet</div>} />
+        </Routes>
+      </MemoryRouter>
+    </Provider>,
+  );
+}
+
+describe("CargoDispatch (TASK-C4.7)", () => {
+  beforeEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("wires full load -> move -> auto-pack -> depart -> manifest/NOTOC -> complete flow", async () => {
+    const state = makeInitialState();
+    const fetchCalls: Array<{ method: string; url: string; body: Record<string, unknown> }> = [];
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = getRequestUrl(input);
+      const method = getRequestMethod(input, init);
+      const body = await getRequestBody(input, init);
+      fetchCalls.push({ method, url, body });
+
+      if (url.endsWith("/api/cargo/fleet/1/deck") && method === "GET") {
+        return jsonResponse(state.getDeck());
+      }
+      if (url.includes("/api/cargo/warehouse") && method === "GET") {
+        const warehouseItems = state.getPallets().filter((p) => p.status !== "IN_PLANE");
+        return jsonResponse({
+          items: warehouseItems,
+          total: warehouseItems.length,
+          page: 1,
+          page_size: 100,
+        });
+      }
+      if (url.endsWith("/api/cargo/fleet/1/load") && method === "POST") {
+        const reqItems = (body.items as Array<{ pallet_id: string; slot_code?: string }>) ?? [];
+        let slotCursor = 1;
+        state.setPallets(
+          state.getPallets().map((p) => {
+            const match = reqItems.find((i) => i.pallet_id === p.pallet_id);
+            if (!match) return p;
+            const slotCode =
+              match.slot_code ?? `MD-${String(slotCursor++).padStart(2, "0")}`;
+            return {
+              ...p,
+              status: "IN_PLANE",
+              current_fleet_id: 1,
+              current_slot_code: slotCode,
+              current_manifest_id: 10,
+            };
+          }),
+        );
+        return jsonResponse(state.getDeck());
+      }
+      if (url.endsWith("/api/cargo/fleet/1/move-slot") && method === "POST") {
+        const pid = body.pallet_id as string;
+        const toSlot = body.to_slot_code as string;
+        state.setPallets(
+          state.getPallets().map((p) =>
+            p.pallet_id === pid ? { ...p, current_slot_code: toSlot } : p,
+          ),
+        );
+        return jsonResponse(state.getDeck());
+      }
+      if (url.endsWith("/api/cargo/manifests/10") && method === "GET") {
+        return jsonResponse(state.getManifestDetail());
+      }
+      if (url.endsWith("/api/cargo/manifests/10/depart") && method === "POST") {
+        const nextManifest: CargoManifestOut = {
+          ...state.getManifest(),
+          destination_icao: String(body.destination_icao ?? "EBLG"),
+          status: "IN_FLIGHT",
+          departed_at: "2026-12-26T12:00:00Z",
+        };
+        state.setManifest(nextManifest);
+        state.fleet.status = "IN_FLIGHT";
+        return jsonResponse(nextManifest);
+      }
+      if (url.endsWith("/api/cargo/manifests/10/complete") && method === "POST") {
+        const done: CargoManifestOut = {
+          ...state.getManifest(),
+          destination_icao: String(body.arrival_icao ?? "EGLL"),
+          landing_fpm: typeof body.landing_fpm === "number" ? Math.abs(body.landing_fpm) : null,
+          status: "COMPLETED",
+          arrived_at: "2026-12-26T18:00:00Z",
+        };
+        state.setManifest(done);
+        state.fleet.status = "READY";
+        state.fleet.current_icao = done.destination_icao;
+        return jsonResponse(done);
+      }
+      return jsonResponse({ detail: `Unhandled ${method} ${url}` }, 404);
+    });
+
+    renderCargoDispatch("1");
+
+    // 1. Top bar & components render
+    const topBar = await screen.findByRole("banner");
+    expect(within(topBar).getByText("A7-BFA")).toBeInTheDocument();
+    expect(within(topBar).getByText("B77F")).toBeInTheDocument();
+    expect(within(topBar).getByText("LIVE")).toBeInTheDocument();
+    expect(within(topBar).getByText("OTHH")).toBeInTheDocument();
+    expect(within(topBar).getByText(/Generate Manifest & NOTOC/i)).toBeInTheDocument();
+    expect(within(topBar).getByRole("button", { name: /Release Claim/i })).toBeInTheDocument();
+    expect(await screen.findByText("Qrlive1000001")).toBeInTheDocument();
+
+    // 2. Auto-Pack selected pallets from WarehouseBayGrid
+    fireEvent.click(screen.getByLabelText("Select Qrlive1000001 for Auto-Pack"));
+    fireEvent.click(screen.getByLabelText("Select Qrpharma200014 for Auto-Pack"));
+    fireEvent.click(screen.getByRole("button", { name: /Auto-Pack Selected \(2\)/i }));
+
+    await waitFor(() => {
+      expect(screen.getByTestId("deck-slot-MD-01")).toHaveAttribute(
+        "aria-label",
+        expect.stringContaining("Qrlive1000001"),
+      );
+    });
+
+    // 3. Move Qrlive1000001 from MD-01 -> MD-05 via drag-and-drop
+    const md01 = screen.getByTestId("deck-slot-MD-01");
+    const md05 = screen.getByTestId("deck-slot-MD-05");
+    fireEvent.dragStart(md01, {
+      dataTransfer: {
+        setData: vi.fn(),
+        getData: () => "",
+        effectAllowed: "move",
+      },
+    });
+    fireEvent.drop(md05, {
+      dataTransfer: {
+        getData: (type: string) =>
+          type === "application/json"
+            ? JSON.stringify({ palletId: "Qrlive1000001", sourceSlot: "MD-01" })
+            : "Qrlive1000001",
+      },
+    });
+
+    await waitFor(() => {
+      expect(screen.getByTestId("deck-slot-MD-05")).toHaveAttribute(
+        "aria-label",
+        expect.stringContaining("Qrlive1000001"),
+      );
+    });
+
+    // 4. Open Manifest & NOTOC Sheet and confirm depart
+    fireEvent.click(screen.getByRole("button", { name: /Generate Manifest & NOTOC/i }));
+    expect(await screen.findByText(/Air Cargo Manifest & NOTOC/i)).toBeInTheDocument();
+    expect(screen.getByText(/NOTOC Attached/i)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /Confirm Load \/ Depart/i }));
+
+    // 5. Complete leg with landing_fpm and multi-stop carry_over_pallet_ids
+    expect(await screen.findByText(/Arrival & Complete Leg/i)).toBeInTheDocument();
+
+    const arrivalInput = screen.getByLabelText(/Arrival ICAO/i);
+    fireEvent.change(arrivalInput, { target: { value: "EGLL" } });
+
+    const fpmInput = screen.getByLabelText(/Landing Rate \(fpm\)/i);
+    fireEvent.change(fpmInput, { target: { value: "-165" } });
+
+    // Qrlive1000001 has destination OMDB != EGLL -> eligible for carry-over
+    fireEvent.click(screen.getByLabelText("Carry over Qrlive1000001"));
+    fireEvent.click(screen.getByRole("button", { name: /Complete Cargo Flight/i }));
+
+    await waitFor(() => {
+      const completeCall = fetchCalls.find((c) => c.url.endsWith("/complete"));
+      expect(completeCall).toBeDefined();
+      expect(completeCall?.body).toEqual({
+        arrival_icao: "EGLL",
+        landing_fpm: -165,
+        carry_over_pallet_ids: ["Qrlive1000001"],
+      });
+    });
+
+    expect(await screen.findByText(/Flight completed at EGLL/i)).toBeInTheDocument();
+  });
+
+  it("displays an error alert banner on 409 conflict / invalid slot / weight overflow", async () => {
+    const state = makeInitialState();
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = getRequestUrl(input);
+      const method = getRequestMethod(input, init);
+      if (url.endsWith("/api/cargo/fleet/1/deck") && method === "GET") {
+        return jsonResponse(state.getDeck());
+      }
+      if (url.includes("/api/cargo/warehouse") && method === "GET") {
+        return jsonResponse({
+          items: state.getPallets(),
+          total: state.getPallets().length,
+          page: 1,
+          page_size: 100,
+        });
+      }
+      if (url.endsWith("/api/cargo/fleet/1/load") && method === "POST") {
+        return jsonResponse(
+          { detail: "Slot LD-01 rejects MAIN_ONLY or weight exceeds max payload" },
+          409,
+        );
+      }
+      return jsonResponse({}, 404);
+    });
+
+    renderCargoDispatch("1");
+    await screen.findByText("Qrlive1000001");
+
+    fireEvent.click(screen.getByLabelText("Select Qrlive1000001 for Auto-Pack"));
+    fireEvent.click(screen.getByRole("button", { name: /Auto-Pack Selected \(1\)/i }));
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(
+      /Conflict: Slot LD-01 rejects MAIN_ONLY or weight exceeds max payload/i,
+    );
+  });
+
+  it("unloads cargo back to warehouse and releases claim via HoldToConfirmButton", async () => {
+    const state = makeInitialState();
+    state.setPallets([
+      {
+        ...state.getPallets()[0],
+        status: "IN_PLANE",
+        current_fleet_id: 1,
+        current_slot_code: "MD-01",
+      },
+      state.getPallets()[1],
+    ]);
+
+    const unloadCalls: Array<Record<string, unknown>> = [];
+    let released = false;
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = getRequestUrl(input);
+      const method = getRequestMethod(input, init);
+      const body = await getRequestBody(input, init);
+      if (url.endsWith("/api/cargo/fleet/1/deck") && method === "GET") {
+        return jsonResponse(state.getDeck());
+      }
+      if (url.includes("/api/cargo/warehouse") && method === "GET") {
+        const items = state.getPallets().filter((p) => p.status !== "IN_PLANE");
+        return jsonResponse({ items, total: items.length, page: 1, page_size: 100 });
+      }
+      if (url.endsWith("/api/cargo/fleet/1/unload-to-warehouse") && method === "POST") {
+        unloadCalls.push(body);
+        const ids = (body.pallet_ids as string[]) ?? [];
+        state.setPallets(
+          state.getPallets().map((p) =>
+            ids.includes(p.pallet_id)
+              ? { ...p, status: "RESERVED", current_fleet_id: null, current_slot_code: null }
+              : p,
+          ),
+        );
+        return jsonResponse(state.getDeck());
+      }
+      if (url.endsWith("/api/cargo/fleet/1/release") && method === "POST") {
+        released = true;
+        return jsonResponse({ ...state.fleet, status: "READY" });
+      }
+      return jsonResponse({}, 404);
+    });
+
+    renderCargoDispatch("1");
+
+    // Inspect loaded pallet and unload it back to warehouse
+    const slot = await screen.findByTestId("deck-slot-MD-01");
+    fireEvent.click(slot);
+
+    const unloadBtn = await screen.findByRole("button", {
+      name: /Unload Qrlive1000001 to Warehouse/i,
+    });
+    fireEvent.click(unloadBtn);
+
+    await waitFor(() => {
+      expect(unloadCalls).toEqual([{ pallet_ids: ["Qrlive1000001"] }]);
+    });
+
+    // Hold Release Claim for 1500ms
+    vi.useFakeTimers();
+    const releaseBtn = screen.getByRole("button", { name: /Release Claim/i });
+    fireEvent.pointerDown(releaseBtn);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1600);
+    });
+    vi.useRealTimers();
+
+    await waitFor(() => {
+      expect(released).toBe(true);
+      expect(screen.getByTestId("cargo-fleet-route")).toBeInTheDocument();
+    });
+  });
+});

@@ -20,6 +20,7 @@ import LiveTracker from "./pages/LiveTracker";
 import Transfers from "./pages/Transfers";
 import Admin from "./pages/Admin";
 import CargoAdmin from "./pages/cargo/CargoAdmin";
+import CargoDispatch from "./pages/cargo/CargoDispatch";
 import CargoFleet from "./pages/cargo/CargoFleet";
 import CargoWarehouse from "./pages/cargo/CargoWarehouse";
 import Login from "./pages/Login";
@@ -185,6 +186,7 @@ export default function App() {
           <Route path="/admin/fleet" element={<AdminRoute><FleetRegistry /></AdminRoute>} />
           <Route path="/cargo" element={<PilotAccessRoute><CargoFleet /></PilotAccessRoute>} />
           <Route path="/cargo/warehouse" element={<PilotAccessRoute><CargoWarehouse /></PilotAccessRoute>} />
+          <Route path="/cargo/dispatch/:fleetId" element={<PilotAccessRoute><CargoDispatch /></PilotAccessRoute>} />
           <Route path="/cargo/admin" element={<AdminRoute><CargoAdmin /></AdminRoute>} />
         </Route>
       </Routes>
