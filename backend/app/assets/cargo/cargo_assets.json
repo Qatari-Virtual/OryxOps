@@ -118,8 +118,8 @@
     },
     "qr_drive_02": {
       "tier": "Qrdrive",
-      "display_name": "Luxury SUV Transport Frame",
-      "file": null
+      "display_name": "Luxury Sports Car Frame",
+      "file": "qr_drive_02.webp"
     }
   }
 }

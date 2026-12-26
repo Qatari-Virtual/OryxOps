@@ -10,12 +10,18 @@ const backendDir = path.resolve(projectRoot, "backend");
 
 const venvPythonMac = path.resolve(backendDir, "venv", "bin", "python");
 const venvPythonWin = path.resolve(backendDir, "venv", "Scripts", "python.exe");
+const dotVenvPythonMac = path.resolve(backendDir, ".venv", "bin", "python");
+const dotVenvPythonWin = path.resolve(backendDir, ".venv", "Scripts", "python.exe");
 
 let pythonExec = "python3";
 if (fs.existsSync(venvPythonMac)) {
   pythonExec = venvPythonMac;
 } else if (fs.existsSync(venvPythonWin)) {
   pythonExec = venvPythonWin;
+} else if (fs.existsSync(dotVenvPythonMac)) {
+  pythonExec = dotVenvPythonMac;
+} else if (fs.existsSync(dotVenvPythonWin)) {
+  pythonExec = dotVenvPythonWin;
 }
 
 console.log(`\x1b[36m[OryxOps]\x1b[0m Starting Backend API on http://127.0.0.1:8000 using ${pythonExec}...`);

@@ -55,6 +55,19 @@ class CargoAircraftProfileOut(BaseModel):
     is_active: bool
 
 
+class CargoLiveStatusOut(BaseModel):
+    state: str | None = None
+    is_on_ground: bool | None = None
+    is_stopped: bool | None = None
+    is_actively_flying: bool | None = None
+    pilot_username: str | None = None
+    callsign: str | None = None
+    session_name: str | None = None
+    schedule_id: str | None = None
+    schedule_origin: str | None = None
+    schedule_destination: str | None = None
+
+
 class CargoFleetOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -70,6 +83,7 @@ class CargoFleetOut(BaseModel):
     claimed_at: datetime | None = None
     claim_expires_at: datetime | None = None
     profile: CargoAircraftProfileOut | None = None
+    live_status: CargoLiveStatusOut | None = None
 
 
 class CargoFleetCreate(BaseModel):

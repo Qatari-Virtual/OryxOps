@@ -13,6 +13,7 @@ import {
   RiRocket2Fill,
   RiRouteLine,
   RiShieldCheckLine,
+  RiStackLine,
   RiSunLine,
   type RemixiconComponentType,
 } from "@remixicon/react";
@@ -37,8 +38,16 @@ const pilotNavItems: NavItem[] = [
   { path: "/operations", label: "Live Ops", icon: RiRadarLine },
 ];
 
+const cargoNavItems: NavItem[] = [
+  { path: "/cargo", label: "Cargo Fleet", icon: RiBox3Line },
+  { path: "/cargo/warehouse", label: "Warehouse", icon: RiStackLine },
+];
+
 const staffNavItems: NavItem[] = [
   { path: "/admin/track", label: "Guard Console", icon: RiShieldCheckLine },
+];
+
+const cargoAdminNavItems: NavItem[] = [
   { path: "/cargo/admin", label: "Cargo Admin", icon: RiBox3Line },
 ];
 
@@ -50,7 +59,7 @@ function NavLinks({ items, collapsed }: { items: NavItem[]; collapsed: boolean }
     <NavLink
       key={path}
       to={path}
-      end={path === "/"}
+      end={path === "/" || path === "/cargo"}
       title={collapsed ? label : undefined}
       className={({ isActive }) =>
         cn(
@@ -105,8 +114,19 @@ function SidebarContent({ user, theme, navLabel, collapsed = false }: SidebarCon
         )}
       >
         {hasPilotAccess && <NavLinks items={pilotNavItems} collapsed={collapsed} />}
+        {hasPilotAccess && (
+          <div className="pt-3 mt-3 border-t border-border space-y-1">
+            {!collapsed && (
+              <p className="px-3 pb-1 text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+                Cargo
+              </p>
+            )}
+            <NavLinks items={cargoNavItems} collapsed={collapsed} />
+            {isStaff && <NavLinks items={cargoAdminNavItems} collapsed={collapsed} />}
+          </div>
+        )}
         {isStaff && (
-          <div className="pt-3 mt-3 border-t border-border">
+          <div className="pt-3 mt-3 border-t border-border space-y-1">
             <NavLinks items={staffNavItems} collapsed={collapsed} />
           </div>
         )}
