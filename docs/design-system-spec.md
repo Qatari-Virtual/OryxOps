@@ -548,11 +548,11 @@ The `/fleet` route: the aircraft a pilot can take, by the rules of Oryxie's "See
 
 The `/live-fleet` route: every aircraft of the live fleet, where it is and who holds its flights. **View only**: claiming stays on Available Fleet (4.5). Follows section 3.2 and reuses the pieces of 4.4 and 4.5. The nav entry is `Live Fleet`, under `Available Fleet`.
 
-1. **Header:** `Live Fleet` title.
+1. **Header:** `Live Fleet` title. Staff also have a refresh icon button beside it (`RiRefreshLine`, label `Refresh live data`): `POST /api/v1/fleet/refresh` makes OryxGate drop its cached live data, then the list reloads. The icon spins meanwhile. It works once every 30 seconds for everyone; sooner it says `Refreshed moments ago. Try again in 18s.`, and a failure says `Could not refresh.`
 2. **Position:** underline `Tabs` with counts: `All`, `At hub` (on the ground at its hub), `Outbound` (flying from its hub), `Inbound` (flying to its hub), `Away` (on the ground elsewhere, or flying between outstations). An aircraft whose position is unknown is only in `All`.
 3. **Search and filters:** a `ShimmerInput` search over registration, aircraft type, manufacturer, airport code, city, flight number and pilot callsign or name; then three `Select`s: `Status` (`Any status`, `Enroute`, `Stopped`, `On ground`, `Waiting to take off`), `Manufacturer` and `Type`, the last two (`All makes`, `All types`) built from the fleet on screen. `Type` lists only the picked manufacturer's types. All filters combine. A fourth `Select`, `Sort`, orders what is left (see **Sorting**); the four sit under the search, two per line on phones.
 4. **Grouping:** by default (`Group by type`) rows are grouped under a type heading (`Airbus A350-900` and its count), ordered by manufacturer then type. An aircraft whose type is unknown is under `Unknown type`, always the last group. Inside a group: stopped, waiting to take off, flying, then parked (longest first).
-5. **Row (closed):** the whole row is one button with `aria-expanded`. Large registration, the side view (rules of 4.4), and:
+5. **Row (closed):** the whole row is one button with `aria-expanded`. Large registration, the side view (rules of 4.4; on phones the expand arrow sits in the row's bottom right corner so the aircraft can be larger), and:
    - **Where:** `OTHH Doha` on the ground, `OTHH to LOWW` when flying, `Location unknown`.
    - **Status:** `On ground 3h 12m`, `Enroute` in the timeline's green (`emerald-700`, `emerald-400` in dark mode, for contrast), or amber `Stopped at TOD 7h 05m` with `RiAlertLine`.
    - **Claim waiting** (amber, only when a crewed aircraft has not taken off): `QRV001 claimed 4h 00m ago · take off within 2h 00m`, or `takeoff window over` once the deadline has passed.
