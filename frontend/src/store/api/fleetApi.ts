@@ -239,6 +239,15 @@ export const fleetApi = oryxOpsApi.injectEndpoints({
       // A claim or release changes who holds what.
       providesTags: ["AvailableFleet", "ActiveBooking"],
     }),
+    /** Staff only. The gateway refuses to do it twice within 30 seconds. */
+    refreshFleet: build.mutation<{ refreshed: boolean; retryAfterSeconds: number }, void>({
+      query: () => ({ url: "/v1/fleet/refresh", method: "POST" }),
+      transformResponse: (data: { refreshed: boolean; retry_after_seconds: number }) => ({
+        refreshed: data.refreshed,
+        retryAfterSeconds: data.retry_after_seconds,
+      }),
+      invalidatesTags: (result) => (result?.refreshed ? ["AvailableFleet", "ActiveBooking"] : []),
+    }),
     claimAirframe: build.mutation<void, { registration: string; scheduleIds: string[] }>({
       query: ({ registration, scheduleIds }) => ({
         url: `/v1/fleet/${encodeURIComponent(registration)}/claim`,
@@ -272,6 +281,7 @@ export const fleetApi = oryxOpsApi.injectEndpoints({
 export const {
   useGetMyAssignmentQuery,
   useGetLiveFleetQuery,
+  useRefreshFleetMutation,
   useClaimAirframeMutation,
   useTakeOverFlightMutation,
   useReleaseAirframeMutation,

@@ -1,5 +1,5 @@
 import { configureStore } from "@reduxjs/toolkit";
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { Provider } from "react-redux";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
@@ -278,6 +278,40 @@ describe("Live Fleet", () => {
     expect(screen.queryByText(/of 6 scheduled/)).not.toBeInTheDocument();
     fireEvent.keyDown(screen.getByRole("combobox", { name: "Status" }), { key: "ArrowDown" });
     expect(screen.queryByRole("option", { name: "Needs schedules" })).not.toBeInTheDocument();
+  });
+
+  it("lets staff ask for fresh data", async () => {
+    mockBackend({ fleet: [plane("A7-ONE", { schedules_needed: 0 })] });
+    const list = vi.mocked(fetch).getMockImplementation()!;
+    let refreshed = true;
+    const calls: string[] = [];
+    vi.mocked(fetch).mockImplementation(async (input, init) => {
+      const request = input as Request;
+      calls.push(`${request.method} ${new URL(request.url).pathname}`);
+      if (request.method !== "POST") return list(input, init);
+      return new Response(JSON.stringify({ refreshed, retry_after_seconds: refreshed ? 30 : 18 }), {
+        headers: { "Content-Type": "application/json" },
+      });
+    });
+    renderPage();
+    await panel("A7-ONE");
+
+    fireEvent.click(screen.getByRole("button", { name: "Refresh live data" }));
+    await waitFor(() => expect(calls.filter((call) => call.startsWith("GET"))).toHaveLength(2));
+    expect(calls).toContain("POST /api/v1/fleet/refresh");
+    expect(screen.queryByText(/moments ago/)).not.toBeInTheDocument();
+
+    refreshed = false;
+    fireEvent.click(screen.getByRole("button", { name: "Refresh live data" }));
+    expect(await screen.findByText("Refreshed moments ago. Try again in 18s.")).toBeInTheDocument();
+  });
+
+  it("gives pilots no refresh button", async () => {
+    mockBackend();
+    renderPage();
+    await panel("A7-ALA");
+
+    expect(screen.queryByRole("button", { name: "Refresh live data" })).not.toBeInTheDocument();
   });
 
   it("filters by position, status, manufacturer and search", async () => {

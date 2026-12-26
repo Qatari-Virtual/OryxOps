@@ -1,6 +1,6 @@
 import * as React from "react";
 import { Link } from "react-router-dom";
-import { RiAlertLine, RiArrowDownSLine, RiArrowRightLine, RiCalendarScheduleLine, RiTimerLine } from "@remixicon/react";
+import { RiAlertLine, RiArrowDownSLine, RiArrowRightLine, RiCalendarScheduleLine, RiRefreshLine, RiTimerLine } from "@remixicon/react";
 
 import { ShimmerInput } from "@/components/kokonut/shimmer-input";
 import { Airport } from "@/components/ops/Airport";
@@ -12,6 +12,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   useGetLiveFleetQuery,
+  useRefreshFleetMutation,
   type FleetAircraft,
   type FleetFlight,
   type FlightPilot,
@@ -187,7 +188,7 @@ function coming(item: FleetAircraft, sort: Sort): string | null {
 function StatusLine({ item, now }: { item: FleetAircraft; now: number }) {
   if (item.state === "stopped") {
     return (
-      <span className="flex items-center gap-1 font-semibold text-amber-600 dark:text-amber-400">
+      <span className="flex items-center gap-1 whitespace-nowrap font-semibold text-amber-600 dark:text-amber-400">
         <RiAlertLine className="size-4 shrink-0" aria-hidden="true" />
         {["Stopped at TOD", item.stoppedSince && since(item.stoppedSince, now)].filter(Boolean).join(" ")}
       </span>
@@ -324,7 +325,7 @@ function AircraftRow({ item, now, sort }: { item: FleetAircraft; now: number; so
           setOpen(!open);
           setOpened(true);
         }}
-        className="flex w-full flex-wrap items-center gap-x-3 gap-y-0.5 rounded-lg py-2 text-left focus-visible:outline-2 focus-visible:outline-ring"
+        className="relative flex w-full flex-wrap items-center gap-x-3 gap-y-0.5 rounded-lg py-2 text-left focus-visible:outline-2 focus-visible:outline-ring"
       >
         <span className="min-w-0 flex-1">
           <span className="block whitespace-nowrap text-2xl font-black leading-none tracking-tight text-foreground sm:text-3xl">
@@ -338,22 +339,22 @@ function AircraftRow({ item, now, sort }: { item: FleetAircraft; now: number; so
           {/* Without type headings the row says what it is. */}
           {sort !== "type" && <span className="block text-sm text-muted-foreground">{typeOf(item)}</span>}
         </span>
-        <span className="w-28 shrink-0 sm:w-56">
+        <span className="w-44 shrink-0 max-sm:pb-4 sm:w-56">
           {photo && <img src={photo} alt="" loading="lazy" className="w-full drop-shadow-md" />}
         </span>
         <RiArrowDownSLine
-          className={`size-5 shrink-0 text-muted-foreground transition-transform ${open ? "rotate-180" : ""}`}
+          className={`size-5 shrink-0 text-muted-foreground transition-transform max-sm:absolute max-sm:bottom-2 max-sm:right-0 ${open ? "rotate-180" : ""}`}
           aria-hidden="true"
         />
         {/* Its own line under the picture, so it has the whole width on phones. */}
         {!!item.schedulesNeeded && (
-          <span className="flex w-full items-center gap-1 text-sm font-semibold tabular-nums text-primary">
+          <span className="flex w-full items-center gap-1 text-sm font-semibold tabular-nums text-primary max-sm:pr-7">
             <RiCalendarScheduleLine className="size-4 shrink-0" aria-hidden="true" />
             {SCHEDULES_AHEAD - item.schedulesNeeded} of {SCHEDULES_AHEAD} scheduled
           </span>
         )}
         {item.claimedSince && (
-          <span className="flex w-full items-start gap-1 text-sm font-semibold text-amber-600 dark:text-amber-400">
+          <span className="flex w-full items-start gap-1 text-sm font-semibold text-amber-600 max-sm:pr-7 dark:text-amber-400">
             <RiTimerLine className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
             <span>
               {`${claimant(item)} claimed ${since(item.claimedSince, now)} ago`.trim()}
@@ -421,6 +422,8 @@ export default function LiveFleet() {
     refetchOnMountOrArgChange: true,
   });
   const now = useNow();
+  const [refresh, refreshState] = useRefreshFleetMutation();
+  const refreshing = refreshState.isLoading || (refreshState.isSuccess && fleet.isFetching);
   const [position, setPosition] = React.useState<Position>("all");
   const [status, setStatus] = React.useState<Status>("any");
   const [manufacturer, setManufacturer] = React.useState("all");
@@ -449,7 +452,31 @@ export default function LiveFleet() {
 
   return (
     <div className="mx-auto max-w-4xl space-y-4 px-4 py-6 sm:px-6 sm:py-8">
-      <h1 className="text-2xl font-extrabold tracking-tight text-foreground sm:text-3xl">Live Fleet</h1>
+      <div className="flex flex-wrap items-center gap-x-2">
+        <h1 className="text-2xl font-extrabold tracking-tight text-foreground sm:text-3xl">Live Fleet</h1>
+        {staff && (
+          <Button
+            variant="ghost"
+            size="icon"
+            aria-label="Refresh live data"
+            title="Refresh live data"
+            disabled={refreshing}
+            onClick={() => refresh()}
+          >
+            <RiRefreshLine
+              className={cn("size-5", refreshing && "animate-spin motion-reduce:animate-none")}
+              aria-hidden="true"
+            />
+          </Button>
+        )}
+        <p role="status" className="text-sm font-semibold text-muted-foreground">
+          {refreshState.isError
+            ? "Could not refresh."
+            : refreshState.data && !refreshState.data.refreshed
+              ? `Refreshed moments ago. Try again in ${refreshState.data.retryAfterSeconds}s.`
+              : ""}
+        </p>
+      </div>
 
       <Tabs variant="underline" value={position} onValueChange={(value) => setPosition(value as Position)}>
         <TabsList className="w-full justify-between sm:justify-start">
