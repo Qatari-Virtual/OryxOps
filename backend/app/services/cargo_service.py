@@ -1048,3 +1048,64 @@ async def get_admin_overview(db: AsyncSession) -> dict[str, Any]:
         "active_tiers": active_tiers,
         "active_templates": active_templates,
     }
+
+
+def _norm_reg(value: str | None) -> str:
+    return (value or "").replace("-", "").strip().upper()
+
+
+async def enrich_fleet_with_oryxgate(fleet_rows: list[CargoFleet]) -> list[dict[str, Any]]:
+    """Attach live OryxGate status to LIVE cargo frames (graceful no-op if unavailable)."""
+    from app.core.config import settings
+    from app.schemas.cargo import CargoFleetOut
+    from app.services.oryxgate import OryxGateClient
+
+    has_live = any(fl.mode == "LIVE" for fl in fleet_rows)
+    live_by_id: dict[str, Any] = {}
+    live_by_reg: dict[str, Any] = {}
+
+    if has_live and settings.oryxgate_api_token:
+        try:
+            async with OryxGateClient() as client:
+                snapshot = await client.get_live_fleet()
+            for ac in snapshot.aircraft:
+                if ac.aircraft_id:
+                    live_by_id[ac.aircraft_id.lower()] = ac
+                norm = _norm_reg(ac.registration)
+                if norm:
+                    live_by_reg[norm] = ac
+        except Exception:
+            # Never break the Cargo Fleet board if OryxGate is temporarily unreachable
+            pass
+
+    output: list[dict[str, Any]] = []
+    for fl in fleet_rows:
+        payload = CargoFleetOut.model_validate(fl).model_dump()
+        if fl.mode == "LIVE":
+            match = None
+            if fl.live_aircraft_id:
+                match = live_by_id.get(fl.live_aircraft_id.lower())
+            if match is None:
+                match = live_by_reg.get(_norm_reg(fl.registration))
+            if match is not None:
+                is_flying = bool(match.is_actively_flying or match.state == "IN_FLIGHT")
+                payload["live_status"] = {
+                    "state": match.state,
+                    "is_on_ground": match.is_on_ground,
+                    "is_stopped": match.is_stopped,
+                    "is_actively_flying": match.is_actively_flying,
+                    "pilot_username": match.pilot.username if match.pilot else None,
+                    "callsign": match.multiplayer.callsign if match.multiplayer else None,
+                    "session_name": match.multiplayer.session_name if match.multiplayer else None,
+                    "schedule_id": match.active_schedule.id if match.active_schedule else None,
+                    "schedule_origin": match.active_schedule.origin_icao if match.active_schedule else None,
+                    "schedule_destination": (
+                        match.active_schedule.destination_icao if match.active_schedule else None
+                    ),
+                }
+                if is_flying:
+                    payload["status"] = "IN_FLIGHT"
+                if match.active_schedule and match.active_schedule.origin_icao and is_flying:
+                    payload["current_icao"] = match.active_schedule.origin_icao.upper()
+        output.append(payload)
+    return output

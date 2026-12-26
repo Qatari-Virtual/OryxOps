@@ -67,6 +67,19 @@ export interface CargoAircraftProfileOut {
   is_active: boolean;
 }
 
+export interface CargoLiveStatusOut {
+  state: string | null;
+  is_on_ground: boolean | null;
+  is_stopped: boolean | null;
+  is_actively_flying: boolean | null;
+  pilot_username: string | null;
+  callsign: string | null;
+  session_name: string | null;
+  schedule_id: string | null;
+  schedule_origin: string | null;
+  schedule_destination: string | null;
+}
+
 export interface CargoFleetOut {
   id: number;
   registration: string;
@@ -80,6 +93,7 @@ export interface CargoFleetOut {
   claimed_at: string | null;
   claim_expires_at: string | null;
   profile: CargoAircraftProfileOut | null;
+  live_status?: CargoLiveStatusOut | null;
 }
 
 export interface CargoFleetCreate {
