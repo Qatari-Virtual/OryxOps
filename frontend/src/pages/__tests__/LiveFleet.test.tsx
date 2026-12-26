@@ -249,6 +249,37 @@ describe("Live Fleet", () => {
     expect(screen.getAllByRole("heading", { level: 2 })).toHaveLength(3);
   });
 
+  it("shows staff which aircraft need schedules", async () => {
+    mockBackend({
+      fleet: [
+        plane("A7-FULL", { schedules_needed: 0 }),
+        plane("A7-TWO", { schedules_needed: 4 }),
+        plane("A7-NONE", { schedules_needed: 6 }),
+      ],
+    });
+    renderPage();
+
+    expect(await panel("A7-TWO")).toHaveTextContent("2 of 6 scheduled");
+    expect(await panel("A7-NONE")).toHaveTextContent("0 of 6 scheduled");
+    expect(await panel("A7-FULL")).not.toHaveTextContent("scheduled");
+
+    pick("Sort", "Fewest scheduled");
+    expect(shown()).toEqual(["A7-NONE", "A7-TWO", "A7-FULL"]);
+
+    pick("Status", "Needs schedules");
+    expect(shown()).toEqual(["A7-NONE", "A7-TWO"]);
+  });
+
+  it("offers pilots nothing about schedules to create", async () => {
+    mockBackend();
+    renderPage();
+    await panel("A7-ALA");
+
+    expect(screen.queryByText(/of 6 scheduled/)).not.toBeInTheDocument();
+    fireEvent.keyDown(screen.getByRole("combobox", { name: "Status" }), { key: "ArrowDown" });
+    expect(screen.queryByRole("option", { name: "Needs schedules" })).not.toBeInTheDocument();
+  });
+
   it("filters by position, status, manufacturer and search", async () => {
     mockBackend();
     renderPage();

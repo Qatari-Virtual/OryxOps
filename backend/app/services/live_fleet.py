@@ -15,6 +15,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.dependencies import is_staff
 from app.models.guard_alert import GroundTakeoffMonitorState
 from app.models.live_models import Pilot, Route
 from app.schemas.telemetry import ActiveScheduleData, LiveAircraft, OrganizationScheduleData
@@ -32,6 +33,8 @@ from app.services.round_trips import TAKEOVER_AFTER_SECONDS, hubs_for, open_queu
 
 # A parked aircraft further than this from any airport has no known airport.
 _AIRPORT_RADIUS_KM = 10.0
+# Staff keep this many flights scheduled ahead of every aircraft.
+_SCHEDULES_AHEAD = 6
 
 
 class AirportOut(BaseModel):
@@ -75,6 +78,8 @@ class FleetAircraftOut(BaseModel):
     last_pilot: str | None = None
     # Each can be claimed as a whole. A stopped aircraft has its current flight only.
     trips: list[TripOut] = Field(default_factory=list)
+    # For staff only: how many more flights to create
+    schedules_needed: int | None = None
     flights: list[FlightOut] = Field(default_factory=list)
 
 
@@ -253,6 +258,7 @@ async def get_live_fleet_overview(
     )
     monitor_by_schedule = {m.schedule_id: m for m in monitors}
     monitor_by_registration = {_normalize(m.registration): m for m in monitors}
+    staff = await is_staff(db, pilot)
     my_if_id = (getattr(pilot, "ifuserid", None) or "").strip().lower()
 
     def leg_out(leg: OrganizationScheduleData | ActiveScheduleData) -> NextScheduleOut:
@@ -368,6 +374,9 @@ async def get_live_fleet_overview(
                 stopped_for=held.stopped_display_time if held else None,
                 last_pilot=last_pilot.username if last_pilot else None,
                 trips=trips,
+                schedules_needed=(
+                    max(0, _SCHEDULES_AHEAD - sum(leg is not current for leg in queue)) if staff else None
+                ),
                 flights=[
                     flight_out(
                         leg,
