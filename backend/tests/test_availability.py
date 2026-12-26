@@ -47,6 +47,9 @@ class _FakeResult:
     def scalars(self):
         return _FakeScalars(self._items)
 
+    def scalar_one_or_none(self):
+        return self._items[0] if self._items else None
+
 
 class FakeAsyncDB:
     """Answers the Crew Center lookups for aircraft types and route durations."""

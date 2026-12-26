@@ -140,6 +140,8 @@ export interface FleetAircraft {
   stoppedFor: string | null;
   lastPilot: string | null;
   trips: OpenTrip[];
+  /** Staff only: flights still to create. Null for everyone else. */
+  schedulesNeeded: number | null;
   flights: FleetFlight[];
 }
 
@@ -162,6 +164,7 @@ interface LiveFleetResponse {
     stopped_for?: string | null;
     last_pilot?: string | null;
     trips?: { flights_ahead?: number; legs: LegResponse[] }[];
+    schedules_needed?: number | null;
     flights?: (LegResponse & {
       current?: boolean;
       progress_percent?: number | null;
@@ -187,6 +190,7 @@ function toLiveFleet({ aircraft }: LiveFleetResponse): FleetAircraft[] {
     claimedSince: item.claimed_since ?? null,
     takeoffDeadlineAt: item.takeoff_deadline_at ?? null,
     category: item.category,
+    schedulesNeeded: item.schedules_needed ?? null,
     stoppedAtTod: item.stopped_at_tod ?? false,
     stoppedFor: item.stopped_for ?? null,
     lastPilot: item.last_pilot ?? null,
