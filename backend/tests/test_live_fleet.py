@@ -38,6 +38,9 @@ class _FakeResult:
     def scalars(self):
         return SimpleNamespace(all=lambda: list(self._items))
 
+    def scalar_one_or_none(self):
+        return self._items[0] if self._items else None
+
 
 class FakeAsyncDB:
     def __init__(self, **tables):
@@ -261,6 +264,30 @@ class LiveFleetTests(unittest.TestCase):
             {r: bool(item["trips"]) for r, item in fleet.items()},
             {"A7-OLD": True, "A7-NEW": False, "A7-FREE": True, "A7-BUSY": False},
         )
+
+    def test_tells_staff_how_many_schedules_each_aircraft_needs(self):
+        flights = [
+            schedule("QR1", "A7-OUT", "OTHH", "LOWW", 1),
+            schedule("QR2", "A7-OUT", "LOWW", "OTHH", 2),
+            *[schedule(f"QR{n}", "A7-FULL", "OTHH", "LOWW", n) for n in range(10, 17)],
+        ]
+        live = [
+            aircraft("A7-OUT", on_ground=False, active_schedule=ActiveScheduleData(id="QR1")),
+            aircraft("A7-FULL"),
+            aircraft("A7-NONE"),
+        ]
+
+        staff = by_registration(
+            get_live(live, schedules=flights, db=FakeAsyncDB(StaffRole=[SimpleNamespace()]))[0]
+        )
+        pilot = by_registration(get_live(live, schedules=flights)[0])
+
+        self.assertEqual(
+            {r: item["schedules_needed"] for r, item in staff.items()},
+            # The flight in the air is no longer ahead.
+            {"A7-OUT": 5, "A7-FULL": 0, "A7-NONE": 6},
+        )
+        self.assertEqual({item["schedules_needed"] for item in pilot.values()}, {None})
 
     def test_gateway_error_is_a_bad_gateway(self):
         response, gate = get_live([])

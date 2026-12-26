@@ -574,6 +574,12 @@ The `/live-fleet` route: every aircraft of the live fleet, where it is and who h
 
 Top of descent and arrival come from the same estimate as the timeline (route duration and position); a flight without either is at the bottom.
 
+**Staff: schedules to create.** For staff only (the rule of the admin API: executive callsigns, `staff_roles`, or a staff permission), each aircraft has `schedules_needed`: 6 minus its flights still to be flown, not counting the one in the air, and never below 0. It is `null` for everyone else, so the server decides who sees it.
+
+- A row that needs some shows `2 of 6 scheduled` in burgundy with `RiCalendarScheduleLine`.
+- `Status` gains `Needs schedules`.
+- `Sort` gains `Fewest scheduled`.
+
 Durations tick in the browser (every 30 s) from the server's timestamps: `45m`, `3h 12m`, and `3d 4h` from 48 hours.
 
 **States:** `Skeleton` while loading; an error with `Retry`; `No aircraft` / `No aircraft match` when empty.
