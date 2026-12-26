@@ -9,9 +9,7 @@ import {
   RiMenuLine,
   RiMoonLine,
   RiPlaneLine,
-  RiRadarLine,
   RiRocket2Fill,
-  RiRouteLine,
   RiShieldCheckLine,
   RiStackLine,
   RiSunLine,
@@ -34,8 +32,6 @@ const pilotNavItems: NavItem[] = [
   { path: "/", label: "My Scheduled Flights", icon: RiFlightTakeoffLine },
   { path: "/fleet", label: "Available Fleet", icon: RiPlaneLine },
   { path: "/live-fleet", label: "Live Fleet", icon: RiGlobalLine },
-  { path: "/bookings", label: "Routes & Book", icon: RiRouteLine },
-  { path: "/operations", label: "Live Ops", icon: RiRadarLine },
 ];
 
 const cargoNavItems: NavItem[] = [

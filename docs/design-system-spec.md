@@ -461,8 +461,6 @@ The authenticated shell exposes only the MVP pilot views plus one staff route (`
 | My Scheduled Flights | `/` | `RiFlightTakeoffLine` | Pilots with portal access |
 | Available Fleet | `/fleet` | `RiPlaneLine` | Pilots with portal access |
 | Live Fleet | `/live-fleet` | `RiGlobalLine` | Pilots with portal access |
-| Routes & Book | `/bookings` | `RiRouteLine` | Pilots with portal access |
-| Live Ops | `/operations` | `RiRadarLine` | Pilots with portal access |
 | Guard Console | `/admin/track` | `RiShieldCheckLine` | Staff (`is_admin` or `is_executive`) |
 
 - **Desktop (`lg+`):** Sticky sidebar, collapsible from `w-64` to an icon rail (`w-20`). Labels stay available to assistive technology when collapsed.
