@@ -22,6 +22,7 @@ import Transfers from "./pages/Transfers";
 import Admin from "./pages/Admin";
 import CargoAdmin from "./pages/cargo/CargoAdmin";
 import CargoFleet from "./pages/cargo/CargoFleet";
+import CargoWarehouse from "./pages/cargo/CargoWarehouse";
 import Login from "./pages/Login";
 import SsoCallback from "./pages/SsoCallback";
 import Showcase from "./pages/Showcase";
@@ -185,6 +186,7 @@ export default function App() {
           <Route path="/admin/settings" element={<AdminRoute><AdminSettings /></AdminRoute>} />
           <Route path="/admin/fleet" element={<AdminRoute><FleetRegistry /></AdminRoute>} />
           <Route path="/cargo" element={<PilotAccessRoute><CargoFleet /></PilotAccessRoute>} />
+          <Route path="/cargo/warehouse" element={<PilotAccessRoute><CargoWarehouse /></PilotAccessRoute>} />
           <Route path="/cargo/admin" element={<AdminRoute><CargoAdmin /></AdminRoute>} />
         </Route>
       </Routes>
