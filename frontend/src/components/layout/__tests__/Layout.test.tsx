@@ -18,8 +18,6 @@ const PILOT_NAV = [
   ["My Scheduled Flights", "/"],
   ["Available Fleet", "/fleet"],
   ["Live Fleet", "/live-fleet"],
-  ["Routes & Book", "/bookings"],
-  ["Live Ops", "/operations"],
   ["Cargo Fleet", "/cargo"],
   ["Warehouse", "/cargo/warehouse"],
 ];
@@ -98,8 +96,6 @@ describe("Layout desktop navigation", () => {
     ["/fleet", "Available Fleet"],
     ["/fleet/12", "Available Fleet"],
     ["/live-fleet", "Live Fleet"],
-    ["/bookings", "Routes & Book"],
-    ["/operations", "Live Ops"],
     ["/admin/track", "Guard Console"],
   ])("marks only the matching item active on %s", (path, label) => {
     renderLayout({ user: { ...pilot, is_admin: true }, path });
@@ -137,9 +133,9 @@ describe("Layout mobile drawer", () => {
   it("closes after navigating and activates the chosen route", async () => {
     renderLayout();
     const drawer = await openDrawer();
-    fireEvent.click(within(drawer).getByRole("link", { name: "Routes & Book" }));
+    fireEvent.click(within(drawer).getByRole("link", { name: "Live Fleet" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-    expect(within(desktopNav()).getByRole("link", { name: "Routes & Book" })).toHaveAttribute(
+    expect(within(desktopNav()).getByRole("link", { name: "Live Fleet" })).toHaveAttribute(
       "aria-current",
       "page",
     );
