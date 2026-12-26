@@ -16,7 +16,7 @@ const TAB_LABELS = [
   "Manifests",
 ];
 
-function renderCargoAdmin(callsign = "QRV002") {
+function renderCargoAdmin(callsign = "QRV002", canManageCargoAdmin = true) {
   const store = configureStore({
     reducer: {
       auth: authReducer,
@@ -28,10 +28,10 @@ function renderCargoAdmin(callsign = "QRV002") {
           id: 2,
           callsign,
           name: "Test Staff",
-          role: "staff",
           is_staff: true,
           is_admin: false,
-        } as never,
+          can_manage_cargo_admin: canManageCargoAdmin,
+        },
         token: "staff-token",
         loading: false,
         error: null,
@@ -203,8 +203,8 @@ describe("CargoAdmin shell", () => {
     ).toBeInTheDocument();
   });
 
-  it("restricts staff outside QRV001-QRV005 to Airports and Tiers & Templates", async () => {
-    renderCargoAdmin("QRV008");
+  it("restricts staff without can_manage_cargo_admin to Airports and Tiers & Templates", async () => {
+    renderCargoAdmin("QRV008", false);
 
     expect(screen.getByRole("tab", { name: "Airports" })).toHaveAttribute(
       "data-state",

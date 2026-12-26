@@ -190,20 +190,37 @@ class TestCargoGeneratorHelpers(unittest.TestCase):
 
 
 class TestCargoAdminAccess(unittest.TestCase):
+    def _empty_db(self):
+        from unittest.mock import AsyncMock
+
+        result = SimpleNamespace(scalar_one_or_none=lambda: None)
+        db = AsyncMock()
+        db.execute = AsyncMock(return_value=result)
+        return db
+
     def test_full_admin_callsigns_allowed(self):
         for cs in ("QRV001", "QRV002", "QRV003", "QRV004", "QRV005", " qrv005 "):
-            pilot = SimpleNamespace(callsign=cs)
+            pilot = SimpleNamespace(id=1, callsign=cs)
             self.assertTrue(is_cargo_full_admin(pilot))
-            result = asyncio.run(get_current_cargo_admin(pilot=pilot))
+            result = asyncio.run(get_current_cargo_admin(pilot=pilot, db=self._empty_db()))
             self.assertIs(result, pilot)
 
     def test_other_staff_denied_full_cargo_admin(self):
         for cs in ("QRV006", "QRV008", "QRV100", "", None):
-            pilot = SimpleNamespace(callsign=cs)
+            pilot = SimpleNamespace(id=99, callsign=cs)
             self.assertFalse(is_cargo_full_admin(pilot))
             with self.assertRaises(HTTPException) as ctx:
-                asyncio.run(get_current_cargo_admin(pilot=pilot))
+                asyncio.run(get_current_cargo_admin(pilot=pilot, db=self._empty_db()))
             self.assertEqual(ctx.exception.status_code, 403)
+
+    def test_executive_and_manager_roles_allowed_full_cargo_admin(self):
+        from unittest.mock import AsyncMock
+
+        pilot = SimpleNamespace(id=29, callsign="QRV029")
+        result = SimpleNamespace(scalar_one_or_none=lambda: 29)
+        db = AsyncMock()
+        db.execute = AsyncMock(return_value=result)
+        self.assertIs(asyncio.run(get_current_cargo_admin(pilot=pilot, db=db)), pilot)
 
 
 if __name__ == "__main__":

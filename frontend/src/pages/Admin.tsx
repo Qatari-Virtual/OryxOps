@@ -1,5 +1,6 @@
 import { useEffect, useState, useMemo } from "react";
 import { useAppDispatch, useAppSelector } from "../store/hooks";
+import { canManageRates } from "../lib/access";
 import { useCurrency } from "../hooks/useCurrency";
 import { api } from "../api/client";
 import { AdminBiddingPage } from "./admin/AdminBiddingPage";
@@ -74,7 +75,7 @@ export default function Admin() {
   const user = useAppSelector((s) => s.auth.user);
   const [tab, setTab] = useState<Tab>("pilots");
 
-  const isEligibleForRates = user && user.callsign && ["QRV001", "QRV002", "QRV003", "QRV004"].includes(user.callsign.toUpperCase());
+  const isEligibleForRates = canManageRates(user);
 
   const tabs: { key: Tab; label: string }[] = [
     { key: "pilots", label: "Pilots" },

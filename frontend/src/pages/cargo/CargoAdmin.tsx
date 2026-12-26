@@ -9,6 +9,7 @@ import {
 } from "@remixicon/react";
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { canManageCargoAdmin } from "@/lib/access";
 import { useAppSelector } from "@/store/hooks";
 import AdminOverviewTab from "@/components/cargo/admin/AdminOverviewTab";
 import AdminSettingsTab from "@/components/cargo/admin/AdminSettingsTab";
@@ -85,20 +86,11 @@ const ADMIN_TABS: AdminTabSpec[] = [
   },
 ];
 
-const CARGO_FULL_ADMIN_CALLSIGNS = new Set([
-  "QRV001",
-  "QRV002",
-  "QRV003",
-  "QRV004",
-  "QRV005",
-]);
-
 const STAFF_ALLOWED_TABS = new Set(["airports", "tiers"]);
 
 export default function CargoAdmin() {
   const user = useAppSelector((state) => state.auth.user);
-  const callsign = (user?.callsign ?? "").trim().toUpperCase();
-  const isFullCargoAdmin = CARGO_FULL_ADMIN_CALLSIGNS.has(callsign);
+  const isFullCargoAdmin = canManageCargoAdmin(user);
   const visibleTabs = isFullCargoAdmin
     ? ADMIN_TABS
     : ADMIN_TABS.filter((tab) => STAFF_ALLOWED_TABS.has(tab.value));
