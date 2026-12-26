@@ -362,10 +362,10 @@ class AssignmentApiTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(claim_res.status_code, 200)
         self.assertEqual(store.aircraft[0].current_pilot_id, 1)
 
-        # 2. Verify excluded from /available while claimed
-        avail_while_claimed = client.get("/api/v1/fleet/available")
+        # 2. Verify not offered while claimed
+        avail_while_claimed = client.get("/api/v1/fleet/live")
         self.assertEqual(avail_while_claimed.status_code, 200)
-        self.assertEqual(avail_while_claimed.json()["count"], 0)
+        self.assertEqual([i for i in avail_while_claimed.json()["aircraft"] if i["trips"]], [])
 
         # 3. Release aircraft
         release_res = client.post("/api/v1/fleet/1/release", json={"reason": "Pilot stepped down"})
@@ -376,11 +376,11 @@ class AssignmentApiTests(unittest.IsolatedAsyncioTestCase):
 
         mock_client.get_fleet_schedules.return_value = schedules()
 
-        # 4. Verify immediately visible in /available again
-        avail_after_release = client.get("/api/v1/fleet/available")
+        # 4. Verify immediately offered again
+        avail_after_release = client.get("/api/v1/fleet/live")
         self.assertEqual(avail_after_release.status_code, 200)
-        self.assertEqual(avail_after_release.json()["count"], 1)
-        self.assertEqual(avail_after_release.json()["aircraft"][0]["registration"], "A7-APA")
+        offered = [i for i in avail_after_release.json()["aircraft"] if i["trips"]]
+        self.assertEqual([i["registration"] for i in offered], ["A7-APA"])
 
     def test_claim_binds_authenticated_pilot_and_release_enforces_ownership(self):
         store = InMemoryAssignmentStore()

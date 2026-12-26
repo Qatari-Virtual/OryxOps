@@ -22,6 +22,10 @@ _HUBS_BY_REGISTRATION = {
 }
 
 
+def hubs_for(registration: str) -> tuple[str, ...]:
+    return _HUBS_BY_REGISTRATION.get(registration.upper().replace("-", ""), ("OTHH",))
+
+
 def open_queue(schedules: list[OrganizationScheduleData]) -> list[OrganizationScheduleData]:
     """The aircraft's routes still to be flown, in order."""
     return [
@@ -40,7 +44,7 @@ def round_trips(
     that reaches the hub or returns to where it started. It is usually two legs;
     cargo can take four. A chain that never gets back is not offered.
     """
-    hubs = _HUBS_BY_REGISTRATION.get(registration.upper().replace("-", ""), ("OTHH",))
+    hubs = hubs_for(registration)
     queue = open_queue(schedules)
     trips: list[tuple[int, list[OrganizationScheduleData]]] = []
     seen: set[tuple[str, ...]] = set()

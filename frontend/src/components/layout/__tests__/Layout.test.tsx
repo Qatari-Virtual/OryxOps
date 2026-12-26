@@ -17,6 +17,7 @@ vi.mock("../../../api/client", () => ({
 const PILOT_NAV = [
   ["My Scheduled Flights", "/"],
   ["Available Fleet", "/fleet"],
+  ["Live Fleet", "/live-fleet"],
   ["Routes & Book", "/bookings"],
   ["Live Ops", "/operations"],
 ];
@@ -69,7 +70,7 @@ afterEach(() => {
 });
 
 describe("Layout desktop navigation", () => {
-  it("shows pilots only the four MVP routes, each with an icon", () => {
+  it("shows pilots only the pilot routes, each with an icon", () => {
     renderLayout();
     expect(navEntries(desktopNav())).toEqual(PILOT_NAV);
     for (const link of within(desktopNav()).getAllByRole("link")) {
@@ -94,6 +95,7 @@ describe("Layout desktop navigation", () => {
     ["/", "My Scheduled Flights"],
     ["/fleet", "Available Fleet"],
     ["/fleet/12", "Available Fleet"],
+    ["/live-fleet", "Live Fleet"],
     ["/bookings", "Routes & Book"],
     ["/operations", "Live Ops"],
     ["/admin/track", "Guard Console"],

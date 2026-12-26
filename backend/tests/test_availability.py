@@ -49,7 +49,7 @@ class _FakeResult:
 
 
 class FakeAsyncDB:
-    """Answers the two Crew Center lookups: aircraft types and route durations."""
+    """Answers the Crew Center lookups for aircraft types and route durations."""
 
     def __init__(self, *, types=(), routes=()):
         self.types = list(types)
@@ -57,7 +57,7 @@ class FakeAsyncDB:
 
     async def execute(self, statement):
         name = statement.column_descriptions[0]["entity"].__name__
-        return _FakeResult(self.types if name == "Aircraft" else self.routes)
+        return _FakeResult({"Aircraft": self.types, "Route": self.routes}.get(name, []))
 
 
 def _make_app(mock_client, db: FakeAsyncDB) -> FastAPI:
@@ -111,17 +111,18 @@ def _client(*, planes, schedules=(), stopped=()):
     return client
 
 
-def _fetch(client, db=None, query=""):
+def _fetch(client, db=None):
+    """The claimable part of the fleet: what Available Fleet shows."""
     app = _make_app(client, db or FakeAsyncDB())
-    response = TestClient(app).get(f"/api/v1/fleet/available{query}")
+    response = TestClient(app).get("/api/v1/fleet/live")
     assert response.status_code == 200, response.text
-    return response.json()["aircraft"]
+    return [item for item in response.json()["aircraft"] if item["trips"]]
 
 
 class AvailabilityApiTests(unittest.TestCase):
     def test_modules_use_oryxgate_and_never_call_infinite_flight_directly(self):
         base = pathlib.Path(__file__).resolve().parents[1] / "app"
-        for rel in ("api/fleet_ops.py", "services/availability.py"):
+        for rel in ("api/fleet_ops.py", "services/availability.py", "services/live_fleet.py"):
             source = (base / rel).read_text(encoding="utf-8")
             tree = ast.parse(source)
             imported: list[str] = []
@@ -186,7 +187,7 @@ class AvailabilityApiTests(unittest.TestCase):
 
         self.assertEqual([len(trip["legs"]) for trip in trips], [4])
 
-    def test_orders_by_flights_ahead_and_leaves_out_flying_and_retired(self):
+    def test_says_how_many_flights_are_ahead_and_leaves_out_flying_and_retired(self):
         def pair(reg, first):
             return [_leg(reg, first, "OTHH", "LOWW"), _leg(reg, first + 1, "LOWW", "OTHH")]
 
@@ -206,9 +207,12 @@ class AvailabilityApiTests(unittest.TestCase):
             ],
         )
 
-        self.assertEqual([i["registration"] for i in _fetch(client)], ["A7-APB", "A7-APA"])
+        self.assertEqual(
+            [(i["registration"], i["trips"][0]["flights_ahead"]) for i in _fetch(client)],
+            [("A7-APA", 1), ("A7-APB", 0)],
+        )
 
-    def test_lists_stopped_aircraft_first(self):
+    def test_a_stopped_flight_is_offered_as_it_is(self):
         client = _client(
             planes=[_plane("A7-APA"), _plane("A7-APZ", state="STOPPED", on_ground=False, stopped=True)],
             schedules=[_leg("A7-APA", 1, "LOWW", "OTHH")],
@@ -227,9 +231,9 @@ class AvailabilityApiTests(unittest.TestCase):
 
         items = _fetch(client)
 
-        self.assertEqual([i["registration"] for i in items], ["A7-APZ", "A7-APA"])
-        stopped = items[0]
-        self.assertTrue(stopped["is_stopped"] and stopped["stopped_at_tod"])
+        self.assertEqual([i["registration"] for i in items], ["A7-APA", "A7-APZ"])
+        stopped = items[1]
+        self.assertTrue(stopped["state"] == "stopped" and stopped["stopped_at_tod"])
         self.assertEqual((stopped["stopped_for"], stopped["last_pilot"]), ("7.0h ago", "Hamza"))
         self.assertEqual(stopped["trips"][0]["legs"][0]["flight_number"], "QR9")
 
@@ -261,7 +265,7 @@ class AvailabilityApiTests(unittest.TestCase):
         client = _client(planes=[_plane("A7-APA")], schedules=[_leg("A7-APA", 1, "LOWW", "OTHH")])
         db = FakeAsyncDB(
             types=[SimpleNamespace(ifliveryid="L-A359", icao="A359", name="Airbus A350-900", liveryname="Qatar Airways")],
-            routes=[SimpleNamespace(fltnum="QR1", duration=20400)],
+            routes=[SimpleNamespace(dep="LOWW", arr="OTHH", fltnum="QR1", duration=20400)],
         )
 
         item = _fetch(client, db)[0]
@@ -275,10 +279,10 @@ class AvailabilityApiTests(unittest.TestCase):
     def test_oryxgate_timeout_returns_504_and_error_returns_502(self):
         mock_timeout = AsyncMock()
         mock_timeout.get_live_fleet.side_effect = OryxGateTimeoutError("timeout")
-        res_504 = TestClient(_make_app(mock_timeout, FakeAsyncDB())).get("/api/v1/fleet/available")
+        res_504 = TestClient(_make_app(mock_timeout, FakeAsyncDB())).get("/api/v1/fleet/live")
         self.assertEqual(res_504.status_code, 504)
 
         mock_err = AsyncMock()
         mock_err.get_live_fleet.side_effect = OryxGateError("upstream down")
-        res_502 = TestClient(_make_app(mock_err, FakeAsyncDB())).get("/api/v1/fleet/available")
+        res_502 = TestClient(_make_app(mock_err, FakeAsyncDB())).get("/api/v1/fleet/live")
         self.assertEqual(res_502.status_code, 502)

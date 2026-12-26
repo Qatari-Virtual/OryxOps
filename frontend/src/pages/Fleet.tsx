@@ -1,5 +1,5 @@
 import * as React from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { RiAlertLine, RiArrowRightLine } from "@remixicon/react";
 
 import { ShimmerInput } from "@/components/kokonut/shimmer-input";
@@ -11,7 +11,8 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   useClaimAirframeMutation,
-  useGetAvailableFleetQuery,
+  openAircraft,
+  useGetLiveFleetQuery,
   useTakeOverFlightMutation,
   type OpenAircraft,
   type OpenTrip,
@@ -136,7 +137,13 @@ function TripRoute({
   );
 }
 
-function AircraftPanel({ item }: { item: OpenAircraft }) {
+function AircraftPanel({ item, target }: { item: OpenAircraft; target: boolean }) {
+  const panel = React.useRef<HTMLElement>(null);
+  React.useEffect(() => {
+    if (!target) return;
+    const still = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    panel.current?.scrollIntoView?.({ behavior: still ? "auto" : "smooth", block: "center" });
+  }, [target]);
   const navigate = useNavigate();
   const [claim, claimState] = useClaimAirframeMutation();
   const [takeOver, takeOverState] = useTakeOverFlightMutation();
@@ -157,10 +164,11 @@ function AircraftPanel({ item }: { item: OpenAircraft }) {
 
   return (
     <article
+      ref={panel}
       aria-label={item.registration}
-      className="relative border-t border-border py-2 md:rounded-2xl md:border-x md:bg-card md:px-3 md:pb-0 md:pt-2"
+      className={`relative border-t border-border py-2 md:rounded-2xl md:border-x md:bg-card md:px-3 md:pb-0 md:pt-2 ${target ? "rounded-2xl ring-2 ring-primary" : ""}`}
     >
-      <Tabs variant="underline" value={trip ? tripId(trip) : ""} onValueChange={setPicked}>
+      <Tabs variant="underline" value={tripId(trip)} onValueChange={setPicked}>
         <div className="flex items-stretch justify-between gap-3">
           <div className="flex shrink-0 flex-col">
             <h2 className="whitespace-nowrap text-3xl font-black leading-none tracking-tight text-foreground sm:text-4xl">
@@ -177,7 +185,7 @@ function AircraftPanel({ item }: { item: OpenAircraft }) {
             {item.lastPilot && (
               <p className="mt-0.5 text-sm text-muted-foreground">Last pilot {item.lastPilot}</p>
             )}
-            {trip && trip.flightsAhead > 0 && (
+            {trip.flightsAhead > 0 && (
               <p className="mt-1 text-sm font-semibold text-muted-foreground">
                 {trip.flightsAhead === 1 ? "1 flight ahead" : `${trip.flightsAhead} flights ahead`}
               </p>
@@ -212,9 +220,7 @@ function AircraftPanel({ item }: { item: OpenAircraft }) {
           </p>
         )}
 
-        {!trip ? (
-          <p className="py-3 text-sm font-semibold text-muted-foreground">No route</p>
-        ) : item.trips.length === 1 ? (
+        {item.trips.length === 1 ? (
           <TripRoute trip={trip} stopped={item.isStopped} claiming={state.isLoading} onClaim={handleClaim} />
         ) : (
           <TabsContent value={tripId(trip)} className="mt-0">
@@ -227,14 +233,17 @@ function AircraftPanel({ item }: { item: OpenAircraft }) {
 }
 
 export default function Fleet() {
-  const fleet = useGetAvailableFleetQuery(undefined, {
+  const fleet = useGetLiveFleetQuery(undefined, {
     pollingInterval: 60_000,
     refetchOnMountOrArgChange: true,
   });
   const [filter, setFilter] = React.useState<Filter>("All");
   const [search, setSearch] = React.useState("");
+  // Set by Live Fleet's claim link.
+  const [params] = useSearchParams();
+  const wanted = params.get("aircraft");
 
-  const all = fleet.data ?? [];
+  const all = React.useMemo(() => openAircraft(fleet.data ?? []), [fleet.data]);
   const inFilter = (item: OpenAircraft, key: Filter) => key === "All" || stateOf(item) === key;
   const needle = search.trim().toLowerCase();
   const shown = all.filter((item) => inFilter(item, filter) && (!needle || matches(item, needle)));
@@ -267,11 +276,17 @@ export default function Fleet() {
         </div>
       </div>
 
+      {wanted && fleet.data && !fleet.isFetching && !all.some((item) => item.registration === wanted) && (
+        <p role="status" className="text-sm font-semibold text-muted-foreground">
+          {wanted} is no longer available
+        </p>
+      )}
+
       {fleet.data ? (
         shown.length > 0 ? (
           <div className="space-y-0 md:space-y-4">
             {shown.map((item) => (
-              <AircraftPanel key={item.registration} item={item} />
+              <AircraftPanel key={item.registration} item={item} target={item.registration === wanted} />
             ))}
           </div>
         ) : (

@@ -13,6 +13,7 @@ import GroupDetail from "./pages/GroupDetail";
 import Calendar from "./pages/Calendar";
 import RouteDatabase from "./pages/RouteDatabase";
 import Fleet from "./pages/Fleet";
+import LiveFleet from "./pages/LiveFleet";
 import FleetRegistry from "./pages/admin/FleetRegistry";
 import AircraftDetail from "./pages/AircraftDetail";
 import Bookings from "./pages/Bookings";
@@ -161,6 +162,7 @@ export default function App() {
           {/* Full Pilot Routes - Requires Award ID 9 or Admin */}
           <Route path="/" element={<PilotAccessRoute><Dashboard /></PilotAccessRoute>} />
           <Route path="/fleet" element={<PilotAccessRoute><Fleet /></PilotAccessRoute>} />
+          <Route path="/live-fleet" element={<PilotAccessRoute><LiveFleet /></PilotAccessRoute>} />
           <Route path="/fleet/:id" element={<PilotAccessRoute><AircraftDetail /></PilotAccessRoute>} />
           <Route path="/groups" element={<Navigate to="/calendar" replace />} />
           <Route path="/groups/:id" element={<Navigate to="/calendar" replace />} />

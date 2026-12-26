@@ -3,7 +3,6 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError, api } from "../../../api/client";
 import aircraftReducer, {
   claimAirframe,
-  fetchAvailableFleet,
   releaseAirframe,
 } from "../aircraftSlice";
 
@@ -20,58 +19,8 @@ describe("aircraftSlice fleet ops thunks", () => {
     vi.restoreAllMocks();
   });
 
-  it("fetchAvailableFleet stores available aircraft list", async () => {
+  it("claimAirframe flags 409 conflict on error", async () => {
     const store = createTestStore();
-    const getSpy = vi.spyOn(api, "get").mockResolvedValueOnce({
-      count: 1,
-      aircraft: [
-        {
-          aircraft_id: "if-ac-1",
-          registration: "A7-APA",
-          aircraft_icao: "A359",
-          aircraft_name: "Airbus A350-900",
-          category: "Widebody",
-          current_airport: "OTHH",
-          home_base: "OTHH",
-          state: "PARKED",
-          is_on_ground: true,
-          is_stopped: false,
-          released_from_stopped: false,
-          next_schedule: null,
-        },
-      ],
-    });
-
-    await store.dispatch(fetchAvailableFleet({ category: "Widebody", hub: "OTHH" }));
-    expect(getSpy).toHaveBeenCalledWith("/v1/fleet/available?category=Widebody&hub=OTHH");
-    expect(store.getState().aircraft.availableFleet).toHaveLength(1);
-    expect(store.getState().aircraft.availableFleet[0].registration).toBe("A7-APA");
-    expect(store.getState().aircraft.availableLoading).toBe(false);
-  });
-
-  it("claimAirframe removes claimed aircraft on success and flags 409 conflict on error", async () => {
-    const store = createTestStore();
-    vi.spyOn(api, "get").mockResolvedValueOnce({
-      count: 1,
-      aircraft: [
-        {
-          aircraft_id: "if-ac-1",
-          registration: "A7-APA",
-          aircraft_icao: "A359",
-          aircraft_name: "Airbus A350-900",
-          category: "Widebody",
-          current_airport: "OTHH",
-          home_base: "OTHH",
-          state: "PARKED",
-          is_on_ground: true,
-          is_stopped: false,
-          released_from_stopped: false,
-          next_schedule: null,
-        },
-      ],
-    });
-    await store.dispatch(fetchAvailableFleet());
-
     const postSpy = vi.spyOn(api, "post").mockResolvedValueOnce({
       aircraft_id: "if-ac-1",
       registration: "A7-APA",
@@ -83,7 +32,6 @@ describe("aircraftSlice fleet ops thunks", () => {
 
     await store.dispatch(claimAirframe({ aircraftId: "1", schedule_id: 10 }));
     expect(postSpy).toHaveBeenCalledWith("/v1/fleet/1/claim", { schedule_id: 10 });
-    expect(store.getState().aircraft.availableFleet).toHaveLength(0);
     expect(store.getState().aircraft.claimConflict).toBe(false);
 
     vi.spyOn(api, "post").mockRejectedValueOnce(new ApiError("Upstream gateway rejected claim", 409));

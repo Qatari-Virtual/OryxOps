@@ -69,7 +69,7 @@ export interface OpenTrip {
   legs: OpenLeg[];
 }
 
-/** One aircraft of `GET /v1/fleet/available`, as the Fleet page uses it. */
+/** An aircraft with something to claim, as Available Fleet uses it. */
 export interface OpenAircraft {
   registration: string;
   aircraftIcao: string | null;
@@ -95,21 +95,6 @@ interface LegResponse {
   duration_seconds?: number | null;
 }
 
-interface AvailableFleetResponse {
-  aircraft: {
-    registration: string;
-    aircraft_icao?: string | null;
-    aircraft_name?: string | null;
-    livery_name?: string | null;
-    category: string;
-    is_stopped?: boolean;
-    stopped_at_tod?: boolean;
-    stopped_for?: string | null;
-    last_pilot?: string | null;
-    trips?: { flights_ahead?: number; legs: LegResponse[] }[];
-  }[];
-}
-
 const toOpenLeg = (leg: LegResponse): OpenLeg => ({
   scheduleId: leg.schedule_id ?? null,
   flightNumber: leg.flight_number ?? null,
@@ -122,14 +107,86 @@ const toOpenLeg = (leg: LegResponse): OpenLeg => ({
   durationSeconds: leg.duration_seconds ?? null,
 });
 
-function toOpenAircraft({ aircraft }: AvailableFleetResponse): OpenAircraft[] {
+export interface FlightPilot {
+  callsign: string | null;
+  name: string | null;
+  isYou: boolean;
+}
+
+export interface FleetFlight extends OpenLeg {
+  /** The flight in the air now. */
+  current: boolean;
+  /** Percent of the route flown, on the flight in the air. */
+  progressPercent: number | null;
+  pilots: FlightPilot[];
+}
+
+/** One aircraft of `GET /v1/fleet/live`. Times are ISO 8601 UTC. */
+export interface FleetAircraft {
+  registration: string;
+  aircraftIcao: string | null;
+  aircraftName: string | null;
+  liveryName: string | null;
+  manufacturer: string | null;
+  category: string;
+  state: "ground" | "flying" | "stopped";
+  position: "hub" | "away" | "inbound" | "outbound" | "enroute" | "unknown";
+  airport: { code: string; city: string | null; country: string | null } | null;
+  groundSince: string | null;
+  stoppedSince: string | null;
+  claimedSince: string | null;
+  takeoffDeadlineAt: string | null;
+  stoppedAtTod: boolean;
+  stoppedFor: string | null;
+  lastPilot: string | null;
+  trips: OpenTrip[];
+  flights: FleetFlight[];
+}
+
+interface LiveFleetResponse {
+  aircraft: {
+    registration: string;
+    aircraft_icao?: string | null;
+    aircraft_name?: string | null;
+    livery_name?: string | null;
+    manufacturer?: string | null;
+    category: string;
+    state: FleetAircraft["state"];
+    position: FleetAircraft["position"];
+    airport?: { code: string; city?: string | null; country?: string | null } | null;
+    ground_since?: string | null;
+    stopped_since?: string | null;
+    claimed_since?: string | null;
+    takeoff_deadline_at?: string | null;
+    stopped_at_tod?: boolean;
+    stopped_for?: string | null;
+    last_pilot?: string | null;
+    trips?: { flights_ahead?: number; legs: LegResponse[] }[];
+    flights?: (LegResponse & {
+      current?: boolean;
+      progress_percent?: number | null;
+      pilots?: { callsign?: string | null; name?: string | null; is_you?: boolean }[];
+    })[];
+  }[];
+}
+
+function toLiveFleet({ aircraft }: LiveFleetResponse): FleetAircraft[] {
   return aircraft.map((item) => ({
     registration: item.registration,
     aircraftIcao: item.aircraft_icao ?? null,
     aircraftName: item.aircraft_name ?? null,
     liveryName: item.livery_name ?? null,
+    manufacturer: item.manufacturer ?? null,
+    state: item.state,
+    position: item.position,
+    airport: item.airport
+      ? { code: item.airport.code, city: item.airport.city ?? null, country: item.airport.country ?? null }
+      : null,
+    groundSince: item.ground_since ?? null,
+    stoppedSince: item.stopped_since ?? null,
+    claimedSince: item.claimed_since ?? null,
+    takeoffDeadlineAt: item.takeoff_deadline_at ?? null,
     category: item.category,
-    isStopped: item.is_stopped ?? false,
     stoppedAtTod: item.stopped_at_tod ?? false,
     stoppedFor: item.stopped_for ?? null,
     lastPilot: item.last_pilot ?? null,
@@ -137,7 +194,30 @@ function toOpenAircraft({ aircraft }: AvailableFleetResponse): OpenAircraft[] {
       flightsAhead: trip.flights_ahead ?? 0,
       legs: trip.legs.map(toOpenLeg),
     })),
+    flights: (item.flights ?? []).map((flight) => ({
+      ...toOpenLeg(flight),
+      current: flight.current ?? false,
+      progressPercent: flight.progress_percent ?? null,
+      pilots: (flight.pilots ?? []).map((pilot) => ({
+        callsign: pilot.callsign ?? null,
+        name: pilot.name ?? null,
+        isYou: pilot.is_you ?? false,
+      })),
+    })),
   }));
+}
+
+/** What can be claimed: stopped flights first, then by flights ahead. */
+export function openAircraft(fleet: FleetAircraft[]): OpenAircraft[] {
+  return fleet
+    .filter((item) => item.trips.length > 0)
+    .map((item) => ({ ...item, isStopped: item.state === "stopped" }))
+    .sort(
+      (a, b) =>
+        Number(b.isStopped) - Number(a.isStopped) ||
+        a.trips[0].flightsAhead - b.trips[0].flightsAhead ||
+        a.registration.localeCompare(b.registration),
+    );
 }
 
 export const fleetApi = oryxOpsApi.injectEndpoints({
@@ -149,10 +229,11 @@ export const fleetApi = oryxOpsApi.injectEndpoints({
       transformResponse: toMyAssignment,
       providesTags: ["ActiveBooking"],
     }),
-    getAvailableFleet: build.query<OpenAircraft[], void>({
-      query: () => "/v1/fleet/available",
-      transformResponse: toOpenAircraft,
-      providesTags: ["AvailableFleet"],
+    getLiveFleet: build.query<FleetAircraft[], void>({
+      query: () => "/v1/fleet/live",
+      transformResponse: toLiveFleet,
+      // A claim or release changes who holds what.
+      providesTags: ["AvailableFleet", "ActiveBooking"],
     }),
     claimAirframe: build.mutation<void, { registration: string; scheduleIds: string[] }>({
       query: ({ registration, scheduleIds }) => ({
@@ -186,7 +267,7 @@ export const fleetApi = oryxOpsApi.injectEndpoints({
 
 export const {
   useGetMyAssignmentQuery,
-  useGetAvailableFleetQuery,
+  useGetLiveFleetQuery,
   useClaimAirframeMutation,
   useTakeOverFlightMutation,
   useReleaseAirframeMutation,

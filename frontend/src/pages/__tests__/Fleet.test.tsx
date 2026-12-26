@@ -30,7 +30,7 @@ const plane = (registration: string, extra: object = {}) => ({
   aircraft_name: "Airbus A350-900",
   livery_name: "Qatar Airways",
   category: "Widebody",
-  is_stopped: false,
+  state: "ground",
   trips: [vienna],
   ...extra,
 });
@@ -40,7 +40,7 @@ const FLEET = [
   plane("A7-AHF", {
     category: "Narrowbody",
     aircraft_name: "Airbus A320",
-    is_stopped: true,
+    state: "stopped",
     stopped_at_tod: false,
     stopped_for: "1.2h ago",
     last_pilot: "Hamza",
@@ -62,14 +62,14 @@ function mockBackend({ fleet = FLEET as unknown[], claim = 200, status = 200 } =
   return fetchMock;
 }
 
-function renderFleet() {
+function renderFleet(url = "/fleet") {
   const store = configureStore({
     reducer: { [oryxOpsApi.reducerPath]: oryxOpsApi.reducer },
     middleware: (getDefault) => getDefault().concat(oryxOpsApi.middleware),
   });
   render(
     <Provider store={store}>
-      <MemoryRouter initialEntries={["/fleet"]}>
+      <MemoryRouter initialEntries={[url]}>
         <Routes>
           <Route path="/fleet" element={<Fleet />} />
           <Route path="/" element={<p>Dashboard page</p>} />
@@ -83,6 +83,38 @@ const panel = (registration: string) => screen.findByRole("article", { name: reg
 
 describe("Available Fleet", () => {
   afterEach(() => vi.unstubAllGlobals());
+
+  it("shows only what can be claimed, stopped first and then by flights ahead", async () => {
+    mockBackend({ fleet: [plane("A7-BFA", { trips: [dubai] }), plane("A7-ALA"), plane("A7-NONE", { trips: [] }), FLEET[1]] });
+    renderFleet();
+
+    await panel("A7-ALA");
+    expect(screen.getAllByRole("article").map((item) => item.getAttribute("aria-label"))).toEqual([
+      "A7-AHF",
+      "A7-ALA",
+      "A7-BFA",
+    ]);
+  });
+
+  it("lands on the aircraft it was asked for", async () => {
+    const scroll = vi.fn();
+    window.HTMLElement.prototype.scrollIntoView = scroll;
+    mockBackend();
+    renderFleet("/fleet?aircraft=A7-ALA");
+
+    const ala = await panel("A7-ALA");
+    expect(ala).toHaveClass("ring-2");
+    expect(scroll).toHaveBeenCalledTimes(1);
+    expect(scroll.mock.contexts[0]).toBe(ala);
+    expect(screen.queryByText(/no longer available/)).not.toBeInTheDocument();
+  });
+
+  it("says when the asked-for aircraft has gone", async () => {
+    mockBackend();
+    renderFleet("/fleet?aircraft=A7-GONE");
+
+    expect(await screen.findByText("A7-GONE is no longer available")).toBeInTheDocument();
+  });
 
   it("shows each aircraft with its round trip", async () => {
     mockBackend();
