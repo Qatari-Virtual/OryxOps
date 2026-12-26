@@ -460,8 +460,7 @@ The authenticated shell exposes only the MVP pilot views plus one staff route (`
 | :--- | :--- | :--- | :--- |
 | My Scheduled Flights | `/` | `RiFlightTakeoffLine` | Pilots with portal access |
 | Available Fleet | `/fleet` | `RiPlaneLine` | Pilots with portal access |
-| Routes & Book | `/bookings` | `RiRouteLine` | Pilots with portal access |
-| Live Ops | `/operations` | `RiRadarLine` | Pilots with portal access |
+| Live Fleet | `/live-fleet` | `RiGlobalLine` | Pilots with portal access |
 | Guard Console | `/admin/track` | `RiShieldCheckLine` | Staff (`is_admin` or `is_executive`) |
 
 - **Desktop (`lg+`):** Sticky sidebar, collapsible from `w-64` to an icon rail (`w-20`). Labels stay available to assistive technology when collapsed.
@@ -541,7 +540,45 @@ The `/fleet` route: the aircraft a pilot can take, by the rules of Oryxie's "See
 
 **States:** `Skeleton` while loading; an error with `Retry` when the request fails; `No aircraft available` / `No aircraft match` when empty.
 
-**Data:** `useGetAvailableFleetQuery` (`GET /api/v1/fleet/available`, polled every 60 s); filtering happens in the browser. A successful claim invalidates `AvailableFleet` and `ActiveBooking`.
+**Arriving for one aircraft:** `/fleet?aircraft=<registration>` scrolls that aircraft into view and outlines it (`ring-2 ring-primary`), once. Scrolling is smooth unless reduced motion is asked for. If it is not in the list, `<registration> is no longer available` shows above the list.
+
+**Data:** `useGetLiveFleetQuery` (`GET /api/v1/fleet/live`, the same cache as 4.6, polled every 60 s). The page shows the aircraft that have `trips`: stopped ones first, then by flights ahead, then registration. Filtering and ordering happen in the browser. A successful claim invalidates `AvailableFleet` and `ActiveBooking`.
+
+### 4.6 Live Fleet (`frontend/src/pages/LiveFleet.tsx`, `TASK-7.6`)
+
+The `/live-fleet` route: every aircraft of the live fleet, where it is and who holds its flights. **View only**: claiming stays on Available Fleet (4.5). Follows section 3.2 and reuses the pieces of 4.4 and 4.5. The nav entry is `Live Fleet`, under `Available Fleet`.
+
+1. **Header:** `Live Fleet` title.
+2. **Position:** underline `Tabs` with counts: `All`, `At hub` (on the ground at its hub), `Outbound` (flying from its hub), `Inbound` (flying to its hub), `Away` (on the ground elsewhere, or flying between outstations). An aircraft whose position is unknown is only in `All`.
+3. **Search and filters:** a `ShimmerInput` search over registration, aircraft type, manufacturer, airport code, city, flight number and pilot callsign or name; then three `Select`s: `Status` (`Any status`, `Enroute`, `Stopped`, `On ground`, `Waiting to take off`), `Manufacturer` and `Type`, the last two (`All makes`, `All types`) built from the fleet on screen. `Type` lists only the picked manufacturer's types. All filters combine. A fourth `Select`, `Sort`, orders what is left (see **Sorting**); the four sit under the search, two per line on phones.
+4. **Grouping:** by default (`Group by type`) rows are grouped under a type heading (`Airbus A350-900` and its count), ordered by manufacturer then type. An aircraft whose type is unknown is under `Unknown type`, always the last group. Inside a group: stopped, waiting to take off, flying, then parked (longest first).
+5. **Row (closed):** the whole row is one button with `aria-expanded`. Large registration, the side view (rules of 4.4), and:
+   - **Where:** `OTHH Doha` on the ground, `OTHH to LOWW` when flying, `Location unknown`.
+   - **Status:** `On ground 3h 12m`, `Enroute` in the timeline's green (`emerald-700`, `emerald-400` in dark mode, for contrast), or amber `Stopped at TOD 7h 05m` with `RiAlertLine`.
+   - **Claim waiting** (amber, only when a crewed aircraft has not taken off): `QRV001 claimed 4h 00m ago · take off within 2h 00m`, or `takeoff window over` once the deadline has passed.
+6. **Row (open):** several may be open at once. The row slides open and closed with a fade (300 ms, `cubic-bezier(0.16,1,0.3,1)`; none with reduced motion). The details are not rendered until first opened, and are `inert` while closed.
+   - A facts line, only what is known: `On ground since`, `Stopped since`, `Claimed`, `Take off by`. Clock times are UTC (`26 Dec 14:05 UTC`), in tabular figures, with the duration beside them.
+   - `Flights`: the upcoming schedules in flying order, one row each as in 4.5 (flight number, `Airport` compact departure and arrival, length above the arrow), and at the end of the row who booked it: the pilot's callsign and name (their Infinite Flight name when they are not in Crew Center), `You` for the signed-in pilot, or `Open`. The flight in progress is marked `Now flying`, and in place of the arrow it has the dashboard's live timeline (4.4, "In flight"): the green flown part with the plane, `Now` and time left, then departure, TOD and arrival times. They are estimated from the aircraft's position (`progress_percent`), with no extra logbook calls; without a position it shows the planned timeline. A stopped flight has the `Landing only` bar of 4.5. Below wide screens (`xl`) the timeline takes its own line under the airports. No flights: `No upcoming flights`.
+   - When the aircraft can be taken, a `Claim on Available Fleet` link to `/fleet?aircraft=<registration>`, which lands on that aircraft (4.5).
+
+**Sorting:** any choice but `Group by type` shows one list without headings, and each row then also names its type. Aircraft the choice does not apply to stay, at the bottom, by registration.
+
+| Sort | First | Shown on the row |
+| --- | --- | --- |
+| `Closest to TOD` | enroute, soonest top of descent, then those past it | `TOD in 34m` or `Past TOD` |
+| `Landing soonest` | enroute, soonest arrival | `Lands in 1h 10m` |
+| `Longest on ground` | parked longest | the ground time |
+| `Takeoff due soonest` | waiting to take off, earliest deadline | the claim line |
+| `Longest stopped` | stopped longest | the stopped time |
+| `Registration` | A to Z | |
+
+Top of descent and arrival come from the same estimate as the timeline (route duration and position); a flight without either is at the bottom.
+
+Durations tick in the browser (every 30 s) from the server's timestamps: `45m`, `3h 12m`, and `3d 4h` from 48 hours.
+
+**States:** `Skeleton` while loading; an error with `Retry`; `No aircraft` / `No aircraft match` when empty.
+
+**Data:** `useGetLiveFleetQuery` (`GET /api/v1/fleet/live`, polled every 60 s); filtering happens in the browser.
 
 ## 5. Responsive Breakpoint Rules
 

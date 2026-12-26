@@ -13,10 +13,9 @@ import GroupDetail from "./pages/GroupDetail";
 import Calendar from "./pages/Calendar";
 import RouteDatabase from "./pages/RouteDatabase";
 import Fleet from "./pages/Fleet";
+import LiveFleet from "./pages/LiveFleet";
 import FleetRegistry from "./pages/admin/FleetRegistry";
 import AircraftDetail from "./pages/AircraftDetail";
-import Bookings from "./pages/Bookings";
-import Operations from "./pages/Operations";
 import LiveTracker from "./pages/LiveTracker";
 import Transfers from "./pages/Transfers";
 import Admin from "./pages/Admin";
@@ -163,13 +162,12 @@ export default function App() {
           {/* Full Pilot Routes - Requires Award ID 9 or Admin */}
           <Route path="/" element={<PilotAccessRoute><Dashboard /></PilotAccessRoute>} />
           <Route path="/fleet" element={<PilotAccessRoute><Fleet /></PilotAccessRoute>} />
+          <Route path="/live-fleet" element={<PilotAccessRoute><LiveFleet /></PilotAccessRoute>} />
           <Route path="/fleet/:id" element={<PilotAccessRoute><AircraftDetail /></PilotAccessRoute>} />
           <Route path="/groups" element={<Navigate to="/calendar" replace />} />
           <Route path="/groups/:id" element={<Navigate to="/calendar" replace />} />
           <Route path="/calendar" element={<PilotAccessRoute><Calendar /></PilotAccessRoute>} />
           <Route path="/route-database" element={<PilotAccessRoute><RouteDatabase /></PilotAccessRoute>} />
-          <Route path="/bookings" element={<PilotAccessRoute><Bookings /></PilotAccessRoute>} />
-          <Route path="/operations" element={<PilotAccessRoute><Operations /></PilotAccessRoute>} />
           <Route path="/transfers" element={<PilotAccessRoute><Transfers /></PilotAccessRoute>} />
           <Route path="/shop" element={<PilotAccessRoute><Shop /></PilotAccessRoute>} />
           <Route path="/handbook" element={<Handbook />} />

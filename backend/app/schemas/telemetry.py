@@ -50,6 +50,7 @@ class LiveAircraft(OryxGateModel):
     is_on_ground: bool | None = None
     is_stopped: bool | None = None
     is_actively_flying: bool | None = None
+    on_ground_since: str | None = None
     telemetry: TelemetryData | None = None
     multiplayer: MultiplayerData | None = None
     pilot: PilotData | None = None

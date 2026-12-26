@@ -73,7 +73,7 @@ function mockBackend({ mine = unassigned, alerts = [], flights = [] }: Backend =
     if (url.pathname === "/api/v1/telemetry/live") {
       return respond({ active_flights_count: 7, flights });
     }
-    if (url.pathname === "/api/v1/fleet/available") {
+    if (url.pathname === "/api/v1/fleet/live") {
       return respond({ count: 12, aircraft: [] });
     }
     return respond({ detail: "not found" }, 404);
@@ -368,7 +368,7 @@ describe("Dashboard (My Scheduled Flights)", () => {
     expect(screen.queryByText(/active va flights|available fleet|total flight time/i)).not.toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Book more flights" })).toHaveAttribute("href", "/fleet");
     const paths = fetchMock.mock.calls.map(([input]) => new URL((input as Request).url).pathname);
-    expect(paths).not.toContain("/api/v1/fleet/available");
+    expect(paths).not.toContain("/api/v1/fleet/live");
     expect(paths).not.toContain("/api/bookings");
   });
 
