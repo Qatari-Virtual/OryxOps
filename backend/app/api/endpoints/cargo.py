@@ -190,7 +190,7 @@ async def list_cargo_fleet(
     if current_icao:
         query = query.where(CargoFleet.current_icao == current_icao.upper())
     res = await db.execute(query.order_by(CargoFleet.mode.asc(), CargoFleet.registration.asc()))
-    return list(res.scalars().all())
+    return await cargo_service.enrich_fleet_with_oryxgate(list(res.scalars().all()))
 
 
 @router.post("/fleet/{fleet_id}/claim", response_model=CargoFleetOut)
@@ -553,7 +553,7 @@ async def admin_list_fleet(
     db: AsyncSession = Depends(get_cargo_db),
 ):
     res = await db.execute(select(CargoFleet).order_by(CargoFleet.mode.asc(), CargoFleet.registration.asc()))
-    return list(res.scalars().all())
+    return await cargo_service.enrich_fleet_with_oryxgate(list(res.scalars().all()))
 
 
 @router.post("/admin/fleet", response_model=CargoFleetOut, status_code=201)

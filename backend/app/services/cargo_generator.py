@@ -334,6 +334,7 @@ async def run_generator(
             now + timedelta(days=tier.expiry_days) if tier.expiry_days is not None else None
         )
 
+        new_events: list[CargoPalletEvent] = []
         for offset in range(batch_size):
             pallet_id = f"{tier.id_prefix}{start_seq + offset}"
             weight_kg = rng.randint(resolved["min_weight_kg"], resolved["max_weight_kg"])
@@ -359,7 +360,7 @@ async def run_generator(
                     expires_at=expires_at,
                 )
             )
-            db.add(
+            new_events.append(
                 CargoPalletEvent(
                     pallet_id=pallet_id,
                     event_type="GENERATED",
@@ -370,6 +371,11 @@ async def run_generator(
                 )
             )
             created_ids.append(pallet_id)
+
+        # Flush parent pallets before inserting child event rows (FK constraint order)
+        await db.flush()
+        db.add_all(new_events)
+        await db.flush()
 
         batches_created += 1
         active_count += batch_size
