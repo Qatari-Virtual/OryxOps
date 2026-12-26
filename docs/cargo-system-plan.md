@@ -169,7 +169,7 @@ We already have an airport library / data file in Python (`backend/app/assets/ai
 3. **Doha (`OTHH`) Hub Destination Weighting:** Configurable bias in `cargo_v2_settings` (e.g., `hub_destination_weight`) so a healthy share of spawned pallets naturally route back toward `OTHH` instead of scattering evenly across all `MAJOR` airports.
 
 ### C. Cargo Assets Folder (`backend/app/assets/cargo/`)
-All cargo product images live in a dedicated folder inside `backend/app/assets/cargo/` alongside a JSON mapping file (e.g., `cargo_assets.json`) that maps each product tier (and optional item visuals/labels) to its image asset. All cargo-related ops reference this single mapping.
+All cargo product images live directly in `backend/app/assets/cargo/` (512×512 transparent `.webp` preferred, `.png`/`.jpg` also supported). **No JSON mapping file is used:** the backend scans the folder directly (`GET /api/cargo/admin/assets`), and staff pick the image visually when creating or editing templates in `/cargo/admin` → **Tiers & Templates**. Coders only need to drop image files into the folder.
 
 ### D. Batch Generation of Individual Pallets
 Each time the generator runs for an airport, it picks a valid product tier & destination and spawns **5–10 individual pallets** (configurable by staff).
@@ -212,9 +212,10 @@ Production already has older cargo challenge tables (`cargo_aircraft`, `cargo_ai
 | **`cargo_v2_settings`** | Staff-managed generation controls: pause/resume flag, generation interval, batch min/max (`5–10`), max pallets per run, global cap, `hub_destination_weight` (`OTHH` bias), special event overrides. |
 | **`cargo_v2_aircraft_profiles`** | Deck capacity & JSON slot map (starting with **B77F**: 27 main + 10 lower slots, max payload kg). |
 | **`cargo_v2_fleet`** | All **`LIVE`** (~5 max) and **`VIRTUAL`** (25–28) B77F frames. Tracks registration, mode (`LIVE`/`VIRTUAL`/`RETIRED`), optional `live_aircraft_id`, `current_icao`, claim status, claimed pilot, and `claim_expires_at` (`6h` at `OTHH` / `12h` outside). |
-| **`cargo_v2_products`** | The 12 QR Cargo tiers: ID prefix (e.g. `Qrlive`), next sequence counter, asset key (mapped via `backend/app/assets/cargo/` JSON), weight per pallet range, `slots_required` (default `1` — future-proofs 2–4 slot oversized cargo), export ICAOs, deck rule, `expiry_days` (nullable = never expires), spawn rate weight, NOTOC code, and nullable `max_landing_fpm`. |
-| **`cargo_v2_pallets`** | Every individual pallet in the **single shared pool**. Stores `pallet_id` (PK, e.g. `Qrlive1000001`), origin/current/destination ICAO, product ID, weight, `slots_required` (default `1`), deck rule, modifiers, **`status` (`OPEN`, `RESERVED`, `IN_PLANE`)**, `reserved_by_pilot_id`, `reserved_expires_at` (7-day limit), and nullable `expires_at` (from tier rule). |
-| **`cargo_v2_manifests`** | Each flight leg on a frame: `departure_pilot_id` and `arrival_pilot_id` (same pilot in `VIRTUAL`; can be 2 different pilots in `LIVE`), mode (`LIVE`/`VIRTUAL`), formed route (`origin → destination`), status, totals, optional `landing_fpm` (from OryxGate), linked Live booking / PIREP, timestamps. |
+| **`cargo_v2_product_tiers`** | The 12 QR Cargo tiers: ID prefix (e.g. `Qrlive`), next sequence counter, default `asset_key`, weight per pallet range, `slots_required` (default `1`), export ICAOs, deck rule, `expiry_days` (nullable = never expires), spawn rate weight, NOTOC code, and nullable `max_landing_fpm`. |
+| **`cargo_v2_pallet_templates`** | Specific item names & images under each tier (24 seeded, 2 per tier). Stores `image_id` (filename or stem in `backend/app/assets/cargo/`) plus optional overrides (`deck_rule`, `slots_required`, `min_weight_kg`, `max_weight_kg`, `export_icaos`). |
+| **`cargo_v2_pallets`** | Every individual pallet in the **single shared pool**. Stores `pallet_id` (PK, e.g. `Qrlive1000001`), `template_id`, `image_id`, `origin_icao`, `current_icao`, `current_fleet_id`, `current_slot_code` (`MD-01`..`MD-27` / `LD-01`..`LD-10`), `destination_icao`, weight, `slots_required`, modifiers, `status`, `reserved_by_pilot_id`, `reserved_expires_at` (7-day limit), `current_manifest_id`, and nullable `expires_at`. |
+| **`cargo_v2_manifests`** | Each flight leg on a frame: `schedule_id` (IF v3 UUID in `LIVE` or `v-sch-*` in `VIRTUAL`), `departure_pilot_id` and `arrival_pilot_id`, mode (`LIVE`/`VIRTUAL`), route, status, frozen snapshots (`total_pallets`, `total_weight_kg`, `has_notoc`), `abs(landing_fpm)` (pilot-submitted PIREP), `departure_pirep_id`, `arrival_pirep_id`, timestamps. |
 | **`cargo_v2_manifest_items`** | Links individual `pallet_id`s to a manifest with exact deck slot positions (e.g., `MD-01`, `LD-03`), `slots_required` (default `1`), and per-pallet landing check result. |
 | **`cargo_v2_pallet_events`** | Full audit log (generated, reserved, loaded, moved slot, departed, dropped back to `OPEN`, delivered, expired). |
 
@@ -224,13 +225,14 @@ Production already has older cargo challenge tables (`cargo_aircraft`, `cargo_ai
 
 The cargo backend will live in **its own isolated files** inside the OryxOps FastAPI repo — **without modifying existing features or code logic** (only adding one clean router mount when ready):
 
-- `backend/migrations/002_cargo_v2.sql` — New test DB tables
-- `backend/app/models/cargo_models.py` — SQLAlchemy models
-- `backend/app/schemas/cargo.py` — Request/response schemas
-- `backend/app/services/cargo_generator.py` — Uses existing Python airport library, tier gravity, `5–10` pallet batch generator (`Qrlive1000001` IDs), tier-based expiry, staff rate controls
-- `backend/app/services/cargo_packing.py` — B77F deck validation, weight checks, slot collision checks
-- `backend/app/services/cargo_service.py` — Reservations (60 pallets / 7 days), claim/release (`6h` / `12h`), manifest/NOTOC, route formation, API-based completion
-- `backend/app/api/endpoints/cargo.py` — `/api/cargo/*` endpoints (including staff generation controls)
+- `backend/migrations/002_cargo_v2.sql`, `003_cargo_v2_seed_airports.sql`, `004_cargo_v2_seed_fleet_and_templates.sql` — Sandbox DB schema & seed migrations (10 tables, 59 airports, `A7-BFA` LIVE, 24 templates)
+- `backend/app/core/cargo_database.py` — Isolated async engine bound strictly to `CA_DATABASE_URL` (`pool_recycle=1800`)
+- `backend/app/models/cargo_models.py` — SQLAlchemy models (all 10 `cargo_v2_*` tables)
+- `backend/app/schemas/cargo.py` — Request/response schemas (incl. `CargoLiveStatusOut`)
+- `backend/app/services/cargo_generator.py` — Uses existing `airports.csv`, tier gravity, `OTHH` bias, `5–10` pallet batches, template overrides, atomic `next_seq`
+- `backend/app/services/cargo_packing.py` — B77F `MD-01..27` / `LD-01..10` validation, DG/weight/oversized checks, auto-pack
+- `backend/app/services/cargo_service.py` — Reservations (60/7d), claims (`6h`/`12h`, `CARRIED_OVER`-safe), manifests/NOTOC, live OryxGate enrichment, folder-based asset lookup (no JSON), 3-month cleanup
+- `backend/app/api/endpoints/cargo.py` — `/api/cargo/*` endpoints (pilot, admin CRUD, `/admin/assets`)
 
 ---
 

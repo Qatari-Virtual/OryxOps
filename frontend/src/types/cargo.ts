@@ -156,6 +156,11 @@ export interface CargoProductTierUpdate {
   is_active?: boolean | null;
 }
 
+export interface CargoAssetOut {
+  filename: string;
+  image_id: string;
+}
+
 export interface CargoPalletTemplateOut {
   id: number;
   product_id: number;

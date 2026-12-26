@@ -16,15 +16,19 @@
 | DB Migration (10 tables + B77F + 12 tiers + 16 settings) | `backend/migrations/002_cargo_v2.sql` | Applied on sandbox |
 | Seed: 59 Airports (`HUB`=200, `MAJOR`=100, `SPOKE`=50) | `backend/migrations/003_cargo_v2_seed_airports.sql` | Applied on sandbox |
 | Seed: `A7-BFA` (`LIVE`) + 24 Templates | `backend/migrations/004_cargo_v2_seed_fleet_and_templates.sql` | Applied on sandbox |
-| Assets (`512×512` `.webp` + JSON map) | `backend/app/assets/cargo/cargo_assets.json` | 6 converted, 18 slots ready |
-| Isolated DB Engine (`CA_DATABASE_URL`) | `backend/app/core/cargo_database.py` | Complete |
+| Assets (`512×512` `.webp`, direct folder scan — no JSON) | `backend/app/assets/cargo/` + `GET /api/cargo/admin/assets` | 7 `.webp` files live |
+| Isolated DB Engine (`CA_DATABASE_URL`, `pool_recycle=1800`) | `backend/app/core/cargo_database.py` | Complete |
 | SQLAlchemy ORM Models (10 tables) | `backend/app/models/cargo_models.py` | Complete |
-| Pydantic Request/Response Schemas | `backend/app/schemas/cargo.py` | Complete |
-| Generator (`airports.csv`, `OTHH` bias, overrides, atomic `next_seq`) | `backend/app/services/cargo_generator.py` | Complete |
+| Pydantic Request/Response Schemas (incl. `CargoLiveStatusOut`) | `backend/app/schemas/cargo.py` | Complete |
+| Generator (`airports.csv`, `OTHH` bias, overrides, atomic `next_seq`, FK flush order) | `backend/app/services/cargo_generator.py` | Complete |
 | Packing Validator (`MD-01..27` / `LD-01..10`, DG, weight, oversized) | `backend/app/services/cargo_packing.py` | Complete |
-| Core Service (reservations, claims, `CARRIED_OVER` guard, manifests, cleanup) | `backend/app/services/cargo_service.py` | Complete |
+| Core Service (reservations, claims, `CARRIED_OVER` guard, OryxGate live enrichment, direct asset scan, cleanup) | `backend/app/services/cargo_service.py` | Complete |
 | REST API Router (`/api/cargo/*` — Pilot + Admin + Assets) | `backend/app/api/endpoints/cargo.py` (mounted in `router.py`) | Complete |
 | Unit Tests | `backend/tests/test_cargo.py` | Complete |
+| Shared Frontend Types & RTK Query (`TASK-C0`) | `frontend/src/types/cargo.ts`, `cargoApi.ts`, `cargoAdminApi.ts` | Complete |
+| Admin DB Control Panel (`TASK-C3.1–C3.7`, `/cargo/admin`) | `frontend/src/pages/cargo/CargoAdmin.tsx` + `components/cargo/admin/*` | Complete (incl. visual image picker!) |
+| Pilot Ready Fleet Board (`TASK-C4.1`, `/cargo`) | `frontend/src/pages/cargo/CargoFleet.tsx` | Complete |
+| Global Warehouse List & Map (`TASK-C4.2`, `/cargo/warehouse`) | `frontend/src/pages/cargo/CargoWarehouse.tsx` + `components/cargo/warehouse/*` | Complete |
 
 ---
 

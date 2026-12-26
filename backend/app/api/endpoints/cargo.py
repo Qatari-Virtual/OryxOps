@@ -63,8 +63,21 @@ async def get_cargo_asset(image_id: str):
     path = cargo_service.resolve_cargo_asset_path(image_id)
     if path is None:
         raise HTTPException(status_code=404, detail="Cargo asset not found")
-    media_type = "image/webp" if path.suffix.lower() == ".webp" else "image/png"
+    ext = path.suffix.lower()
+    if ext == ".webp":
+        media_type = "image/webp"
+    elif ext in (".jpg", ".jpeg"):
+        media_type = "image/jpeg"
+    else:
+        media_type = "image/png"
     return FileResponse(path, media_type=media_type)
+
+
+@router.get("/admin/assets")
+async def admin_list_cargo_assets(
+    staff=Depends(get_current_staff),
+):
+    return cargo_service.list_cargo_assets()
 
 
 # =============================================================================
