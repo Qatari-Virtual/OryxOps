@@ -10,6 +10,7 @@ import {
   RiCheckLine,
   RiCloseLine,
   RiEditLine,
+  RiExternalLinkLine,
   RiFileCopyLine,
   RiFileList3Line,
   RiFlashlightLine,
@@ -562,8 +563,14 @@ export default function CargoFlightCenter() {
     useCompleteCargoManifestMutation();
 
   const [selectedDestIcao, setSelectedDestIcao] = React.useState("");
-  const [scheduleIdInput, setScheduleIdInput] = React.useState("");
+  const [callsignInput, setCallsignInput] = React.useState("");
   const [arrivalPilotIdInput, setArrivalPilotIdInput] = React.useState("");
+  const [dispatchMeta, setDispatchMeta] = React.useState<{
+    briefing: string | null;
+    simbriefUrl: string | null;
+    flightawareUrl: string | null;
+  }>({ briefing: null, simbriefUrl: null, flightawareUrl: null });
+  const [copiedBriefing, setCopiedBriefing] = React.useState(false);
   const [arrivalIcaoInput, setArrivalIcaoInput] = React.useState("");
   const [landingFpmInput, setLandingFpmInput] = React.useState("");
   const [departurePirepIdInput, setDeparturePirepIdInput] = React.useState("");
@@ -603,11 +610,9 @@ export default function CargoFlightCenter() {
   }, [manifest, routeOptions, selectedDestIcao]);
 
   React.useEffect(() => {
-    if (!manifest || scheduleIdInput) return;
-    // Do not pre-fill local v-sch-* IDs on LIVE flights (IF v3 uses a real UUID)
-    if (manifest.mode === "LIVE" && manifest.schedule_id.startsWith("v-sch-")) return;
-    setScheduleIdInput(manifest.schedule_id);
-  }, [manifest, scheduleIdInput]);
+    if (!manifest || callsignInput) return;
+    setCallsignInput(`QTR8${String(manifest.id).padStart(3, "0")}`);
+  }, [manifest, callsignInput]);
 
   // Prune stale carry-over selections
   React.useEffect(() => {
@@ -799,15 +804,38 @@ export default function CargoFlightCenter() {
       const updated = await departCargoManifest({
         manifestId: manifest.id,
         destination_icao: selectedDestIcao.toUpperCase(),
-        schedule_id: scheduleIdInput.trim() || undefined,
+        callsign: callsignInput.trim().toUpperCase() || undefined,
         arrival_pilot_id: parsedArrival,
       }).unwrap();
+      setDispatchMeta({
+        briefing: updated.briefing ?? null,
+        simbriefUrl: updated.simbrief_url ?? null,
+        flightawareUrl: updated.flightaware_url ?? null,
+      });
       setArrivalIcaoInput(updated.destination_icao);
       setStatusNotice(
         `Dispatched ${updated.origin_icao} -> ${updated.destination_icao}. Manifest #${updated.id} is now IN FLIGHT.`,
       );
     } catch (err) {
       setErrorBanner(extractApiError(err, "Could not confirm dispatch & departure."));
+    }
+  };
+
+  const activeBriefing = dispatchMeta.briefing ?? manifest?.briefing ?? null;
+  const activeSimbriefUrl = dispatchMeta.simbriefUrl ?? manifest?.simbrief_url ?? null;
+  const activeFlightawareUrl =
+    dispatchMeta.flightawareUrl ?? manifest?.flightaware_url ?? null;
+
+  const handleCopyBriefing = async () => {
+    if (!activeBriefing) return;
+    setClipboardError(null);
+    try {
+      await navigator.clipboard.writeText(activeBriefing);
+      setCopiedBriefing(true);
+      setStatusNotice("Copied cargo dispatch briefing to clipboard.");
+      window.setTimeout(() => setCopiedBriefing(false), 2000);
+    } catch {
+      setClipboardError("Could not write to clipboard automatically.");
     }
   };
 
@@ -1289,22 +1317,24 @@ export default function CargoFlightCenter() {
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <div className="space-y-1">
                     <label
-                      htmlFor="flight-schedule-id"
+                      htmlFor="flight-callsign"
                       className="block text-xs font-semibold text-muted-foreground"
                     >
-                      Schedule / Flight Number
+                      Flight Callsign
                     </label>
                     <Input
-                      id="flight-schedule-id"
+                      id="flight-callsign"
                       mono
-                      placeholder={
-                        manifest.mode === "LIVE"
-                          ? "IF v3 Schedule UUID (optional)"
-                          : "e.g. QR8102"
-                      }
-                      value={scheduleIdInput}
-                      onChange={(e) => setScheduleIdInput(e.target.value)}
+                      maxLength={16}
+                      placeholder={`QTR8${String(manifest.id).padStart(3, "0")}`}
+                      value={callsignInput}
+                      onChange={(e) => setCallsignInput(e.target.value.toUpperCase())}
                     />
+                    <p className="text-[11px] text-muted-foreground">
+                      {manifest.mode === "LIVE"
+                        ? "Creates a timeless IF v3 Cargo schedule automatically on Depart."
+                        : "Stored with your local VIRTUAL manifest and SimBrief link."}
+                    </p>
                   </div>
 
                   {manifest.mode === "LIVE" ? (
@@ -1366,6 +1396,9 @@ export default function CargoFlightCenter() {
                   {totalPalletsCount} {totalPalletsCount === 1 ? "pallet" : "pallets"} (
                   {totalWeightKg.toLocaleString("en-US")} kg)
                 </p>
+                <p className="font-mono text-[11px] text-muted-foreground">
+                  Schedule ID: <span className="font-semibold text-foreground">{manifest.schedule_id}</span>
+                </p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 <StatusPill status={statusMeta.pill} label={`DB: ${statusMeta.label}`} />
@@ -1375,6 +1408,62 @@ export default function CargoFlightCenter() {
               </div>
             </CardContent>
           </Card>
+
+          {/* Unified Dispatch Links & Briefing Card (LIVE & VIRTUAL) */}
+          {(activeSimbriefUrl || activeFlightawareUrl || activeBriefing) && (
+            <Card>
+              <CardContent className="flex flex-wrap items-center justify-between gap-3 p-4">
+                <div className="space-y-0.5">
+                  <p className="text-xs font-bold uppercase tracking-wider text-foreground">
+                    Flight Dispatch Links &amp; Briefing
+                  </p>
+                  <p className="text-xs text-muted-foreground">
+                    Pre-filled route, aircraft type, callsign, and cargo payload for this sector.
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  {activeSimbriefUrl && (
+                    <a
+                      href={activeSimbriefUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-primary px-3 text-xs font-semibold text-primary-foreground transition-opacity hover:opacity-90"
+                    >
+                      <RiExternalLinkLine className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>Open in SimBrief</span>
+                    </a>
+                  )}
+                  {activeFlightawareUrl && (
+                    <a
+                      href={activeFlightawareUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border bg-card px-3 text-xs font-semibold text-foreground transition-colors hover:bg-muted/60"
+                    >
+                      <RiRouteLine className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>FlightAware</span>
+                    </a>
+                  )}
+                  {activeBriefing && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() => void handleCopyBriefing()}
+                      className="h-8 gap-1.5 text-xs"
+                    >
+                      {copiedBriefing ? (
+                        <RiCheckLine className="h-3.5 w-3.5 text-status-airborne" aria-hidden="true" />
+                      ) : (
+                        <RiFileCopyLine className="h-3.5 w-3.5" aria-hidden="true" />
+                      )}
+                      <span>{copiedBriefing ? "Copied Briefing" : "Copy Briefing"}</span>
+                    </Button>
+                  )}
+                </div>
+              </CardContent>
+            </Card>
+          )}
 
           {/* Complete Leg / Unload Card (assigned crew only) */}
           {!isAssignedPilot ? (

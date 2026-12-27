@@ -311,6 +311,7 @@ export interface CargoUnloadToWarehouseRequest {
 
 export interface CargoDepartRequest {
   destination_icao: string;
+  callsign?: string | null;
   schedule_id?: string | null;
   arrival_pilot_id?: number | null;
 }
@@ -352,6 +353,9 @@ export interface CargoManifestOut {
   arrival_pirep_id: number | null;
   departed_at: string | null;
   arrived_at: string | null;
+  briefing?: string | null;
+  simbrief_url?: string | null;
+  flightaware_url?: string | null;
   created_at: string;
   updated_at: string;
 }

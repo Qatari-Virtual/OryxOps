@@ -139,12 +139,16 @@ Every flight leg is **1 manifest** with its own `schedule_id`, and every pallet 
   - Deck mutations (`load`, `move-slot`, `unload-to-warehouse`) require `fleet.mode != 'RETIRED'`, `fleet.status == 'CLAIMED'`, and active manifest `status == 'LOADING'`.
   - When the `6h`/`12h` claim auto-release timer fires on a `LOADING` manifest, only return newly loaded pallets to `OPEN`/`RESERVED` — **do not** dump `CARRIED_OVER` through-cargo from a previous chain leg.
 
-### F. Post-Load Dispatch Center & Smart Route Selection (Next Stage)
-Instead of departing via a blank destination box inside the deck sheet (which allowed `OTHH → OTHH`), post-load flow moves to a dedicated **Flight Dispatch Center** page (`/cargo/flights/:manifestId`):
-1. **Load Deck (`/cargo/dispatch/:fleetId`)** → pilot loads pallets onto `MD-01..27` / `LD-01..10`, clicks **Proceed to Dispatch**.
-2. **Smart Route Selector (`GET /api/cargo/manifests/{id}/route-options`)** → aggregates loaded pallets by `destination_icao` (count, kg, urgency), calculates great-circle distance (`haversine_nm`), flags out-of-range routes (`> max_range_nm`), and blocks `destination_icao == origin_icao`.
-3. **Dispatch Center (`/cargo/flights/:manifestId`)** → shows route arc map, delivery vs through-cargo preview (`DELIVER` vs `CARRY OVER` / `DROP OPEN`), full loadsheet/NOTOC, SimBrief payload copy, crew panel (`LIVE` split-leg co-pilot support), **Confirm Dispatch & Depart**, and **Complete Leg / Unload** once `IN_FLIGHT`.
-4. **My Active Cargo Flights** shortcut on `/cargo` links directly back to active `LOADING` / `IN_FLIGHT` manifests.
+### F. Post-Load Dispatch Center & Smart Route Selection
+Instead of departing via a blank destination box inside the deck sheet (which allowed `OTHH → OTHH`), post-load flow runs through the dedicated **Flight Dispatch Center** (`/cargo/flights/:manifestId`):
+1. **Claim (DB lock only)** — clicking Claim on `/cargo` locks the airframe locally (`CLAIMED`) with **zero** IF v3 schedule created yet (since pallets and destination are not known yet).
+2. **Load Deck (`/cargo/dispatch/:fleetId`)** — pilot loads pallets onto `MD-01..27` / `LD-01..10`, clicks **Dispatch (N)**.
+3. **Smart Route Selector (`GET /api/cargo/manifests/{id}/route-options`)** — aggregates loaded pallets by `destination_icao` (count, kg, urgency), calculates great-circle distance (`haversine_nm`), flags out-of-range routes (`> max_range_nm`), and blocks `destination_icao == origin_icao`.
+4. **Confirm Dispatch & Depart (`/cargo/flights/:manifestId`)** — now that route, weight, NOTOC, and crew are final:
+   - **`LIVE` mode:** creates a timeless IF v3 **Cargo** schedule (`flightType: 3`, `isTimeless: true`, formatted `briefing`), moves it directly below the aircraft's assigned block (`after_id` via `reorder_schedules` so it is flown next), assigns Captain (`role=0`) + optional First Officer (`role=1`), saves the real IF UUID, and rolls back via `delete_schedule` if the DB commit fails. *(Temporarily uses `if_live_client.py` directly; migrates back to `OryxGate` once [Qatari-Virtual/OryxGate#102](https://github.com/Qatari-Virtual/OryxGate/issues/102) lands — see `docs/cargo-route-dispatch-spec.md`.)*
+   - **`VIRTUAL` mode:** keeps local `v-sch-*` ID, enforces 1 pilot only, stores the exact same briefing snapshot, and skips IF calls.
+   - **Both modes:** return pre-filled **SimBrief** & **FlightAware** dispatch links plus **Copy Briefing**.
+5. **My Active Cargo Flights** shortcut on `/cargo` links directly back to active `LOADING` / `IN_FLIGHT` manifests.
 
 ---
 
