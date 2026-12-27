@@ -21,6 +21,7 @@ interface MyAssignmentResponse {
       destination_country?: string | null;
       duration_seconds?: number | null;
       takeoff_at?: string | null;
+      stopped?: boolean;
     }[];
   }[];
 }
@@ -45,6 +46,7 @@ function toMyAssignment({ linked, assignments }: MyAssignmentResponse): MyAssign
         arrivalCountry: leg.destination_country ?? null,
         durationSeconds: leg.duration_seconds ?? null,
         takeoffAt: leg.takeoff_at ?? null,
+        stopped: leg.stopped ?? false,
       })),
     })),
   };
