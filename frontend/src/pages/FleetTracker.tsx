@@ -81,9 +81,10 @@ function Marker({
       type="button"
       aria-label={summary(item)}
       onClick={onOpen}
-      onPointerEnter={() => onPreview(item.registration)}
+      // Not for a finger: iOS Safari swallows a tap that changes the page on hover.
+      onPointerEnter={(event) => event.pointerType !== "touch" && onPreview(item.registration)}
       onPointerLeave={() => onPreview(null)}
-      onFocus={() => onPreview(item.registration)}
+      onFocus={(event) => event.currentTarget.matches(":focus-visible") && onPreview(item.registration)}
       onBlur={() => onPreview(null)}
       className={cn("tracker-pin", `tracker-pin--${state}`, mine && "tracker-pin--mine")}
       style={{ "--pin": `var(--state-${state})` } as React.CSSProperties}
@@ -384,6 +385,21 @@ function BookingCard({ booking, onFocus }: { booking: Booking; onFocus: () => vo
   );
 }
 
+/** How far a finger may miss a marker, or its name below it, and still mean it. */
+const REACH = 24;
+
+function nearestPin(root: Element, x: number, y: number): HTMLElement | null {
+  let best: HTMLElement | null = null;
+  let reach = REACH;
+  for (const pin of root.querySelectorAll<HTMLElement>(".tracker-pin")) {
+    const box = pin.getBoundingClientRect();
+    const centre = box.top + box.height / 2;
+    const distance = Math.hypot(x - (box.left + box.width / 2), y - Math.min(Math.max(y, centre), centre + 20));
+    if (distance <= reach) [best, reach] = [pin, distance];
+  }
+  return best;
+}
+
 export default function FleetTracker() {
   const fleet = useGetLiveFleetQuery(undefined, POLL);
   const paths = useGetFleetPathsQuery(undefined, POLL);
@@ -445,7 +461,7 @@ export default function FleetTracker() {
     setSelected(null);
   };
   // Where a press started, so that dragging the map does not count as clicking away.
-  const pressed = React.useRef({ x: 0, y: 0 });
+  const pressed = React.useRef({ x: 0, y: 0, touch: false });
 
   // The hub has a marker of its own, except among the pilot's flights.
   const traffic = view && view !== "mine" ? hubTraffic(visible) : null;
@@ -524,12 +540,19 @@ export default function FleetTracker() {
         if (event.key === "Escape") close();
       }}
       onPointerDown={(event) => {
-        pressed.current = { x: event.clientX, y: event.clientY };
+        pressed.current = { x: event.clientX, y: event.clientY, touch: event.pointerType === "touch" };
       }}
       onClick={(event) => {
         const inside = (event.target as Element).closest("[data-card], .tracker-pin");
         const dragged = Math.hypot(event.clientX - pressed.current.x, event.clientY - pressed.current.y) > 6;
-        if (!inside && !dragged) close();
+        if (inside || dragged) return;
+        const target = event.target as Element;
+        const near =
+          pressed.current.touch && target.closest('[aria-label="Fleet map"]')
+            ? nearestPin(event.currentTarget, event.clientX, event.clientY)
+            : null;
+        if (near) near.click();
+        else close();
       }}
     >
       <TrackerMap pins={pins} labels={labels} lines={drawn} opacity={opacity} focus={focus} panel={view === "mine"}
