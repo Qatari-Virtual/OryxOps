@@ -428,5 +428,227 @@ class TestCargoRouteAndLifecycleGuards(unittest.TestCase):
         self.assertIsNone(out[2].get("reserved_by_callsign"))
 
 
+class TestUnifiedCargoDispatch(unittest.TestCase):
+    def test_dispatch_helpers_generate_callsign_briefing_and_links(self):
+        from app.services.cargo_dispatch_links import (
+            build_cargo_briefing,
+            build_flightaware_url,
+            build_simbrief_url,
+            default_cargo_callsign,
+        )
+
+        self.assertEqual(default_cargo_callsign(12), "QTR8012")
+        briefing = build_cargo_briefing(
+            manifest_id=12,
+            callsign="QTR8012",
+            registration="A7-BFA",
+            origin_icao="OTHH",
+            destination_icao="EBLG",
+            mode="LIVE",
+            pilot_name="Ayush Anand",
+            copilot_name="Hamza",
+            pallet_count=14,
+            total_weight_kg=29400,
+            has_notoc=True,
+            deliver_count=8,
+            carry_over_count=6,
+        )
+        self.assertIn("MANIFEST #12", briefing)
+        self.assertIn("OTHH -> EBLG", briefing)
+        self.assertIn("NOTOC: YES", briefing)
+        self.assertIn("Ayush Anand", briefing)
+        self.assertIn("Hamza", briefing)
+
+        sb_url = build_simbrief_url("OTHH", "EBLG", "B77F", "QTR8012", 29400)
+        self.assertIn("dispatch.simbrief.com/options/custom", sb_url)
+        self.assertIn("orig=OTHH", sb_url)
+        self.assertIn("dest=EBLG", sb_url)
+        self.assertIn("type=B77L", sb_url)
+        self.assertIn("fltnum=8012", sb_url)
+
+        fa_url = build_flightaware_url("OTHH", "EBLG")
+        self.assertEqual(
+            fa_url,
+            "https://www.flightaware.com/live/findflight?origin=OTHH&destination=EBLG",
+        )
+
+    def test_if_schedule_request_timeless_cargo_body(self):
+        from app.services.if_live_client import (
+            IFScheduleRequest,
+            PersistentFlightType,
+            _schedule_request_body,
+        )
+
+        req = IFScheduleRequest(
+            callsign="QTR8012",
+            flight_type=PersistentFlightType.CARGO,
+            origin_icao="othh",
+            destination_icao="eblg",
+            is_timeless=True,
+            briefing="Cargo Manifest #12",
+        )
+        body = _schedule_request_body(req)
+        self.assertEqual(body["flightType"], 3)
+        self.assertEqual(body["originIcao"], "OTHH")
+        self.assertEqual(body["destinationIcao"], "EBLG")
+        self.assertTrue(body["isTimeless"])
+        self.assertEqual(body["briefing"], "Cargo Manifest #12")
+        self.assertNotIn("scheduledDepartureUtc", body)
+
+    def test_find_after_id_below_assigned_block(self):
+        from app.services.cargo_service import _find_after_id_below_assigned_block
+
+        # Two crewed schedules at top -> new schedule sits right after s2
+        schedules = [
+            {"id": "s1", "sequence": 1, "crew": [{"userId": "u1"}]},
+            {"id": "s2", "sequence": 2, "crew": [{"userId": "u2"}]},
+            {"id": "s3", "sequence": 3, "crew": []},
+        ]
+        self.assertEqual(_find_after_id_below_assigned_block(schedules, "new-id"), "s2")
+        # No crewed schedules -> move right to top (None)
+        uncrewed = [{"id": "s3", "sequence": 1, "crew": []}]
+        self.assertIsNone(_find_after_id_below_assigned_block(uncrewed, "new-id"))
+
+    def test_depart_manifest_live_creates_cargo_schedule_and_rolls_back_on_db_error(self):
+        from unittest.mock import AsyncMock, patch
+        from app.services.cargo_service import depart_manifest
+
+        class _ScalarRes:
+            def __init__(self, one=None, rows=None):
+                self._one = one
+                self._rows = rows or []
+            def scalar_one_or_none(self):
+                return self._one
+            def scalar_one(self):
+                return self._one
+            def scalars(self):
+                return self
+            def all(self):
+                return list(self._rows)
+
+        manifest = SimpleNamespace(
+            id=12,
+            schedule_id="v-sch-temp",
+            fleet_id=1,
+            mode="LIVE",
+            departure_pilot_id=42,
+            arrival_pilot_id=42,
+            origin_icao="OTHH",
+            destination_icao="OTHH",
+            status="LOADING",
+            total_pallets=0,
+            total_weight_kg=0,
+            has_notoc=False,
+            departed_at=None,
+            created_at="2026-12-27T10:00:00",
+            updated_at="2026-12-27T10:00:00",
+        )
+        fleet = SimpleNamespace(
+            id=1,
+            registration="A7-BFA",
+            mode="LIVE",
+            live_aircraft_id="ac-uuid-1",
+            status="CLAIMED",
+            claimed_by_pilot_id=42,
+            claimed_by_copilot_id=None,
+            profile=SimpleNamespace(max_range_nm=4970, type_icao="B77F"),
+        )
+        pallet = SimpleNamespace(
+            pallet_id="Qrpharma1000001",
+            destination_icao="EBLG",
+            weight_kg=2400,
+            slots_required=1,
+            current_slot_code="MD-01",
+            current_manifest_id=12,
+            is_dangerous_goods=False,
+            product=SimpleNamespace(notoc_code=None, max_landing_fpm=None),
+        )
+        eblg_ap = SimpleNamespace(icao="EBLG", is_active=True)
+
+        fake_client = AsyncMock()
+        fake_client.create_schedule = AsyncMock(return_value=SimpleNamespace(id="if-sched-uuid-99"))
+        fake_client.list_aircraft_schedules = AsyncMock(return_value=[])
+        fake_client.reorder_schedules = AsyncMock(return_value=True)
+        fake_client.assign_crew = AsyncMock(return_value={})
+        fake_client.delete_schedule = AsyncMock(return_value=True)
+        fake_client.__aenter__ = AsyncMock(return_value=fake_client)
+        fake_client.__aexit__ = AsyncMock(return_value=None)
+
+        cargo_db = AsyncMock()
+        cargo_db.add = lambda obj: None
+        cargo_db.refresh = AsyncMock()
+        cargo_db.rollback = AsyncMock()
+        cargo_db.execute = AsyncMock(
+            side_effect=[
+                _ScalarRes(manifest),
+                _ScalarRes(fleet),
+                _ScalarRes(rows=[pallet]),
+                _ScalarRes(rows=[eblg_ap]),
+                _ScalarRes(rows=[("Qrpharma1000001",)]),
+            ]
+        )
+
+        main_db = AsyncMock()
+        main_db.execute = AsyncMock(
+            return_value=_ScalarRes(
+                rows=[
+                    SimpleNamespace(id=42, callsign="QRV002", name="Ayush", ifuserid="if-capt-uuid"),
+                    SimpleNamespace(id=99, callsign="QRV003", name="Hamza", ifuserid="if-fo-uuid"),
+                ]
+            )
+        )
+
+        coords = {"OTHH": (25.2731, 51.6081), "EBLG": (50.6374, 5.4432)}
+        with (
+            patch("app.services.cargo_service.load_airport_coords", return_value=coords),
+            patch("app.services.cargo_service._get_live_if_client", return_value=fake_client),
+        ):
+            res = asyncio.run(
+                depart_manifest(
+                    cargo_db,
+                    12,
+                    42,
+                    "EBLG",
+                    callsign="QTR8012",
+                    arrival_pilot_id=99,
+                    main_db=main_db,
+                )
+            )
+
+        self.assertEqual(res["schedule_id"], "if-sched-uuid-99")
+        self.assertEqual(res["status"], "IN_FLIGHT")
+        self.assertIn("simbrief.com", res["simbrief_url"])
+        self.assertIn("flightaware.com", res["flightaware_url"])
+        self.assertIn("MANIFEST #12", res["briefing"])
+        self.assertEqual(fake_client.assign_crew.await_count, 2)
+        fake_client.delete_schedule.assert_not_awaited()
+
+        # Verify rollback deletes orphan IF schedule if DB commit fails
+        manifest.status = "LOADING"
+        manifest.schedule_id = "v-sch-temp"
+        cargo_db.commit = AsyncMock(side_effect=RuntimeError("DB down"))
+        cargo_db.execute = AsyncMock(
+            side_effect=[
+                _ScalarRes(manifest),
+                _ScalarRes(fleet),
+                _ScalarRes(rows=[pallet]),
+                _ScalarRes(rows=[eblg_ap]),
+                _ScalarRes(rows=[("Qrpharma1000001",)]),
+            ]
+        )
+        main_db.execute = AsyncMock(
+            return_value=_ScalarRes(
+                rows=[SimpleNamespace(id=42, callsign="QRV002", name="Ayush", ifuserid="if-capt-uuid")]
+            )
+        )
+        with (
+            patch("app.services.cargo_service.load_airport_coords", return_value=coords),
+            patch("app.services.cargo_service._get_live_if_client", return_value=fake_client),
+        ):
+            with self.assertRaises(RuntimeError):
+                asyncio.run(depart_manifest(cargo_db, 12, 42, "EBLG", main_db=main_db))
+        fake_client.delete_schedule.assert_awaited_once_with("if-sched-uuid-99")
+
+
 if __name__ == "__main__":
     unittest.main()

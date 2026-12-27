@@ -361,6 +361,9 @@ describe("CargoFlightCenter (TASK-C5.3)", () => {
             typeof body.arrival_pilot_id === "number" ? body.arrival_pilot_id : 42,
           status: "IN_FLIGHT",
           departed_at: "2026-12-27T07:00:00Z",
+          briefing: "QRV CARGO DISPATCH\nMANIFEST #10\nOTHH -> EBLG",
+          simbrief_url: "https://dispatch.simbrief.com/options/custom?orig=OTHH&dest=EBLG",
+          flightaware_url: "https://www.flightaware.com/live/findflight?origin=OTHH&destination=EBLG",
         };
         state.setManifest(nextManifest);
         state.fleet.status = "IN_FLIGHT";
@@ -423,7 +426,11 @@ describe("CargoFlightCenter (TASK-C5.3)", () => {
       expect(screen.getByText(/Copied Payload for SimBrief/i)).toBeInTheDocument();
     });
 
-    // 3. Depart with LIVE co-pilot ID
+    // 3. Verify manual UUID input is gone and Callsign input is present; depart with LIVE co-pilot ID
+    expect(screen.queryByPlaceholderText(/IF v3 Schedule UUID/i)).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText(/Flight Callsign/i), {
+      target: { value: "QTR8010" },
+    });
     fireEvent.change(screen.getByLabelText(/Arrival Co-Pilot ID/i), {
       target: { value: "99" },
     });
@@ -433,15 +440,19 @@ describe("CargoFlightCenter (TASK-C5.3)", () => {
       const departCall = fetchCalls.find((c) => c.url.endsWith("/depart"));
       expect(departCall?.body).toMatchObject({
         destination_icao: "EBLG",
+        callsign: "QTR8010",
         arrival_pilot_id: 99,
       });
     });
 
-    // 4. IN_FLIGHT: Separate DB status + OryxGate live badge + complete form
+    // 4. IN_FLIGHT: Separate DB status + OryxGate live badge + Dispatch Links Card + complete form
     expect(await screen.findByTestId("oryxgate-live-badge")).toHaveTextContent(
       /OryxGate: AIRBORNE · QTR8102/i,
     );
     expect(screen.getByText("DB: IN FLIGHT")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Open in SimBrief/i })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /FlightAware/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Copy Briefing/i })).toBeInTheDocument();
 
     fireEvent.change(screen.getByLabelText(/Landing Rate \(fpm\)/i), {
       target: { value: "-210" },

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import uuid
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -12,6 +13,23 @@ from fastapi import HTTPException, status
 from sqlalchemy import and_, delete, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.schemas.cargo import CargoManifestOut
+from app.services.cargo_dispatch_links import (
+    build_cargo_briefing,
+    build_flightaware_url,
+    build_simbrief_url,
+    normalize_cargo_callsign,
+)
+from app.services.if_live_client import (
+    IFLiveAuthError,
+    IFLiveError,
+    IFScheduleRequest,
+    IFTokenManager,
+    PersistentFlightType,
+)
+
+logger = logging.getLogger("oryxops.cargo")
 
 from app.models.cargo_models import (
     CargoAirport,
@@ -543,6 +561,7 @@ async def release_fleet(
     *,
     force: bool = False,
     reason: str = "Claim released",
+    main_db: AsyncSession | None = None,
 ) -> CargoFleet:
     fleet = (
         await db.execute(
@@ -556,6 +575,17 @@ async def release_fleet(
     if fleet.status == "IN_FLIGHT" and not force:
         raise HTTPException(status_code=409, detail="Cannot release an aircraft while IN_FLIGHT")
 
+    active_manifest = await _get_active_manifest_for_fleet(db, fleet.id)
+    schedule_to_cleanup = (
+        active_manifest.schedule_id
+        if active_manifest
+        and active_manifest.mode == "LIVE"
+        and active_manifest.status == "LOADING"
+        and active_manifest.schedule_id
+        and not active_manifest.schedule_id.startswith("v-sch-")
+        else None
+    )
+
     await _release_loading_manifest_safely(
         db, fleet, actor_pilot_id, reason, include_in_flight=force
     )
@@ -567,6 +597,9 @@ async def release_fleet(
 
     await db.commit()
     await db.refresh(fleet)
+
+    if schedule_to_cleanup and main_db is not None:
+        await _cleanup_live_if_schedule(main_db, schedule_to_cleanup)
     return fleet
 
 
@@ -916,15 +949,137 @@ async def unload_to_warehouse(
     return await get_fleet_deck(db, fleet.id)
 
 
+async def _get_live_if_client(main_db: AsyncSession):
+    """Temporary Option B adapter — replace with OryxGate once Qatari-Virtual/OryxGate#102 ships."""
+    manager = IFTokenManager()
+    return await manager.get_any_admin_client(main_db)
+
+
+def _find_after_id_below_assigned_block(
+    schedules: list[dict[str, Any]], exclude_schedule_id: str
+) -> str | None:
+    """Return the last already-crewed schedule ID so new schedules sit directly beneath them (OryxGate GATE-8 rule)."""
+    ordered = sorted(
+        (
+            s
+            for s in schedules
+            if str(s.get("id") or s.get("scheduleId") or "") not in ("", exclude_schedule_id)
+        ),
+        key=lambda r: r["sequence"] if isinstance(r.get("sequence"), int) else float("inf"),
+    )
+    last_crewed: str | None = None
+    for sched in ordered:
+        raw_crew = sched.get("crew")
+        has_crew = isinstance(raw_crew, list) and len(raw_crew) > 0
+        if not has_crew:
+            break
+        last_crewed = str(sched.get("id") or sched.get("scheduleId") or "")
+    return last_crewed
+
+
+async def _dispatch_live_if_schedule(
+    main_db: AsyncSession,
+    *,
+    live_aircraft_id: str,
+    callsign: str,
+    origin_icao: str,
+    destination_icao: str,
+    briefing: str,
+    captain_if_user_id: str,
+    fo_if_user_id: str | None,
+) -> str:
+    """Create, reorder below assigned block, and assign crew on IF v3. Rolls back on failure."""
+    created_id: str | None = None
+    try:
+        async with await _get_live_if_client(main_db) as client:
+            created = await client.create_schedule(
+                live_aircraft_id,
+                IFScheduleRequest(
+                    callsign=callsign,
+                    flight_type=PersistentFlightType.CARGO,
+                    origin_icao=origin_icao,
+                    destination_icao=destination_icao,
+                    is_timeless=True,
+                    briefing=briefing,
+                ),
+            )
+            created_id = str(created.id)
+            if not created_id:
+                raise HTTPException(
+                    status_code=502,
+                    detail="Infinite Flight returned an empty schedule ID",
+                )
+
+            try:
+                existing = await client.list_aircraft_schedules(live_aircraft_id)
+                after_id = _find_after_id_below_assigned_block(existing, created_id)
+                await client.reorder_schedules(live_aircraft_id, created_id, after_id=after_id)
+            except Exception as exc:
+                logger.warning(
+                    "Cargo reorder skipped/failed for schedule %s on %s: %s",
+                    created_id,
+                    live_aircraft_id,
+                    exc,
+                )
+
+            await client.assign_crew(created_id, captain_if_user_id, role=0)
+            if fo_if_user_id and fo_if_user_id != captain_if_user_id:
+                await client.assign_crew(created_id, fo_if_user_id, role=1)
+            return created_id
+    except HTTPException:
+        if created_id:
+            await _cleanup_live_if_schedule(main_db, created_id)
+        raise
+    except (IFLiveAuthError, IFLiveError) as exc:
+        if created_id:
+            await _cleanup_live_if_schedule(main_db, created_id)
+        raise HTTPException(
+            status_code=502,
+            detail=f"Infinite Flight dispatch failed: {exc}",
+        ) from exc
+    except Exception as exc:
+        if created_id:
+            await _cleanup_live_if_schedule(main_db, created_id)
+        raise HTTPException(
+            status_code=502,
+            detail=f"Could not create IF v3 Cargo schedule: {exc}",
+        ) from exc
+
+
+async def _cleanup_live_if_schedule(main_db: AsyncSession, schedule_id: str) -> None:
+    """Best-effort rollback delete of an orphan IF v3 schedule."""
+    try:
+        async with await _get_live_if_client(main_db) as client:
+            await client.delete_schedule(schedule_id)
+    except Exception as exc:
+        logger.warning("Cleanup delete_schedule failed for %s: %s", schedule_id, exc)
+
+
+def _serialize_manifest_out(
+    manifest: CargoManifest,
+    *,
+    briefing: str | None = None,
+    simbrief_url: str | None = None,
+    flightaware_url: str | None = None,
+) -> dict[str, Any]:
+    out = CargoManifestOut.model_validate(manifest).model_dump()
+    out["briefing"] = briefing
+    out["simbrief_url"] = simbrief_url
+    out["flightaware_url"] = flightaware_url
+    return out
+
+
 async def depart_manifest(
     db: AsyncSession,
     manifest_id: int,
     pilot_id: int,
     destination_icao: str,
     *,
+    callsign: str | None = None,
     schedule_id: str | None = None,
     arrival_pilot_id: int | None = None,
-) -> CargoManifest:
+    main_db: AsyncSession | None = None,
+) -> dict[str, Any]:
     manifest = (
         await db.execute(
             select(CargoManifest).where(CargoManifest.id == manifest_id).with_for_update()
@@ -943,6 +1098,11 @@ async def depart_manifest(
         )
     ).scalar_one()
 
+    effective_arrival_pilot_id = (
+        arrival_pilot_id or fleet.claimed_by_copilot_id or pilot_id
+        if manifest.mode == "LIVE"
+        else pilot_id
+    )
     if arrival_pilot_id and arrival_pilot_id != pilot_id and manifest.mode != "LIVE":
         raise HTTPException(
             status_code=400, detail="2 pilots on a single leg is only allowed in LIVE mode"
@@ -1006,22 +1166,97 @@ async def depart_manifest(
             )
         p.current_manifest_id = manifest.id
 
+    total_weight_kg = sum(p.weight_kg for p in pallets)
+    has_notoc = any(p.is_dangerous_goods or bool(p.product.notoc_code) for p in pallets)
+    deliver_count = sum(1 for p in pallets if p.destination_icao.upper() == dest)
+    carry_over_count = len(pallets) - deliver_count
+    effective_callsign = normalize_cargo_callsign(callsign, manifest.id)
+    aircraft_icao = fleet.profile.type_icao if fleet.profile else "B77F"
+
+    # Lookup pilot names & IF user UUIDs (needed for LIVE schedule creation and briefing)
+    pilot_name = f"Pilot #{pilot_id}"
+    copilot_name: str | None = None
+    captain_if_uid: str | None = None
+    fo_if_uid: str | None = None
+    if main_db is not None:
+        from app.models.live_models import Pilot
+
+        need_ids = {pilot_id}
+        if effective_arrival_pilot_id != pilot_id:
+            need_ids.add(effective_arrival_pilot_id)
+        p_rows = (
+            await main_db.execute(select(Pilot).where(Pilot.id.in_(need_ids)))
+        ).scalars().all()
+        by_id = {int(r.id): r for r in p_rows}
+        cap = by_id.get(pilot_id)
+        if cap:
+            pilot_name = str(cap.name or cap.callsign or pilot_name).strip()
+            captain_if_uid = str(cap.ifuserid).strip() if cap.ifuserid else None
+        if effective_arrival_pilot_id != pilot_id:
+            fo = by_id.get(effective_arrival_pilot_id)
+            if fo:
+                copilot_name = str(fo.name or fo.callsign or f"Pilot #{effective_arrival_pilot_id}").strip()
+                fo_if_uid = str(fo.ifuserid).strip() if fo.ifuserid else None
+
+    briefing = build_cargo_briefing(
+        manifest_id=manifest.id,
+        callsign=effective_callsign,
+        registration=fleet.registration,
+        origin_icao=manifest.origin_icao,
+        destination_icao=dest,
+        mode=manifest.mode,
+        pilot_name=pilot_name,
+        copilot_name=copilot_name,
+        pallet_count=len(pallets),
+        total_weight_kg=total_weight_kg,
+        has_notoc=has_notoc,
+        deliver_count=deliver_count,
+        carry_over_count=carry_over_count,
+    )
+    simbrief_url = build_simbrief_url(
+        manifest.origin_icao, dest, aircraft_icao, effective_callsign, total_weight_kg
+    )
+    flightaware_url = build_flightaware_url(manifest.origin_icao, dest)
+
+    created_if_schedule_id: str | None = None
+    if (
+        manifest.mode == "LIVE"
+        and fleet.live_aircraft_id
+        and main_db is not None
+        and not schedule_id
+    ):
+        if not captain_if_uid:
+            raise HTTPException(
+                status_code=400,
+                detail="Captain account is missing an Infinite Flight User ID (ifuserid)",
+            )
+        if effective_arrival_pilot_id != pilot_id and not fo_if_uid:
+            raise HTTPException(
+                status_code=400,
+                detail="Co-pilot account is missing an Infinite Flight User ID (ifuserid)",
+            )
+        created_if_schedule_id = await _dispatch_live_if_schedule(
+            main_db,
+            live_aircraft_id=fleet.live_aircraft_id,
+            callsign=effective_callsign,
+            origin_icao=manifest.origin_icao,
+            destination_icao=dest,
+            briefing=briefing,
+            captain_if_user_id=captain_if_uid,
+            fo_if_user_id=fo_if_uid,
+        )
+
     # Freeze snapshots so historical stats survive 3-month pallet cleanup
     now = datetime.utcnow()
     manifest.destination_icao = dest
-    if schedule_id:
+    if created_if_schedule_id:
+        manifest.schedule_id = created_if_schedule_id
+    elif schedule_id:
         manifest.schedule_id = schedule_id
-    if manifest.mode == "LIVE":
-        manifest.arrival_pilot_id = (
-            arrival_pilot_id or fleet.claimed_by_copilot_id or pilot_id
-        )
-    else:
-        manifest.arrival_pilot_id = pilot_id
+    manifest.arrival_pilot_id = effective_arrival_pilot_id
     manifest.total_pallets = len(pallets)
-    manifest.total_weight_kg = sum(p.weight_kg for p in pallets)
-    manifest.has_notoc = any(
-        p.is_dangerous_goods or bool(p.product.notoc_code) for p in pallets
-    )
+    manifest.total_weight_kg = total_weight_kg
+    manifest.has_notoc = has_notoc
     manifest.status = "IN_FLIGHT"
     manifest.departed_at = now
     fleet.status = "IN_FLIGHT"
@@ -1044,12 +1279,25 @@ async def depart_manifest(
         await db.commit()
     except IntegrityError as exc:
         await db.rollback()
+        if created_if_schedule_id and main_db is not None:
+            await _cleanup_live_if_schedule(main_db, created_if_schedule_id)
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail=f"schedule_id '{schedule_id or manifest.schedule_id}' is already in use",
+            detail=f"schedule_id '{created_if_schedule_id or schedule_id or manifest.schedule_id}' is already in use",
         ) from exc
+    except Exception:
+        await db.rollback()
+        if created_if_schedule_id and main_db is not None:
+            await _cleanup_live_if_schedule(main_db, created_if_schedule_id)
+        raise
+
     await db.refresh(manifest)
-    return manifest
+    return _serialize_manifest_out(
+        manifest,
+        briefing=briefing,
+        simbrief_url=simbrief_url,
+        flightaware_url=flightaware_url,
+    )
 
 
 async def get_manifest_route_options(

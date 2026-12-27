@@ -674,3 +674,43 @@ In the backend, unloading before takeoff (`POST /fleet/{id}/unload-to-warehouse`
 - [ ] Arrival `UNLOAD` stages deliveries, short drops, and carry-overs before calling `complete_manifest`.
 - [ ] `pytest` + `npm test` + `npx tsc --noEmit` pass with zero errors.
 ```
+
+### `TASK-C5.6`: Unified `LIVE` + `VIRTUAL` Dispatch (Decoupled Claim, Auto IF v3 Cargo Schedule & SimBrief Links)
+```markdown
+TASK-C5.6: Unified LIVE + VIRTUAL Dispatch (Temporary Option B -> OryxGate#102)
+
+## Overview & Operational Context
+Decouple aircraft claiming (DB lock only, zero IF schedule) from depart-time schedule finalization. At Confirm Dispatch & Depart, LIVE flights automatically create a timeless IF v3 Cargo schedule (flightType=3, briefing, queue reorder directly below assigned block, Captain/FO roles, delete_schedule rollback), while VIRTUAL flights use a local v-sch-* ID. Both modes return unified SimBrief, FlightAware, and Copy Briefing output.
+
+Temporary adapter uses `backend/app/services/if_live_client.py` directly until Qatari-Virtual/OryxGate#102 is merged and deployed; swap strictly inside the dispatch adapter afterward.
+
+## Specifications & Requirements
+- **IF v3 client (`if_live_client.py`):** add `is_timeless: bool = False`, `assign_crew(schedule_id, user_id, role=0)`, `remove_crew(schedule_id, user_id)`, and `get_admin_client()` helper selecting a valid `live_if_oauth_tokens` token.
+- **Dispatch links & briefing (`cargo_dispatch_links.py`):** `build_cargo_briefing()`, `build_simbrief_url()`, `build_flightaware_url()`, `default_cargo_callsign(manifest_id)`.
+- **`depart_manifest()` (`cargo_service.py`):** accept optional `callsign`; auto-create/reorder/assign IF v3 Cargo schedule on `LIVE` (with `delete_schedule` rollback on DB failure); keep `v-sch-*` + single-pilot enforcement on `VIRTUAL`; return `briefing`, `simbrief_url`, `flightaware_url`.
+- **`release_fleet()` (`cargo_service.py`):** best-effort `delete_schedule` cleanup if a real IF schedule is aborted pre-takeoff.
+- **UI (`CargoFlightCenter.tsx`):** remove manual UUID paste input on `LIVE`, add optional Callsign + co-pilot inputs, render post-depart SimBrief / FlightAware / Copy Briefing card identically for both modes.
+- **Brand & Theme:** pure OryxOps tokens, zero Unicode emojis, `@remixicon/react` only.
+
+## Dependencies
+- `docs/cargo-route-dispatch-spec.md`
+- Upstream migration tracker: `Qatari-Virtual/OryxGate#102`
+
+## Files Affected
+- `backend/app/services/if_live_client.py`
+- `backend/app/services/cargo_dispatch_links.py`
+- `backend/app/schemas/cargo.py`
+- `backend/app/services/cargo_service.py`
+- `backend/app/api/endpoints/cargo.py`
+- `frontend/src/types/cargo.ts`
+- `frontend/src/pages/cargo/CargoFlightCenter.tsx`
+- `backend/tests/test_cargo.py`
+- `frontend/src/pages/cargo/__tests__/CargoFlightCenter.test.tsx`
+
+## Acceptance Criteria (AC)
+- [ ] `LIVE` depart creates timeless IF v3 Cargo schedule (`flightType=3`, briefing, reordered below assigned block, Captain/FO roles) and stores returned UUID.
+- [ ] Failed DB commit on `LIVE` depart calls `delete_schedule` rollback cleanly.
+- [ ] `VIRTUAL` depart skips IF calls, enforces single pilot, and returns identical SimBrief/FlightAware/briefing payload.
+- [ ] Manual IF v3 UUID paste input removed on `LIVE` dispatch; post-depart card displays SimBrief, FlightAware, and Copy Briefing for both modes.
+- [ ] Backend + frontend tests and `tsc --noEmit` pass cleanly (excluding pre-existing upstream `maplibre-gl` error).
+```

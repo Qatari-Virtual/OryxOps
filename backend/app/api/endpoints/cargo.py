@@ -235,8 +235,9 @@ async def release_cargo_fleet(
     fleet_id: int,
     pilot=Depends(get_current_pilot),
     db: AsyncSession = Depends(get_cargo_db),
+    main_db: AsyncSession = Depends(get_db),
 ):
-    return await cargo_service.release_fleet(db, fleet_id, pilot.id)
+    return await cargo_service.release_fleet(db, fleet_id, pilot.id, main_db=main_db)
 
 
 @router.get("/fleet/{fleet_id}/deck", response_model=CargoDeckOut)
@@ -304,14 +305,17 @@ async def depart_cargo_manifest(
     body: CargoDepartRequest,
     pilot=Depends(get_current_pilot),
     db: AsyncSession = Depends(get_cargo_db),
+    main_db: AsyncSession = Depends(get_db),
 ):
     return await cargo_service.depart_manifest(
         db,
         manifest_id,
         pilot.id,
         body.destination_icao,
+        callsign=body.callsign,
         schedule_id=body.schedule_id,
         arrival_pilot_id=body.arrival_pilot_id,
+        main_db=main_db,
     )
 
 
@@ -374,6 +378,51 @@ async def get_cargo_manifest_detail(
     base["items"] = items
     base["notoc_items"] = notoc_items
     base["total_weight_lbs"] = kg_to_lbs(manifest.total_weight_kg)
+
+    if manifest.origin_icao != manifest.destination_icao:
+        from app.services.cargo_dispatch_links import (
+            build_cargo_briefing,
+            build_flightaware_url,
+            build_simbrief_url,
+            default_cargo_callsign,
+        )
+
+        fleet_row = (
+            await db.execute(select(CargoFleet).where(CargoFleet.id == manifest.fleet_id))
+        ).scalar_one_or_none()
+        reg = fleet_row.registration if fleet_row else f"Fleet #{manifest.fleet_id}"
+        ac_icao = fleet_row.profile.type_icao if (fleet_row and fleet_row.profile) else "B77F"
+        callsign = default_cargo_callsign(manifest.id)
+        base["simbrief_url"] = build_simbrief_url(
+            manifest.origin_icao,
+            manifest.destination_icao,
+            ac_icao,
+            callsign,
+            manifest.total_weight_kg,
+        )
+        base["flightaware_url"] = build_flightaware_url(
+            manifest.origin_icao,
+            manifest.destination_icao,
+        )
+        base["briefing"] = build_cargo_briefing(
+            manifest_id=manifest.id,
+            callsign=callsign,
+            registration=reg,
+            origin_icao=manifest.origin_icao,
+            destination_icao=manifest.destination_icao,
+            mode=manifest.mode,
+            pilot_name=f"Pilot #{manifest.departure_pilot_id}",
+            copilot_name=(
+                f"Pilot #{manifest.arrival_pilot_id}"
+                if manifest.arrival_pilot_id != manifest.departure_pilot_id
+                else None
+            ),
+            pallet_count=manifest.total_pallets,
+            total_weight_kg=manifest.total_weight_kg,
+            has_notoc=manifest.has_notoc,
+            deliver_count=manifest.total_pallets,
+            carry_over_count=0,
+        )
     return base
 
 

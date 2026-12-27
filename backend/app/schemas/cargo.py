@@ -292,6 +292,7 @@ class CargoUnloadToWarehouseRequest(BaseModel):
 
 class CargoDepartRequest(BaseModel):
     destination_icao: str = Field(..., min_length=4, max_length=4)
+    callsign: str | None = Field(None, min_length=2, max_length=16)
     schedule_id: str | None = Field(None, max_length=64)
     arrival_pilot_id: int | None = None
 
@@ -337,6 +338,9 @@ class CargoManifestOut(BaseModel):
     arrival_pirep_id: int | None = None
     departed_at: datetime | None = None
     arrived_at: datetime | None = None
+    briefing: str | None = None
+    simbrief_url: str | None = None
+    flightaware_url: str | None = None
     created_at: datetime
     updated_at: datetime
 

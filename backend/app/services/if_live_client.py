@@ -147,8 +147,9 @@ class IFScheduleRequest:
     flight_type: PersistentFlightType
     origin_icao: str
     destination_icao: str
-    scheduled_departure_utc: str
-    scheduled_arrival_utc: str
+    scheduled_departure_utc: str | None = None
+    scheduled_arrival_utc: str | None = None
+    is_timeless: bool = False
     briefing: str | None = None
     flight_plan: str | None = None
 
@@ -424,6 +425,41 @@ class IFLiveClient:
         response = await self._http.delete(f"/live/schedules/{schedule_id}")
         return _parse_if_response(response) is True
 
+    async def list_aircraft_schedules(self, aircraft_id: str) -> list[dict[str, Any]]:
+        """List schedules currently assigned/queued on an organization aircraft."""
+        response = await self._http.get(f"/live/aircraft/{aircraft_id}/schedules")
+        data = _parse_if_response(response)
+        if isinstance(data, list):
+            return [r for r in data if isinstance(r, dict)]
+        if isinstance(data, dict):
+            for key in ("data", "items", "schedules"):
+                val = data.get(key)
+                if isinstance(val, list):
+                    return [r for r in val if isinstance(r, dict)]
+        return []
+
+    async def assign_crew(
+        self,
+        schedule_id: str,
+        user_id: str,
+        *,
+        role: int = 0,
+    ) -> dict[str, Any]:
+        """Assign an organization member to an IF v3 schedule (role: 0=Captain, 1=FO)."""
+        response = await self._http.put(
+            f"/live/schedules/{schedule_id}/crew/{user_id}",
+            json={"role": role},
+        )
+        data = _parse_if_response(response)
+        return data if isinstance(data, dict) else {"result": data}
+
+    async def remove_crew(self, schedule_id: str, user_id: str) -> bool:
+        """Remove a crew assignment from an IF v3 schedule."""
+        response = await self._http.delete(
+            f"/live/schedules/{schedule_id}/crew/{user_id}"
+        )
+        return _parse_if_response(response) is True
+
 
 # ---------------------------------------------------------------------------
 # OAuth2 token helpers (stateless — use with httpx directly)
@@ -510,9 +546,14 @@ def _schedule_request_body(data: IFScheduleRequest) -> dict:
         "flightType": int(data.flight_type),
         "originIcao": data.origin_icao.upper(),
         "destinationIcao": data.destination_icao.upper(),
-        "scheduledDepartureUtc": data.scheduled_departure_utc,
-        "scheduledArrivalUtc": data.scheduled_arrival_utc,
     }
+    if data.is_timeless:
+        body["isTimeless"] = True
+    else:
+        if data.scheduled_departure_utc is not None:
+            body["scheduledDepartureUtc"] = data.scheduled_departure_utc
+        if data.scheduled_arrival_utc is not None:
+            body["scheduledArrivalUtc"] = data.scheduled_arrival_utc
     if data.briefing is not None:
         body["briefing"] = data.briefing
     if data.flight_plan is not None:
@@ -725,6 +766,42 @@ class IFTokenManager:
 
         client = IFLiveClient(token_row.access_token, base_url=self.api_base_url)
         return client
+
+    async def get_any_admin_client(self, db: AsyncSession) -> IFLiveClient:
+        """Pick an available org-admin OAuth token from `live_if_oauth_tokens` and auto-refresh if needed."""
+        from app.models.live_models import LiveIFOAuthToken
+
+        result = await db.execute(
+            select(LiveIFOAuthToken)
+            .where(LiveIFOAuthToken.refresh_token != "")
+            .order_by(LiveIFOAuthToken.expires_at.desc())
+        )
+        rows = list(result.scalars().all())
+        if not rows:
+            raise IFLiveAuthError(401, 0, "No stored IF admin OAuth tokens found")
+
+        last_err: Exception | None = None
+        now = datetime.now(timezone.utc)
+        for token_row in rows:
+            if not token_row.access_token or token_row.access_token.startswith("pending:"):
+                continue
+            try:
+                expires = (
+                    token_row.expires_at.replace(tzinfo=timezone.utc)
+                    if token_row.expires_at
+                    else now
+                )
+                if expires < now + timedelta(seconds=60):
+                    await self._refresh(db, token_row)
+                return IFLiveClient(token_row.access_token, base_url=self.api_base_url)
+            except Exception as exc:
+                last_err = exc
+                continue
+        raise IFLiveAuthError(
+            502,
+            0,
+            f"Could not obtain a valid IF admin OAuth client: {last_err}",
+        )
 
     # ------------------------------------------------------------------
     # Explicit refresh
