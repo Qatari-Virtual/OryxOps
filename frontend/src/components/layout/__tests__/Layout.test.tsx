@@ -70,6 +70,14 @@ afterEach(() => {
   document.documentElement.classList.remove("dark");
 });
 
+describe("Layout scrolling", () => {
+  it("keeps positioned content inside the one scroll area", () => {
+    renderLayout();
+    // Without `relative`, hidden screen-reader text scrolls the whole page as well.
+    expect(screen.getByRole("main").parentElement).toHaveClass("relative", "overflow-y-auto");
+  });
+});
+
 describe("Layout desktop navigation", () => {
   it("shows pilots only the pilot routes, each with an icon", () => {
     renderLayout();

@@ -64,6 +64,11 @@ def _in_flying_order(legs: list[OrganizationScheduleData]) -> list[OrganizationS
     return legs
 
 
+def _city(municipality: str | None) -> str | None:
+    """The city alone: the airport list adds districts, as in `Paris (Roissy-en-France)`."""
+    return (municipality or "").split("(")[0].strip() or None
+
+
 @lru_cache(maxsize=1)
 def _airports() -> dict[str, tuple[str | None, str | None]]:
     """ICAO code to (city, ISO country)."""
@@ -72,7 +77,7 @@ def _airports() -> dict[str, tuple[str | None, str | None]]:
     airports: dict[str, tuple[str | None, str | None]] = {}
     with AIRPORTS_CSV.open("r", encoding="utf-8") as handle:
         for row in csv.DictReader(handle):
-            place = (row.get("municipality") or None, row.get("iso_country") or None)
+            place = (_city(row.get("municipality")), row.get("iso_country") or None)
             for key in (row.get("icao_code"), row.get("ident")):
                 if key:
                     airports.setdefault(key.strip().upper(), place)
