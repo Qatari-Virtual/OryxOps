@@ -146,7 +146,7 @@ export interface GuardAlert {
   pilotId: number | null;
   pilotCallsign: string | null;
   status: string;
-  /** When the guard releases the aircraft automatically. */
+  /** When the alert escalates. Only a takeoff deadline is released automatically. */
   escalatesAt: string | null;
   secondsRemaining: number;
   lastRemindedAt: string | null;

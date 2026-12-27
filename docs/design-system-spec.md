@@ -588,6 +588,28 @@ Durations tick in the browser (every 30 s) from the server's timestamps: `45m`, 
 
 **Data:** `useGetLiveFleetQuery` (`GET /api/v1/fleet/live`, polled every 60 s); filtering happens in the browser.
 
+### 4.7 Guard Console (`frontend/src/pages/LiveTracker.tsx`, `TASK-7.10`)
+
+The `/admin/track` route, staff only: every active guard alert, with a reminder and a release for each. It replaces the single-flight Leaflet map; the Fleet Tracker map shows live positions.
+
+1. **Header:** `Guard Console` title.
+2. **Filter:** underline `Tabs` with counts: `All Alerts`, `Stopped at TOD`, `2-Leg Takeoff Expiry`.
+3. **One `OperationalGuardBanner` per alert**, soonest first: registration and pilot callsign, what happened, a countdown to `escalates_at` in tabular figures, and two actions:
+   - `Send Discord Reminder` (`RiDiscordLine`). For 10 minutes after `last_reminded_at`, whoever sent it, the button is disabled and shows `Remind again in 09:41`. A `429` says a reminder was already sent; other failures show the server's reason.
+   - `Hold to Force Release` (`RiLockUnlockLine`): a 1.5 s hold.
+4. **The banner waits for the server.** A handler may return a promise: success is shown when it resolves, and the error's message when it rejects. An alert is never shown as released before the server confirms it.
+5. **No promise of automatic unassignment for stopped flights.** Only takeoff deadlines are released automatically, so a stopped alert says `Escalates in`, then `Escalation time has passed`.
+
+**States:** `Skeleton` while loading; an error with `Retry`; `No active alerts` when empty.
+
+**Data (`store/api/guardsApi.ts`)**
+
+| Hook | Endpoint | Invalidates |
+| :--- | :--- | :--- |
+| `useGetGuardAlertsQuery` | `GET /api/v1/guards/alerts`, polled every 30 s | |
+| `useSendPilotReminderMutation` | `POST /api/v1/guards/{alert_id}/remind` | `GuardAlerts` |
+| `useForceReleaseAirframeMutation` | `POST /api/v1/guards/{alert_id}/force-release` | `GuardAlerts`, `AvailableFleet`, `ActiveBooking` |
+
 ## 5. Responsive Breakpoint Rules
 
 | Viewport | Width | Layout Behavior |
@@ -607,7 +629,7 @@ Durations tick in the browser (every 30 s) from the server's timestamps: `45m`, 
 
 ## Fleet Tracker map (TASK-7.16)
 
-Page `/tracker`, MapLibre GL (the staff page `/admin/track` stays on Leaflet).
+Page `/tracker`, MapLibre GL.
 
 - **Full bleed.** The map fills the area under the header. Everything floats on it; no bars or boxed toolbars.
 - **Basemap.** CARTO `dark-matter-nolabels` in dark mode, `positron-nolabels` in light, land and water only (no borders or roads). No rotation or tilt.
