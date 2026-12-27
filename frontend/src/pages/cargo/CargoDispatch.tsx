@@ -38,6 +38,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import {
   formatExpiryCountdown,
   getBatchOwnershipCounts,
+  groupPalletsIntoBatches,
   isPalletLoadableByPilot,
   isPalletReservedByPilot,
   type WarehouseBatch,
@@ -112,35 +113,43 @@ function DispatchSkeleton() {
   );
 }
 
-function DeliveredMiniCard({
-  pallet,
+function DeliveredBatchCard({
+  batch,
   onSelect,
 }: {
-  pallet: CargoPalletOut;
-  onSelect: (p: CargoPalletOut) => void;
+  batch: WarehouseBatch;
+  onSelect: (b: WarehouseBatch) => void;
 }) {
   const [imgErr, setImgErr] = React.useState(false);
   const [flagErr, setFlagErr] = React.useState(false);
-  const flagUrl = getCargoFlagUrl(pallet.destination_icao);
+  const sample = batch.pallets[0];
+  const flagUrl = getCargoFlagUrl(batch.destinationIcao);
 
   return (
     <Card
       role="button"
       tabIndex={0}
-      onClick={() => onSelect(pallet)}
+      data-testid={`delivered-batch-${batch.key}`}
+      onClick={() => onSelect(batch)}
       onKeyDown={(e) => {
         if (e.key === "Enter" || e.key === " ") {
           e.preventDefault();
-          onSelect(pallet);
+          onSelect(batch);
         }
       }}
       className="group cursor-pointer overflow-hidden border border-border bg-card transition-colors hover:border-emerald-500/50"
     >
-      <div className="relative flex h-[92px] w-full items-center justify-center overflow-hidden p-1">
+      <div className="relative flex h-[96px] w-full items-center justify-center overflow-hidden p-1 pt-1.5">
+        <span
+          data-testid="delivered-batch-count-badge"
+          className="pointer-events-none absolute top-1.5 left-1.5 z-10 inline-flex items-center rounded-lg bg-emerald-700 px-2 py-1 font-mono text-[12px] font-black leading-none text-white shadow-sm tabular-nums"
+        >
+          {batch.pallets.length}&times;
+        </span>
         {!imgErr ? (
           <img
-            src={getCargoAssetUrl(pallet.image_id)}
-            alt={pallet.display_name}
+            src={getCargoAssetUrl(batch.imageId)}
+            alt={batch.displayName}
             className="h-full w-full object-contain drop-shadow-sm transition-transform duration-150 group-hover:scale-[1.04]"
             onError={() => setImgErr(true)}
           />
@@ -149,30 +158,30 @@ function DeliveredMiniCard({
         )}
         <PilotRibbon
           label="DELIVERED"
-          callsign={pallet.delivered_by_callsign}
-          avatarUrl={pallet.delivered_by_avatar}
+          callsign={sample?.delivered_by_callsign}
+          avatarUrl={sample?.delivered_by_avatar}
           tone="emerald"
         />
       </div>
-      <div className="space-y-0.5 px-2.5 pt-1 pb-2">
+      <div className="space-y-1 px-2.5 pt-1 pb-2">
         <div className="flex items-center justify-between gap-1.5">
-          <span className="truncate font-mono text-[9.5px] font-bold text-muted-foreground uppercase">
-            {pallet.tier_name}
+          <span className="truncate font-mono text-[9.5px] font-bold leading-none text-muted-foreground uppercase">
+            {batch.tierName}
           </span>
           <span className="inline-flex shrink-0 items-center gap-1 rounded border border-emerald-500/35 bg-emerald-500/10 px-1.5 py-0.5 font-mono text-[10px] font-extrabold leading-none text-foreground">
             {flagUrl && !flagErr && (
               <img
                 src={flagUrl}
-                alt={pallet.destination_icao}
+                alt={batch.destinationIcao}
                 className="h-2.5 w-3.5 rounded-[2px] object-cover"
                 onError={() => setFlagErr(true)}
               />
             )}
-            <span>{pallet.destination_icao}</span>
+            <span>{batch.destinationIcao}</span>
           </span>
         </div>
-        <p className="truncate text-[12px] font-semibold text-foreground" title={pallet.display_name}>
-          {pallet.display_name}
+        <p className="truncate text-[12.5px] font-semibold leading-tight text-foreground" title={batch.displayName}>
+          {batch.displayName}
         </p>
       </div>
     </Card>
@@ -304,6 +313,23 @@ export default function CargoDispatch() {
   }, [warehouseData?.items, extraPagesState, page1Key]);
 
   const deliveredPallets = deliveredData?.items ?? [];
+
+  // Group delivered pallets by cargo batch AND delivering pilot so identical deliveries stack as 1 card (e.g. 3×)
+  const deliveredBatches = React.useMemo(() => {
+    const map = new Map<string, CargoPalletOut[]>();
+    for (const p of deliveredPallets) {
+      const pilotKey = String(p.delivered_by_pilot_id ?? "none");
+      const base = groupPalletsIntoBatches([p])[0]?.key ?? p.pallet_id;
+      const k = `${base}|PILOT:${pilotKey}`;
+      const list = map.get(k);
+      if (list) list.push(p);
+      else map.set(k, [p]);
+    }
+    return Array.from(map.entries()).flatMap(([k, items]) =>
+      groupPalletsIntoBatches(items).map((b) => ({ ...b, key: k })),
+    );
+  }, [deliveredPallets]);
+
   const isLoadingMorePages =
     extraPagesState.key === page1Key && extraPagesState.loading;
 
@@ -343,8 +369,9 @@ export default function CargoDispatch() {
   const activeBatchPallets = React.useMemo(() => {
     if (!inspectedBatch) return [];
     const ids = new Set(inspectedBatch.pallets.map((p) => p.pallet_id));
-    return warehousePallets.filter((p) => ids.has(p.pallet_id));
-  }, [inspectedBatch, warehousePallets]);
+    const pool = [...warehousePallets, ...deliveredPallets];
+    return pool.filter((p) => ids.has(p.pallet_id));
+  }, [inspectedBatch, warehousePallets, deliveredPallets]);
 
   const deckBusy =
     isClaiming ||
@@ -854,10 +881,10 @@ export default function CargoDispatch() {
         </>
       ) : (
         <>
-          {/* UNLOAD MODE (Flipped): Drop Zone & Delivered Pallets Top → Toolbar Middle → Plane Bottom */}
+          {/* UNLOAD MODE (Flipped): Slim Drop Strip & Batched Delivered Cards Top → Toolbar Middle → Plane Bottom */}
           {deckViewMode !== "preview" && (
-            <div className="min-h-0 flex-1 space-y-2.5 overflow-y-auto pr-0.5">
-              {/* Top Empty/Partial Unload Drop Zone */}
+            <div className="min-h-0 flex-1 space-y-2 overflow-y-auto pr-0.5">
+              {/* Compact single-line Unload Drop Zone (expands cleanly only while actively dragging) */}
               <div
                 data-testid="unload-drop-zone"
                 onDragOver={(e) => {
@@ -867,37 +894,34 @@ export default function CargoDispatch() {
                 onDragLeave={() => setUnloadDropActive(false)}
                 onDrop={handleDropToUnloadZone}
                 className={cn(
-                  "flex min-h-[104px] flex-col items-center justify-center gap-1.5 rounded-xl border-2 border-dashed p-4 text-center transition-colors",
+                  "flex items-center justify-center gap-2 rounded-xl border-2 border-dashed px-3 text-center transition-all",
                   unloadDropActive
-                    ? "border-primary bg-primary/10 text-primary"
-                    : "border-border bg-muted/20 text-muted-foreground",
+                    ? "min-h-[76px] border-primary bg-primary/10 text-primary"
+                    : loadedCount === 0
+                      ? "py-2 border-border bg-muted/20 text-muted-foreground"
+                      : "min-h-[54px] border-border bg-muted/20 text-muted-foreground",
                 )}
               >
-                <RiDownloadLine className="h-6 w-6" aria-hidden="true" />
-                <p className="text-xs font-bold text-foreground">
+                <RiDownloadLine className="h-4 w-4 shrink-0" aria-hidden="true" />
+                <p className="text-xs font-semibold text-foreground">
                   {isInFlight
-                    ? `Drag onboard cargo here or complete delivery at ${manifest?.destination_icao ?? currentAirportIcao}`
+                    ? `Drop onboard cargo here to prepare delivery at ${manifest?.destination_icao ?? currentAirportIcao}`
                     : loadedCount > 0
                       ? `Drop onboard pallets here to return to ${currentAirportIcao}`
-                      : `No pallets currently loaded on ${fleet.registration}`}
-                </p>
-                <p className="text-[11px] text-muted-foreground">
-                  {isInFlight
-                    ? "Delivered pallets and landing checks finalize inside the Flight Dispatch Center."
-                    : "Pre-takeoff unload returns cargo to the warehouse (OPEN or RESERVED)."}
+                      : `No pallets loaded on ${fleet.registration}`}
                 </p>
               </div>
 
-              {/* Delivered Pallets at This Airport (with pilot avatar ribbons) */}
-              {deliveredPallets.length > 0 && (
+              {/* Batched Delivered Pallets at This Airport (e.g. 3 identical by QRV003 = 1 card with 3× badge) */}
+              {deliveredBatches.length > 0 && (
                 <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6">
-                  {deliveredPallets.map((pallet) => (
-                    <DeliveredMiniCard
-                      key={pallet.pallet_id}
-                      pallet={pallet}
-                      onSelect={(p) => {
-                        setInspectedBatch(null);
-                        setSelectedPalletId(p.pallet_id);
+                  {deliveredBatches.map((batch) => (
+                    <DeliveredBatchCard
+                      key={batch.key}
+                      batch={batch}
+                      onSelect={(b) => {
+                        setInspectedBatch(b);
+                        setSelectedPalletId(b.pallets[0]?.pallet_id ?? null);
                       }}
                     />
                   ))}
@@ -984,6 +1008,10 @@ export default function CargoDispatch() {
               );
               const expiryLabel = formatExpiryCountdown(earliestExpiry);
               const flagUrl = getCargoFlagUrl(inspectedBatch.destinationIcao);
+              const isDeliveredBatch =
+                activeBatchPallets.length > 0 &&
+                activeBatchPallets.every((p) => p.status === "DELIVERED");
+              const deliveredSample = isDeliveredBatch ? activeBatchPallets[0] : null;
               const handling: string[] = [];
               if (inspectedBatch.notocCode) handling.push(inspectedBatch.notocCode);
               if (inspectedBatch.isDangerousGoods) handling.push("Dangerous Goods (CAO)");
@@ -994,7 +1022,8 @@ export default function CargoDispatch() {
                   <SheetHeader className="pr-8">
                     <SheetTitle>{inspectedBatch.displayName}</SheetTitle>
                     <SheetDescription>
-                      {inspectedBatch.tierName} &middot; Batch Summary
+                      {inspectedBatch.tierName} &middot;{" "}
+                      {isDeliveredBatch ? "Delivered Batch Summary" : "Batch Summary"}
                     </SheetDescription>
                   </SheetHeader>
 
@@ -1022,14 +1051,36 @@ export default function CargoDispatch() {
                     </div>
 
                     <div className="flex items-center justify-between gap-3">
-                      <dt className="text-muted-foreground">Available Count</dt>
+                      <dt className="text-muted-foreground">
+                        {isDeliveredBatch ? "Delivered Count" : "Available Count"}
+                      </dt>
                       <dd className="font-mono font-semibold text-foreground tabular-nums">
                         {activeBatchPallets.length}{" "}
                         {activeBatchPallets.length === 1 ? "pallet" : "pallets"}
-                        {ownership.reservedByMe > 0 ? ` (${ownership.reservedByMe} yours)` : ""}
-                        {ownership.reservedByOther > 0 ? ` (${ownership.reservedByOther} held)` : ""}
+                        {!isDeliveredBatch && ownership.reservedByMe > 0
+                          ? ` (${ownership.reservedByMe} yours)`
+                          : ""}
+                        {!isDeliveredBatch && ownership.reservedByOther > 0
+                          ? ` (${ownership.reservedByOther} held)`
+                          : ""}
                       </dd>
                     </div>
+
+                    {isDeliveredBatch && deliveredSample?.delivered_by_callsign && (
+                      <div className="flex items-center justify-between gap-3">
+                        <dt className="text-muted-foreground">Delivered By</dt>
+                        <dd className="inline-flex items-center gap-1.5 font-mono font-bold text-emerald-700 dark:text-emerald-300">
+                          {deliveredSample.delivered_by_avatar && (
+                            <img
+                              src={deliveredSample.delivered_by_avatar}
+                              alt={deliveredSample.delivered_by_callsign}
+                              className="h-5 w-5 rounded-full object-cover ring-1 ring-emerald-500/40"
+                            />
+                          )}
+                          <span>{deliveredSample.delivered_by_callsign}</span>
+                        </dd>
+                      </div>
+                    )}
 
                     <div className="flex items-center justify-between gap-3">
                       <dt className="text-muted-foreground">Total Weight</dt>
