@@ -309,6 +309,32 @@ describe("Fleet Tracker", () => {
     expect(nearby).toHaveTextContent("A7-NEA");
   });
 
+  it("does not preview under a finger, which would cost iPhones the tap", async () => {
+    mockBackend();
+    renderPage("/tracker?view=all");
+
+    fireEvent.pointerEnter(await marker(/A7-ALB, /), { pointerType: "touch" });
+    expect(screen.queryByRole("status", { name: "A7-ALB" })).not.toBeInTheDocument();
+  });
+
+  it("opens the nearest marker when a finger just misses it", async () => {
+    mockBackend();
+    renderPage("/tracker?view=all");
+
+    const pin = await marker(/A7-ALB, /);
+    pin.getBoundingClientRect = () => ({ left: 100, top: 100, width: 15, height: 15 }) as DOMRect;
+    const map = screen.getByRole("region", { name: "Fleet map" });
+    const tap = (clientX: number, clientY: number) => {
+      fireEvent.pointerDown(map, { clientX, clientY, pointerType: "touch" });
+      fireEvent.click(map, { clientX, clientY });
+    };
+
+    tap(112, 135);
+    expect(screen.getByRole("dialog", { name: "A7-ALB" })).toBeInTheDocument();
+    tap(300, 300);
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
   it("groups aircraft parked at one airport and lists them", async () => {
     mockBackend();
     renderPage("/tracker?view=all");
