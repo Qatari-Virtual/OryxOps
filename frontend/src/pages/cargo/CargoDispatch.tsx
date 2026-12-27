@@ -455,7 +455,7 @@ export default function CargoDispatch() {
           <div className="h-5 w-px bg-border" />
 
           <div className="flex items-center gap-2">
-            <RiPlaneLine className="h-5 w-5 text-[#6A0C2C] dark:text-rose-400" aria-hidden="true" />
+            <RiPlaneLine className="h-5 w-5 text-primary" aria-hidden="true" />
             <span className="font-mono text-base font-extrabold tracking-tight text-foreground">
               {fleet.registration}
             </span>
@@ -473,7 +473,7 @@ export default function CargoDispatch() {
 
           <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
             <span className="inline-flex items-center gap-1 rounded-full border border-border bg-muted/40 px-2.5 py-0.5 font-medium">
-              <RiMapPin2Line className="h-3.5 w-3.5 text-[#6A0C2C] dark:text-rose-400" aria-hidden="true" />
+              <RiMapPin2Line className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
               <span>Stand:</span>
               <strong className="font-mono text-foreground">{fleet.current_icao}</strong>
             </span>
@@ -509,7 +509,7 @@ export default function CargoDispatch() {
               loading={isClaiming}
               disabled={deckBusy}
               onClick={() => void handleClaim()}
-              className="gap-1.5 bg-[#6A0C2C] text-white hover:bg-[#520822]"
+              className="gap-1.5 bg-brand text-white hover:bg-brand-dark"
             >
               <RiCheckLine className="h-3.5 w-3.5" aria-hidden="true" />
               <span>Claim Aircraft</span>
@@ -531,7 +531,7 @@ export default function CargoDispatch() {
             type="button"
             size="sm"
             onClick={() => setManifestSheetOpen(true)}
-            className="gap-1.5 bg-[#6A0C2C] text-white hover:bg-[#520822]"
+            className="gap-1.5 bg-brand text-white hover:bg-brand-dark"
           >
             <RiFileList3Line className="h-4 w-4" aria-hidden="true" />
             <span>Generate Manifest &amp; NOTOC</span>
@@ -591,12 +591,12 @@ export default function CargoDispatch() {
 
       {/* Active In-Flight Arrival & Complete Leg Card */}
       {isInFlight && manifest && (
-        <Card className="border-2 border-[#6A0C2C]/40 bg-card shadow-sm">
+        <Card className="border-2 border-primary/40 bg-card shadow-sm">
           <CardHeader className="border-b border-border/70 px-4 py-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <RiFlightLandLine
-                  className="h-4 w-4 text-[#6A0C2C] dark:text-rose-400"
+                  className="h-4 w-4 text-primary"
                   aria-hidden="true"
                 />
                 <CardTitle className="text-sm font-bold tracking-wide uppercase">
@@ -652,7 +652,7 @@ export default function CargoDispatch() {
                     type="submit"
                     loading={isCompleting}
                     disabled={deckBusy || cleanArrivalUpper.length !== 4}
-                    className="w-full gap-2 bg-[#6A0C2C] text-white hover:bg-[#520822]"
+                    className="w-full gap-2 bg-brand text-white hover:bg-brand-dark"
                   >
                     <RiFlightLandLine className="h-4 w-4" aria-hidden="true" />
                     <span>Complete Cargo Flight</span>
@@ -691,7 +691,7 @@ export default function CargoDispatch() {
                               checked={isCarryOver}
                               onChange={() => toggleCarryOver(pallet.pallet_id)}
                               aria-label={`Carry over ${pallet.pallet_id}`}
-                              className="h-3.5 w-3.5 rounded border-border accent-[#6A0C2C]"
+                              className="h-3.5 w-3.5 rounded border-border accent-primary"
                             />
                             <div className="min-w-0">
                               <div className="truncate font-mono font-bold text-foreground">

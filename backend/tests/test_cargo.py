@@ -15,11 +15,13 @@ from app.services.cargo_generator import (
 )
 from app.services.cargo_packing import (
     PackingValidationError,
+    build_occupied_slots,
     effective_deck_rule,
     generate_deck_slots,
     kg_to_lbs,
     pick_auto_pack_slot,
     validate_slot_placement,
+    validate_slots_required,
 )
 from app.services.cargo_service import resolve_cargo_asset_path
 
@@ -122,6 +124,36 @@ class TestCargoPacking(unittest.TestCase):
 
     def test_kg_to_lbs(self):
         self.assertEqual(kg_to_lbs(1000), 2205)
+
+    def test_even_slots_required_rule(self):
+        for valid in (1, 2, 4, 6, 8, 10):
+            self.assertEqual(validate_slots_required(valid), valid)
+        for invalid in (0, -2, 3, 5, 7, 9):
+            with self.assertRaises(ValueError):
+                validate_slots_required(invalid)
+
+    def test_build_occupied_slots_expands_oversized_footprint(self):
+        onboard = [
+            SimpleNamespace(current_slot_code="MD-01", slots_required=2),
+            SimpleNamespace(current_slot_code="LD-03", slots_required=2),
+        ]
+        occupied = build_occupied_slots(onboard, self.main_slots, self.lower_slots)
+        self.assertEqual(occupied, {"MD-01", "MD-02", "LD-03", "LD-04"})
+
+    def test_pydantic_rejects_odd_slots_required(self):
+        from pydantic import ValidationError
+        from app.schemas.cargo import CargoPalletTemplateCreate, CargoProductTierUpdate
+
+        with self.assertRaises(ValidationError):
+            CargoProductTierUpdate(slots_required=3)
+        with self.assertRaises(ValidationError):
+            CargoPalletTemplateCreate(
+                product_id=1, display_name="Oversized Test", image_id="qr_drive_01", slots_required=5
+            )
+        tpl = CargoPalletTemplateCreate(
+            product_id=1, display_name="Oversized Test", image_id="qr_drive_01", slots_required=4
+        )
+        self.assertEqual(tpl.slots_required, 4)
 
 
 class TestCargoGeneratorHelpers(unittest.TestCase):

@@ -220,4 +220,35 @@ describe("B77FDeckMap (TASK-C4.3)", () => {
     expect(onAutoPack).toHaveBeenCalledTimes(1);
     expect(onClearDeck).toHaveBeenCalledTimes(1);
   });
+
+  it("renders even oversized pallets as one merged spanning tile and blocks adjacent collisions", () => {
+    const oversized = makePallet({
+      pallet_id: "Qrenergylift5001",
+      id_prefix: "Qrenergylift",
+      tier_name: "QR EnergyLift",
+      current_slot_code: "MD-01",
+      slots_required: 4,
+      effective_deck_rule: "MAIN_ONLY",
+    });
+    const dragging2 = makePallet({
+      pallet_id: "Qraerospace5002",
+      id_prefix: "Qraerospace",
+      current_slot_code: null,
+      slots_required: 2,
+      effective_deck_rule: "MAIN_ONLY",
+    });
+
+    render(<B77FDeckMap deck={makeDeck([oversized])} activeDragPallet={dragging2} />);
+
+    const merged = screen.getByTestId("deck-slot-MD-01");
+    expect(merged).toHaveAttribute("data-slot-span", "4");
+    expect(merged).toHaveTextContent("1–4");
+    expect(merged).toHaveTextContent("4 slots");
+    expect(screen.queryByTestId("deck-slot-MD-02")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("deck-slot-MD-03")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("deck-slot-MD-04")).not.toBeInTheDocument();
+    // MD-05..MD-06 is clear for a 2-slot pallet; MD-27 is out of bounds
+    expect(screen.getByTestId("deck-slot-MD-05")).toHaveAttribute("data-blocked", "false");
+    expect(screen.getByTestId("deck-slot-MD-27")).toHaveAttribute("data-blocked", "true");
+  });
 });

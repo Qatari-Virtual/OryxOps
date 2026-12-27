@@ -8,7 +8,7 @@
 
 ## High / Critical
 
-- [ ] **1. Hardcoded Discord webhook URL in source code**
+- [ ] **1. Hardcoded Discord webhook URL in source code** *(Deferred by user — will rotate & move to `.env` soon)*
   - **File:** `backend/app/services/cargo_audit.py` (lines 11–15)
   - **Issue:** `CARGO_ADMIN_AUDIT_WEBHOOK_URL` is committed directly in git. Anyone with repo access can spam or spoof messages into the Cargo Admin audit Discord channel.
   - **Fix:** Move to `Settings` / `.env` (`CARGO_ADMIN_AUDIT_WEBHOOK_URL`) and rotate the exposed webhook in Discord.
@@ -34,7 +34,7 @@
   - **Issue:** `AdminFleetTab` offers **Force Release** on `IN_FLIGHT` frames. `_release_loading_manifest_safely` ignores manifests not in `LOADING`, yet `release_fleet` still resets `fleet.status = "READY"` and clears the claim. The aircraft becomes `READY` while retaining an `IN_FLIGHT` manifest and `IN_PLANE` pallets, blocking the next pilot with `409 Aircraft has an active manifest in status 'IN_FLIGHT'`.
   - **Fix:** Either cancel the active `IN_FLIGHT`/`AWAITING_PIREP` manifest and return non-carried-over pallets to warehouse on force-release, or block force-release while `IN_FLIGHT` and provide a separate **Abort Flight** admin action.
 
-- [ ] **5. Oversized pallet (`slots_required > 1`) collision checks are incomplete**
+- [x] **5. Oversized pallet (`slots_required > 1`) collision checks are incomplete** *(FIXED: even-slot rule enforced in SQL `005_cargo_v2_even_slots_check.sql`, Pydantic schemas, `cargo_packing.py`, `cargo_service.py` `build_occupied_slots`, `AdminTiersAndTemplatesTab.tsx`, and merged spanning slots + footprint blocking in `B77FDeckMap.tsx`)*
   - **Files:** `backend/app/services/cargo_service.py` (lines 464, 595), `frontend/src/components/cargo/B77FDeckMap.tsx` (lines 322–334)
   - **Issue:**
     - `load_pallets` and `move_pallet_slot` build `occupied` using only `p.current_slot_code` (anchor slot) instead of expanding each existing pallet's `slots_required` footprint via `expand_slot_footprint`.
@@ -118,7 +118,7 @@
   - `docs/cargo-db-schema.md` line 117 still mentions *"JSON mapping for image(s)"* on `asset_key`, and line 141 still says *"3 months after `created_at`"* (actual logic uses `COALESCE(delivered_at, updated_at)`).
   - `docs/cargo-system-plan.md` §4 has duplicate letter headings (`C. Manifest / Leg Statuses` and `C. Unified schedule_id`).
 
-- [ ] **17. Hardcoded hex colors in cargo UI**
+- [x] **17. Hardcoded hex colors in cargo UI** *(FIXED: moved all cargo hex colors to CSS custom properties in `frontend/src/style.css` and replaced literals in `B77FDeckMap.tsx`, `CargoDispatch.tsx`, and `WarehouseBayGrid.tsx`)*
   - `B77FDeckMap.tsx`, `CargoDispatch.tsx`, and `WarehouseBayGrid.tsx` use direct hex colors (`#6A0C2C`, `#7A133C`, `#520822`, tier colors) instead of CSS custom properties in `style.css` (`AGENTS.md` §4C).
 
 - [ ] **18. SQLAlchemy column unsigned types**
