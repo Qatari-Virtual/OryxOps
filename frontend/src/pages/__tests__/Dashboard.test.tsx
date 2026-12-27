@@ -26,11 +26,11 @@ const detailed = {
 function assigned(...legs: unknown[]) {
   return {
     linked: true,
-    assignment: { aircraft_id: "if-a7-ann", registration: "A7-ANN", legs },
+    assignments: [{ aircraft_id: "if-a7-ann", registration: "A7-ANN", legs }],
   };
 }
 
-const unassigned = { linked: true, assignment: null };
+const unassigned = { linked: true, assignments: [] };
 
 function guardAlert(overrides: Record<string, unknown> = {}) {
   return {
@@ -142,13 +142,13 @@ describe("Dashboard (My Scheduled Flights)", () => {
     mockBackend({
       mine: {
         linked: true,
-        assignment: {
+        assignments: [{
           registration: "A7-AJH",
           aircraft_icao: "A21N",
           aircraft_name: "Airbus A321 NEO",
           livery_name: "Generic",
           legs: [detailed],
-        },
+        }],
       },
     });
     renderDashboard();
@@ -179,7 +179,7 @@ describe("Dashboard (My Scheduled Flights)", () => {
       "href",
       "https://crew.qatarivirtual.com/routes/search?dep=OTHH&arr=LOWW&fltnum=&aircraft=&duration=&sortby=fltnum_asc",
     );
-    expect(screen.getByTitle("Austria").closest("svg")).toHaveClass("rounded-l-xl", "md:rounded-bl-none");
+    expect(screen.getByTitle("Austria").closest("svg")).toHaveClass("h-5", "w-[30px]");
     // No aircraft name or livery text; only the registration and the photo.
     expect(screen.queryByText(/Airbus A321/)).not.toBeInTheDocument();
     expect(screen.getByRole("img", { name: "Airbus A321 NEO" }).parentElement).toHaveClass(
@@ -206,13 +206,13 @@ describe("Dashboard (My Scheduled Flights)", () => {
     mockBackend({
       mine: {
         linked: true,
-        assignment: {
+        assignments: [{
           registration: "A7-AAA",
           aircraft_icao: icao,
           aircraft_name: "Test aircraft",
           livery_name: livery,
           legs: [outbound],
-        },
+        }],
       },
     });
     renderDashboard();
@@ -221,6 +221,17 @@ describe("Dashboard (My Scheduled Flights)", () => {
       "src",
       expect.stringMatching(new RegExp(`/${picture}\\.webp`)),
     );
+  });
+
+  it("shows every aircraft the pilot has booked, each with its own release", async () => {
+    const second = { aircraft_id: "if-a7-bbb", registration: "A7-BBB", legs: [inbound] };
+    mockBackend({ mine: { linked: true, assignments: [...assigned(outbound).assignments, second] } });
+    renderDashboard();
+
+    await screen.findByRole("heading", { name: "A7-ANN" });
+    expect(screen.getByRole("heading", { name: "A7-BBB" })).toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: /hold to unassign/i })).toHaveLength(2);
+    expect(screen.getAllByRole("link", { name: /book more flights/i })).toHaveLength(1);
   });
 
   it("renders both legs of a 2-leg assignment", async () => {
@@ -236,7 +247,7 @@ describe("Dashboard (My Scheduled Flights)", () => {
   const in90 = () => new Date(Date.now() + 90 * 60_000 - 1000).toISOString();
   const withDeadline = (deadline: string) => ({
     linked: true,
-    assignment: { ...assigned(outbound, inbound).assignment, takeoff_deadline_at: deadline },
+    assignments: [{ ...assigned(outbound, inbound).assignments[0], takeoff_deadline_at: deadline }],
   });
 
   it("counts down to the takeoff deadline of two legs", async () => {
@@ -306,7 +317,7 @@ describe("Dashboard (My Scheduled Flights)", () => {
   });
 
   it("explains when the account is not linked to Infinite Flight", async () => {
-    mockBackend({ mine: { linked: false, assignment: null } });
+    mockBackend({ mine: { linked: false, assignments: [] } });
     renderDashboard();
 
     expect(await screen.findByText(/not linked to infinite flight/i)).toBeInTheDocument();
@@ -440,7 +451,7 @@ describe("Dashboard (My Scheduled Flights)", () => {
 
   it("draws contrails behind the aircraft only while airborne", async () => {
     const mine = assigned(outbound);
-    Object.assign(mine.assignment, { aircraft_icao: "A359", livery_name: "Qatar Airways" });
+    Object.assign(mine.assignments[0], { aircraft_icao: "A359", livery_name: "Qatar Airways" });
     mockBackend({
       mine,
       flights: [{ registration: "A7-ANN", destination_icao: "EGLL", is_actively_flying: true }],

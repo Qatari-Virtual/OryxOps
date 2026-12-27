@@ -4,7 +4,7 @@ import { oryxOpsApi } from "./oryxOpsApi";
 /** `MyAssignmentResponse` of `GET /v1/fleet/my-assignment`. */
 interface MyAssignmentResponse {
   linked: boolean;
-  assignment: {
+  assignments: {
     registration: string;
     aircraft_icao?: string | null;
     aircraft_name?: string | null;
@@ -22,13 +22,13 @@ interface MyAssignmentResponse {
       duration_seconds?: number | null;
       takeoff_at?: string | null;
     }[];
-  } | null;
+  }[];
 }
 
-function toMyAssignment({ linked, assignment }: MyAssignmentResponse): MyAssignment {
+function toMyAssignment({ linked, assignments }: MyAssignmentResponse): MyAssignment {
   return {
     linked,
-    assignment: assignment && {
+    assignments: assignments.map((assignment) => ({
       registration: assignment.registration,
       aircraftIcao: assignment.aircraft_icao ?? null,
       aircraftName: assignment.aircraft_name ?? null,
@@ -46,7 +46,7 @@ function toMyAssignment({ linked, assignment }: MyAssignmentResponse): MyAssignm
         durationSeconds: leg.duration_seconds ?? null,
         takeoffAt: leg.takeoff_at ?? null,
       })),
-    },
+    })),
   };
 }
 
@@ -110,6 +110,7 @@ const toOpenLeg = (leg: LegResponse): OpenLeg => ({
 export interface FlightPilot {
   callsign: string | null;
   name: string | null;
+  avatarUrl: string | null;
   isYou: boolean;
 }
 
@@ -168,7 +169,7 @@ interface LiveFleetResponse {
     flights?: (LegResponse & {
       current?: boolean;
       progress_percent?: number | null;
-      pilots?: { callsign?: string | null; name?: string | null; is_you?: boolean }[];
+      pilots?: { callsign?: string | null; name?: string | null; avatar_url?: string | null; is_you?: boolean }[];
     })[];
   }[];
 }
@@ -205,6 +206,7 @@ function toLiveFleet({ aircraft }: LiveFleetResponse): FleetAircraft[] {
       pilots: (flight.pilots ?? []).map((pilot) => ({
         callsign: pilot.callsign ?? null,
         name: pilot.name ?? null,
+        avatarUrl: pilot.avatar_url ?? null,
         isYou: pilot.is_you ?? false,
       })),
     })),

@@ -7,27 +7,19 @@ function countryName(code: string): string {
   return new Intl.DisplayNames(["en"], { type: "region" }).of(code) ?? code;
 }
 
-/** As tall as the ICAO code and city beside it, rounded towards them; the arrival is mirrored. */
-function Flag({ country, arrival, size }: { country: string | null; arrival: boolean; size: Size }) {
+/** A small flag beside the ICAO code. */
+function Flag({ country, size }: { country: string | null; size: Size }) {
   const Svg = country
     ? (Flags as Record<string, Flags.FlagComponent>)[country]
     : undefined;
   if (!country || !Svg) return null;
 
-  const box = size === "compact" ? "h-11 w-11 sm:w-16" : "h-12 w-14 sm:h-16 sm:w-24";
-  const corners = arrival
-    ? "rounded-l-xl md:rounded-bl-none md:rounded-br-2xl"
-    : "rounded-r-xl md:rounded-br-none md:rounded-bl-2xl";
-  // In the route header the flag is flush with the card edge.
-  // Lists of flights keep that on phones only, where their panel has no padding.
-  const flush = size === "compact"
-    ? arrival ? "max-sm:-mr-4" : "max-sm:-ml-4"
-    : arrival ? "-mr-4 md:-mr-3" : "-ml-4 md:-ml-3";
+  const box = size === "compact" ? "h-4 w-6 sm:h-5 sm:w-[30px]" : "h-5 w-[30px] sm:h-6 sm:w-9";
 
   return (
     <Svg
       title={countryName(country)}
-      className={`block shrink-0 shadow-sm ring-1 ring-foreground/20 ${box} ${corners} ${flush}`}
+      className={`block shrink-0 rounded-[3px] ring-1 ring-foreground/20 ${box}`}
       preserveAspectRatio="xMidYMid slice"
     />
   );
@@ -55,18 +47,14 @@ export function Airport({
   const cityText = compact ? "text-base leading-tight sm:text-xl sm:leading-none" : `mt-1 leading-tight ${long ? "text-lg sm:text-2xl" : "text-2xl"}`;
 
   return (
-    <div
-      className={`flex min-w-0 items-center gap-1.5 sm:gap-3 ${
-        arrival ? "flex-row-reverse justify-self-end text-right" : ""
-      }`}
-    >
-      <Flag country={country} arrival={arrival} size={size} />
-      <div className={`min-w-0 ${width}`}>
+    <div className={`min-w-0 ${width} ${arrival ? "justify-self-end text-right" : ""}`}>
+      <div className={`flex items-center gap-1.5 ${arrival ? "flex-row-reverse" : ""}`}>
+        <Flag country={country} size={size} />
         <p className={`font-bold leading-none tracking-tight text-foreground ${codeText}`}>{code}</p>
-        {city && (
-          <p className={`font-[family-name:var(--font-artistic)] text-primary ${cityText}`}>{city}</p>
-        )}
       </div>
+      {city && (
+        <p className={`font-[family-name:var(--font-artistic)] text-primary ${cityText}`}>{city}</p>
+      )}
     </div>
   );
 }

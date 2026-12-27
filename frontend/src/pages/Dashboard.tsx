@@ -17,16 +17,13 @@ import type { AssignedLeg, CurrentAssignment, GuardAlert } from "@/types/ops";
 
 const POLL_MS = 30_000;
 
-function findPilotAlert(
-  alerts: GuardAlert[],
-  pilotId: number,
-  registration: string | undefined,
-): GuardAlert | undefined {
-  return alerts.find(
+/** The guard alerts about this pilot, or about an aircraft they have booked. */
+function pilotAlerts(alerts: GuardAlert[], pilotId: number, registrations: string[]): GuardAlert[] {
+  return alerts.filter(
     (alert) =>
       (alert.type === "stopped_at_tod" || alert.type === "takeoff_deadline_expired") &&
       (alert.pilotId === pilotId ||
-        (alert.pilotId === null && alert.registration === registration)),
+        (alert.pilotId === null && registrations.includes(alert.registration))),
   );
 }
 
@@ -66,14 +63,20 @@ export default function Dashboard() {
   const network = useGetLiveTelemetryQuery(undefined, { pollingInterval: POLL_MS });
   const guards = useGetGuardAlertsQuery(undefined, { pollingInterval: POLL_MS });
 
-  const current = mine.data?.assignment;
-  const alert = findPilotAlert(guards.data ?? [], pilotId, current?.registration);
-  const statuses =
-    current?.legs.map((leg, index) =>
+  const assignments = mine.data?.assignments ?? [];
+  const alerts = pilotAlerts(
+    guards.data ?? [],
+    pilotId,
+    assignments.map((item) => item.registration),
+  );
+  const booked = assignments.map((current) => {
+    const alert = alerts.find((item) => item.registration === current.registration);
+    const statuses = current.legs.map((leg, index) =>
       getLegStatus(leg, index, current, alert, network.data?.flights ?? []),
-    ) ?? [];
-  // Neither a countdown nor a release makes sense in flight.
-  const airborne = statuses.some((leg) => leg.status === "airborne");
+    );
+    // Neither a countdown nor a release makes sense in flight.
+    return { current, statuses, airborne: statuses.some((leg) => leg.status === "airborne") };
+  });
 
   return (
     <div className="mx-auto max-w-4xl space-y-5 px-4 py-6 sm:px-6 sm:py-8">
@@ -81,7 +84,7 @@ export default function Dashboard() {
         My Scheduled Flights
       </h1>
 
-      {alert && (
+      {alerts.map((alert) => (
         <OperationalGuardBanner
           key={alert.alertId}
           alertType={
@@ -91,7 +94,7 @@ export default function Dashboard() {
           escalationSecondsRemaining={alert.secondsRemaining}
           stoppedMinutes={null}
         />
-      )}
+      ))}
 
       {mine.data?.linked === false ? (
         <Card className="p-6 text-center">
@@ -103,31 +106,37 @@ export default function Dashboard() {
           </p>
         </Card>
       ) : mine.data !== undefined ? (
-        current ? (
-          <div className="space-y-4">
-            {current.takeoffDeadlineAt && current.legs.length >= 2 && !airborne && (
-              <TakeoffTimer deadline={current.takeoffDeadlineAt} />
-            )}
-            <FlightAssignment
-              flyIn={flyIn}
-              assignment={current}
-              statuses={statuses}
-              callsign={user?.callsign ?? ""}
-            />
-            {/* Shaped like leg panels: hairlines on phones, cards from md up. */}
-            <div className="grid md:grid-cols-[minmax(0,1fr)_auto] md:gap-3">
-              <Link
-                to="/fleet"
-                className="group flex items-center justify-between border-t border-border px-1 py-4 font-bold text-foreground transition-colors hover:text-primary md:rounded-2xl md:border md:bg-card md:px-3"
-              >
-                Book more flights
-                <RiArrowRightLine
-                  className="size-5 text-primary transition-transform group-hover:translate-x-1"
-                  aria-hidden="true"
+        booked.length > 0 ? (
+          <div className="space-y-10">
+            {booked.map(({ current, statuses, airborne }, index) => (
+              <div key={current.registration} className="space-y-4">
+                {current.takeoffDeadlineAt && current.legs.length >= 2 && !airborne && (
+                  <TakeoffTimer deadline={current.takeoffDeadlineAt} />
+                )}
+                <FlightAssignment
+                  flyIn={flyIn}
+                  assignment={current}
+                  statuses={statuses}
+                  callsign={user?.callsign ?? ""}
                 />
-              </Link>
-              {!airborne && <ReleaseButton registration={current.registration} pilotId={pilotId} />}
-            </div>
+                {/* Shaped like leg panels: hairlines on phones, cards from md up. */}
+                <div className="grid md:grid-cols-[minmax(0,1fr)_auto] md:gap-3">
+                  {index === booked.length - 1 && (
+                    <Link
+                      to="/fleet"
+                      className="group flex items-center justify-between border-t border-border px-1 py-4 font-bold text-foreground transition-colors hover:text-primary md:rounded-2xl md:border md:bg-card md:px-3"
+                    >
+                      Book more flights
+                      <RiArrowRightLine
+                        className="size-5 text-primary transition-transform group-hover:translate-x-1"
+                        aria-hidden="true"
+                      />
+                    </Link>
+                  )}
+                  {!airborne && <ReleaseButton registration={current.registration} pilotId={pilotId} />}
+                </div>
+              </div>
+            ))}
           </div>
         ) : (
           <Card className="flex flex-col items-center gap-3 p-8 text-center">

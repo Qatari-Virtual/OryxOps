@@ -8,6 +8,7 @@ from unittest.mock import AsyncMock
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from app.services.pilot_utils import ifc_avatar_url
 from app.api.fleet_ops import get_oryxgate_client, router as fleet_ops_router
 from app.core.database import get_db
 from app.core.dependencies import get_current_pilot
@@ -175,7 +176,7 @@ class LiveFleetTests(unittest.TestCase):
 
     def test_flights_are_in_order_with_who_booked_them(self):
         db = FakeAsyncDB(
-            Pilot=[SimpleNamespace(ifuserid="other", callsign="QRV042", name="Sam")],
+            Pilot=[SimpleNamespace(ifuserid="other", callsign="QRV042", name="Sam", ifc="SamFlies")],
             Route=[SimpleNamespace(dep="OTHH", arr="LOWW", fltnum="QR183", duration=20400)],
         )
         flights = [
@@ -189,9 +190,9 @@ class LiveFleetTests(unittest.TestCase):
 
         self.assertEqual([f["flight_number"] for f in item["flights"]], ["QR183", "QR184", "QR185", "QR186"])
         self.assertEqual(item["flights"][0]["duration_seconds"], 20400)
-        self.assertEqual(item["flights"][0]["pilots"], [{"callsign": "QRV042", "name": "Sam", "is_you": False}])
+        self.assertEqual(item["flights"][0]["pilots"], [{"callsign": "QRV042", "name": "Sam", "is_you": False, "avatar_url": ifc_avatar_url("SamFlies")}])
         self.assertTrue(item["flights"][1]["pilots"][0]["is_you"])
-        self.assertEqual(item["flights"][2]["pilots"], [{"callsign": None, "name": "if-stranger", "is_you": False}])
+        self.assertEqual(item["flights"][2]["pilots"], [{"callsign": None, "name": "if-stranger", "is_you": False, "avatar_url": ifc_avatar_url("if-stranger")}])
         self.assertEqual(item["flights"][3]["pilots"], [])
 
     def test_claim_that_has_not_taken_off_has_its_deadline(self):
@@ -289,6 +290,14 @@ class LiveFleetTests(unittest.TestCase):
             {"A7-OUT": 5, "A7-FULL": 0, "A7-NONE": 6},
         )
         self.assertEqual({item["schedules_needed"] for item in pilot.values()}, {None})
+
+    def test_builds_the_picture_link_from_the_ifc_username(self):
+        base = "https://community.infiniteflight.com/user_avatar/community.infiniteflight.com"
+
+        for ifc in ("Lee_99", "https://community.infiniteflight.com/u/Lee_99/summary"):
+            self.assertEqual(ifc_avatar_url(ifc), f"{base}/lee_99/90/1.png")
+        for ifc in (None, "", "two words", "https://example.com/lee", "../x"):
+            self.assertIsNone(ifc_avatar_url(ifc))
 
     def test_only_staff_can_ask_for_fresh_data(self):
         gate = SimpleNamespace(

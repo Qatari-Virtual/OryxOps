@@ -136,7 +136,7 @@ describe("Available Fleet", () => {
     expect(ahf.getByText("Stopped at TOD · 1.2h ago")).toBeInTheDocument();
     expect(ahf.getByText("Last pilot Hamza")).toBeInTheDocument();
     // The time left after the top of descent, not the whole route time.
-    expect(ahf.getByText("Landing only")).toBeInTheDocument();
+    expect(ahf.queryByText("Landing only")).not.toBeInTheDocument();
     expect(ahf.getByText("30m to land")).toBeInTheDocument();
     expect(ahf.queryByText("5h 40m")).not.toBeInTheDocument();
   });
@@ -174,6 +174,27 @@ describe("Available Fleet", () => {
       .map(([input]) => input as Request)
       .find((r) => r.url.endsWith("/claim"))!;
     expect(await request.clone().json()).toEqual({ schedule_ids: ["QR1040", "QR1041"] });
+  });
+
+  it("lists many routes in a select instead of tabs", async () => {
+    window.HTMLElement.prototype.scrollIntoView = vi.fn();
+    window.HTMLElement.prototype.hasPointerCapture = vi.fn(() => false);
+    const to = (code: string, city: string) => ({
+      flights_ahead: 0,
+      legs: [leg(`${code}-out`, DOHA, [code, city, "GB"]), leg(`${code}-back`, [code, city, "GB"], DOHA)],
+    });
+    mockBackend({
+      fleet: [plane("A7-MANY", { trips: [to("EGBB", "Birmingham"), to("EGPH", "Edinburgh"), to("EGLL", "London"), to("EGCC", "Manchester")] })],
+    });
+    renderFleet();
+    const many = within(await panel("A7-MANY"));
+
+    expect(many.queryByRole("tab")).not.toBeInTheDocument();
+    fireEvent.keyDown(many.getByRole("combobox", { name: "Route" }), { key: "ArrowDown" });
+    fireEvent.click(screen.getByRole("option", { name: "EGPH \u00b7 Edinburgh" }));
+
+    expect(many.getByText("EGPH-out")).toBeInTheDocument();
+    expect(many.queryByText("EGBB-out")).not.toBeInTheDocument();
   });
 
   it("filters by state tab and search", async () => {
