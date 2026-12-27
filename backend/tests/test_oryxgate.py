@@ -39,6 +39,25 @@ class OryxGateClientTests(unittest.IsolatedAsyncioTestCase):
         )
         return client, http
 
+    async def test_reorder_posts_the_ids_and_allows_more_time(self):
+        seen = {}
+
+        def handler(request):
+            seen["path"] = request.url.path
+            seen["body"] = request.read()
+            seen["timeout"] = request.extensions["timeout"]["read"]
+            return httpx.Response(200, json={"success": True, "data": {"moved": True}})
+
+        http = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+        client = OryxGateClient(base_url="http://gate/api/v1", api_token="t", http_client=http)
+
+        await client.reorder_aircraft_schedules("A7-APA", schedule_ids=["a", "b"])
+
+        self.assertTrue(seen["path"].endswith("/fleet/aircraft/A7-APA/schedules/reorder"))
+        self.assertIn(b'"a"', seen["body"])
+        self.assertEqual(seen["timeout"], 60.0)
+        await http.aclose()
+
     async def test_health_is_unauthenticated(self):
         async def handler(request):
             self.assertEqual(request.url.path, "/api/v1/health")
