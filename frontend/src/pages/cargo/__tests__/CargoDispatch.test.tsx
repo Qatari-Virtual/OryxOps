@@ -656,4 +656,76 @@ describe("CargoDispatch (TASK-C4.7)", () => {
     expect(screen.getByRole("button", { name: /Auto-Unload/i })).toBeInTheDocument();
     expect(screen.getByTestId("pilot-ribbon-delivered")).toHaveTextContent("DELIVERED · QRV009");
   });
+
+  it("batches identical DELIVERED pallets by delivering pilot and opens summary sheet without Load All", async () => {
+    const state = makeInitialState();
+    const baseDelivered: CargoPalletOut = {
+      ...state.getPallets()[1],
+      display_name: "Delivered Vaccines",
+      status: "DELIVERED",
+      current_icao: "OTHH",
+      destination_icao: "OTHH",
+      delivered_by_pilot_id: 3,
+      delivered_by_callsign: "QRV003",
+      delivered_by_avatar: "https://example.com/qrv003.png",
+    };
+    const deliveredItems: CargoPalletOut[] = [
+      { ...baseDelivered, pallet_id: "Qrdel300001", weight_kg: 1000 },
+      { ...baseDelivered, pallet_id: "Qrdel300002", weight_kg: 1200 },
+      { ...baseDelivered, pallet_id: "Qrdel300003", weight_kg: 1400 },
+      // Same cargo type/destination, DIFFERENT delivering pilot -> separate card
+      {
+        ...baseDelivered,
+        pallet_id: "Qrdel700001",
+        weight_kg: 1100,
+        delivered_by_pilot_id: 7,
+        delivered_by_callsign: "QRV007",
+        delivered_by_avatar: "https://example.com/qrv007.png",
+      },
+    ];
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = getRequestUrl(input);
+      const method = getRequestMethod(input, init);
+      if (url.endsWith("/api/cargo/fleet/1/deck") && method === "GET") {
+        return jsonResponse(state.getDeck());
+      }
+      if (url.includes("/api/cargo/warehouse") && method === "GET") {
+        const parsed = new URL(url, "http://localhost");
+        if (parsed.searchParams.get("status") === "DELIVERED") {
+          return jsonResponse({ items: deliveredItems, total: 4, page: 1, page_size: 30 });
+        }
+        return jsonResponse({ items: [], total: 0, page: 1, page_size: 100 });
+      }
+      return jsonResponse({}, 404);
+    });
+
+    renderCargoDispatch("1");
+    await screen.findByText(/A7-BFA/i);
+
+    fireEvent.click(screen.getByRole("button", { name: /^Unload$/i }));
+
+    // Toolbar counts all 4 individual delivered pallets, while grid renders 2 batched cards (3× and 1×)
+    expect(await screen.findByText(/Deliver \(4\)/i)).toBeInTheDocument();
+    const cards = screen.getAllByTestId(/^delivered-batch-(?!count-badge)/);
+    expect(cards).toHaveLength(2);
+
+    const badges = screen
+      .getAllByTestId("delivered-batch-count-badge")
+      .map((el) => el.textContent?.replace(/\s+/g, ""));
+    expect(badges).toEqual(expect.arrayContaining(["3×", "1×"]));
+
+    // Click the 3× batch card -> opens Delivered Batch Summary sheet without Load All button
+    const qrv003Card = cards.find((c) => c.textContent?.includes("QRV003")) as HTMLElement;
+    fireEvent.click(qrv003Card);
+
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText(/Delivered Batch Summary/i)).toBeInTheDocument();
+    expect(within(dialog).getByText(/Delivered Count/i)).toBeInTheDocument();
+    expect(within(dialog).getByText(/3 pallets/i)).toBeInTheDocument();
+    expect(within(dialog).getByText(/3,600 kg/i)).toBeInTheDocument();
+    expect(within(dialog).getByText(/Delivered By/i)).toBeInTheDocument();
+    expect(within(dialog).getByText("QRV003")).toBeInTheDocument();
+    expect(within(dialog).queryByRole("button", { name: /Load All/i })).not.toBeInTheDocument();
+  });
 });
