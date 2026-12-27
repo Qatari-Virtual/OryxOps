@@ -4,6 +4,7 @@ import {
   RiArrowRightLine,
   RiArrowUpSLine,
   RiBox3Line,
+  RiCloseLine,
   RiTimeLine,
 } from "@remixicon/react";
 import { Badge } from "@/components/ui/badge";
@@ -18,6 +19,8 @@ import type { CargoPalletEventOut, CargoPalletOut } from "@/types/cargo";
 export interface PalletInspectorProps {
   pallet: CargoPalletOut | null;
   defaultTimelineOpen?: boolean;
+  onClose?: () => void;
+  footer?: React.ReactNode;
 }
 
 function palletStatusPill(pallet: CargoPalletOut): {
@@ -85,6 +88,8 @@ function formatEventDescription(event: CargoPalletEventOut): string {
 export default function PalletInspector({
   pallet,
   defaultTimelineOpen = false,
+  onClose,
+  footer,
 }: PalletInspectorProps) {
   const [imgError, setImgError] = React.useState(false);
   const [timelineOpen, setTimelineOpen] = React.useState(defaultTimelineOpen);
@@ -132,9 +137,21 @@ export default function PalletInspector({
     <Card className="flex h-full flex-col overflow-hidden">
       <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-3">
         <CardTitle className="text-base font-bold">Pallet Inspector</CardTitle>
-        <Badge variant="radar" className="font-mono text-[10px]">
-          Active Selection
-        </Badge>
+        <div className="flex items-center gap-1.5">
+          <Badge variant="radar" className="font-mono text-[10px]">
+            Active Selection
+          </Badge>
+          {onClose && (
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close pallet inspector"
+              className="rounded-lg p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <RiCloseLine size={16} aria-hidden="true" />
+            </button>
+          )}
+        </div>
       </CardHeader>
 
       <CardContent className="flex flex-1 flex-col gap-4">
@@ -276,6 +293,10 @@ export default function PalletInspector({
             </div>
           )}
         </div>
+
+        {footer && (
+          <div className="border-t border-border pt-3">{footer}</div>
+        )}
       </CardContent>
     </Card>
   );

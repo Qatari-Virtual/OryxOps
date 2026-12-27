@@ -10,85 +10,16 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
+import {
+  formatExpiryCountdown,
+  groupPalletsIntoBatches,
+  isPalletReservedByPilot,
+  type WarehouseBatch,
+} from "@/lib/cargoBatches";
 import { getCargoAssetUrl } from "@/store/api/cargoApi";
-import type { CargoPalletOut, DeckRule } from "@/types/cargo";
+import type { CargoPalletOut } from "@/types/cargo";
 
-export interface WarehouseBatch {
-  key: string;
-  tierName: string;
-  displayName: string;
-  imageId: string;
-  originIcao: string;
-  currentIcao: string;
-  destinationIcao: string;
-  deckRule: DeckRule;
-  isQPrime: boolean;
-  isDangerousGoods: boolean;
-  notocCode: string | null;
-  totalWeightKg: number;
-  earliestExpiry: string | null;
-  pallets: CargoPalletOut[];
-}
-
-function formatExpiryCountdown(iso: string | null): string | null {
-  if (!iso) return null;
-  const diffMs = new Date(iso).getTime() - Date.now();
-  if (diffMs <= 0) return "Expiring";
-  const totalHours = Math.floor(diffMs / 3600000);
-  const days = Math.floor(totalHours / 24);
-  const hours = totalHours % 24;
-  return days > 0 ? `Exp: ${days}d ${hours}h` : `Exp: ${hours}h`;
-}
-
-export function groupPalletsIntoBatches(
-  pallets: CargoPalletOut[],
-): WarehouseBatch[] {
-  const map = new Map<string, WarehouseBatch>();
-
-  for (const pallet of pallets) {
-    const loc = pallet.current_icao ?? pallet.origin_icao;
-    const key = [
-      loc,
-      pallet.destination_icao,
-      pallet.product_id,
-      pallet.template_id ?? 0,
-      pallet.effective_deck_rule,
-      pallet.is_q_prime ? "QP" : "STD",
-      pallet.is_dangerous_goods ? "DG" : "NODG",
-    ].join("|");
-
-    const existing = map.get(key);
-    if (existing) {
-      existing.pallets.push(pallet);
-      existing.totalWeightKg += pallet.weight_kg;
-      if (
-        pallet.expires_at &&
-        (!existing.earliestExpiry || pallet.expires_at < existing.earliestExpiry)
-      ) {
-        existing.earliestExpiry = pallet.expires_at;
-      }
-    } else {
-      map.set(key, {
-        key,
-        tierName: pallet.tier_name,
-        displayName: pallet.display_name,
-        imageId: pallet.image_id,
-        originIcao: pallet.origin_icao,
-        currentIcao: loc,
-        destinationIcao: pallet.destination_icao,
-        deckRule: pallet.effective_deck_rule,
-        isQPrime: pallet.is_q_prime,
-        isDangerousGoods: pallet.is_dangerous_goods,
-        notocCode: pallet.notoc_code,
-        totalWeightKg: pallet.weight_kg,
-        earliestExpiry: pallet.expires_at,
-        pallets: [pallet],
-      });
-    }
-  }
-
-  return Array.from(map.values());
-}
+export { groupPalletsIntoBatches, type WarehouseBatch };
 
 interface WarehouseBatchCardProps {
   batch: WarehouseBatch;
@@ -234,10 +165,10 @@ export default function WarehouseBatchCard({
           )}
         >
           {batch.pallets.map((pallet) => {
-            const isReservedByMe =
-              pallet.status === "RESERVED" &&
-              (currentPilotId === undefined ||
-                pallet.reserved_by_pilot_id === currentPilotId);
+            const isReservedByMe = isPalletReservedByPilot(
+              pallet,
+              currentPilotId,
+            );
             const isReservedOther =
               pallet.status === "RESERVED" && !isReservedByMe;
             const isBusy = busyPalletIds.has(pallet.pallet_id);

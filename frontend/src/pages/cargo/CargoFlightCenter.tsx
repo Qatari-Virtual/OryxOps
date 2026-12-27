@@ -2,8 +2,10 @@ import * as React from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import {
   RiAlertLine,
+  RiArrowDownSLine,
   RiArrowLeftLine,
   RiArrowRightLine,
+  RiArrowUpSLine,
   RiBox3Line,
   RiCheckLine,
   RiCloseLine,
@@ -20,6 +22,7 @@ import {
   RiRouteLine,
   RiTeamLine,
 } from "@remixicon/react";
+import { ShimmerInput } from "@/components/kokonut/shimmer-input";
 import { GlowCard } from "@/components/kokonut/glow-card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -173,6 +176,51 @@ interface RouteMapPreviewProps {
   onSelectIcao?: (icao: string) => void;
 }
 
+function buildGreatCircleArc(
+  lon1: number,
+  lat1: number,
+  lon2: number,
+  lat2: number,
+  segments = 24,
+): string {
+  const toRad = (deg: number) => (deg * Math.PI) / 180;
+  const toDeg = (rad: number) => (rad * 180) / Math.PI;
+  const p1 = toRad(lat1);
+  const l1 = toRad(lon1);
+  const p2 = toRad(lat2);
+  const l2 = toRad(lon2);
+
+  const v1 = [Math.cos(p1) * Math.cos(l1), Math.cos(p1) * Math.sin(l1), Math.sin(p1)];
+  const v2 = [Math.cos(p2) * Math.cos(l2), Math.cos(p2) * Math.sin(l2), Math.sin(p2)];
+  const dot = Math.max(-1, Math.min(1, v1[0] * v2[0] + v1[1] * v2[1] + v1[2] * v2[2]));
+  const omega = Math.acos(dot);
+
+  const pts: string[] = [];
+  for (let i = 0; i <= segments; i++) {
+    const t = i / segments;
+    let x: number;
+    let y: number;
+    let z: number;
+    if (omega < 1e-5) {
+      x = v1[0];
+      y = v1[1];
+      z = v1[2];
+    } else {
+      const sinO = Math.sin(omega);
+      const a = Math.sin((1 - t) * omega) / sinO;
+      const b = Math.sin(t * omega) / sinO;
+      x = a * v1[0] + b * v2[0];
+      y = a * v1[1] + b * v2[1];
+      z = a * v1[2] + b * v2[2];
+    }
+    const lat = toDeg(Math.atan2(z, Math.hypot(x, y)));
+    const lon = toDeg(Math.atan2(y, x));
+    const proj = projectCargoCoords(lon, lat);
+    pts.push(`${i === 0 ? "M" : "L"}${proj.x.toFixed(1)},${proj.y.toFixed(1)}`);
+  }
+  return pts.join(" ");
+}
+
 function RouteMapPreview({
   originIcao,
   selectedDestIcao,
@@ -182,7 +230,7 @@ function RouteMapPreview({
   const originMeta = getCargoAirportMeta(originIcao);
   const destMeta = selectedDestIcao ? getCargoAirportMeta(selectedDestIcao) : undefined;
 
-  const { viewBox, originPt, destPt, candidatePts, arcPath } = React.useMemo(() => {
+  const { viewBox, unit, originPt, destPt, candidatePts, arcPath } = React.useMemo(() => {
     const oPt = originMeta
       ? projectCargoCoords(originMeta.lon, originMeta.lat)
       : projectCargoCoords(51.6081, 25.2731);
@@ -200,14 +248,21 @@ function RouteMapPreview({
       })
       .filter((x): x is NonNullable<typeof x> => x !== null);
 
-    const focusPoints = [oPt, ...(dPt ? [dPt] : []), ...cPts.slice(0, 6)];
+    // Fit origin, selected destination, and every cargo/out-of-range destination (never clip selected)
+    const priorityPts = [
+      oPt,
+      ...(dPt ? [dPt] : []),
+      ...cPts.filter((p) => p.opt.pallet_count > 0 || p.opt.icao === selectedDestIcao),
+    ];
+    const focusPoints = priorityPts.length > 1 ? priorityPts : [oPt, ...cPts];
+
     let minX = Math.min(...focusPoints.map((p) => p.x));
     let maxX = Math.max(...focusPoints.map((p) => p.x));
     let minY = Math.min(...focusPoints.map((p) => p.y));
     let maxY = Math.max(...focusPoints.map((p) => p.y));
 
-    const padX = Math.max(95, (maxX - minX) * 0.25);
-    const padY = Math.max(60, (maxY - minY) * 0.3);
+    const padX = Math.max(85, (maxX - minX) * 0.22);
+    const padY = Math.max(55, (maxY - minY) * 0.28);
     minX = Math.max(0, minX - padX);
     maxX = Math.min(1000, maxX + padX);
     minY = Math.max(0, minY - padY);
@@ -219,28 +274,23 @@ function RouteMapPreview({
     if (boxW / Math.max(1, boxH) < targetAspect) {
       const targetW = Math.min(1000, boxH * targetAspect);
       const cx = (minX + maxX) / 2;
-      minX = Math.max(0, cx - targetW / 2);
+      minX = Math.max(0, Math.min(1000 - targetW, cx - targetW / 2));
       boxW = Math.min(1000 - minX, targetW);
     } else {
       const targetH = Math.min(620, boxW / targetAspect);
       const cy = (minY + maxY) / 2;
-      minY = Math.max(0, cy - targetH / 2);
+      minY = Math.max(0, Math.min(620 - targetH, cy - targetH / 2));
       boxH = Math.min(620 - minY, targetH);
     }
 
-    let pathD: string | null = null;
-    if (dPt) {
-      const mx = (oPt.x + dPt.x) / 2;
-      const my =
-        (oPt.y + dPt.y) / 2 -
-        Math.min(58, Math.hypot(dPt.x - oPt.x, dPt.y - oPt.y) * 0.22);
-      pathD = `M${oPt.x.toFixed(1)},${oPt.y.toFixed(1)} Q${mx.toFixed(1)},${my.toFixed(
-        1,
-      )} ${dPt.x.toFixed(1)},${dPt.y.toFixed(1)}`;
-    }
+    const pathD =
+      originMeta && destMeta && selectedDestIcao !== originIcao
+        ? buildGreatCircleArc(originMeta.lon, originMeta.lat, destMeta.lon, destMeta.lat)
+        : null;
 
     return {
       viewBox: `${minX.toFixed(1)} ${minY.toFixed(1)} ${boxW.toFixed(1)} ${boxH.toFixed(1)}`,
+      unit: Math.max(0.32, boxW / 640),
       originPt: oPt,
       destPt: dPt,
       candidatePts: cPts,
@@ -248,19 +298,27 @@ function RouteMapPreview({
     };
   }, [originMeta, destMeta, selectedDestIcao, originIcao, candidates]);
 
+  const showLabel = (opt: CargoRouteOptionOut) =>
+    opt.icao === selectedDestIcao || opt.pallet_count > 0 || !opt.in_range;
+
   return (
     <div
       data-testid="flight-route-map"
-      className="relative overflow-hidden rounded-xl border border-border bg-muted/30"
+      className="relative overflow-hidden rounded-xl border border-border bg-slate-50 dark:bg-slate-950"
     >
-      <svg viewBox={viewBox} className="block h-56 w-full sm:h-64" role="img" aria-label={`Route map from ${originIcao}`}>
+      <svg
+        viewBox={viewBox}
+        className="block h-56 w-full sm:h-64"
+        role="img"
+        aria-label={`Route map from ${originIcao}`}
+      >
         <g>
           {WORLD_COUNTRY_PATHS.map((d, idx) => (
             <path
               key={idx}
               d={d}
-              className="fill-muted stroke-border"
-              strokeWidth={0.65}
+              className="fill-slate-200 stroke-slate-300 dark:fill-slate-800 dark:stroke-slate-700"
+              strokeWidth={0.6 * unit}
               strokeLinejoin="round"
             />
           ))}
@@ -272,8 +330,8 @@ function RouteMapPreview({
             d={arcPath}
             fill="none"
             className="stroke-brand"
-            strokeWidth={2.2}
-            strokeDasharray="6 4"
+            strokeWidth={2.2 * unit}
+            strokeDasharray={`${5.5 * unit} ${3.5 * unit}`}
             strokeLinecap="round"
           />
         )}
@@ -281,38 +339,48 @@ function RouteMapPreview({
         {candidatePts.map(({ opt, x, y }) => {
           const isChosen = opt.icao === selectedDestIcao;
           const isDisabled = !opt.in_range;
+          const isHubStop = opt.pallet_count === 0 && !isChosen && !isDisabled;
           return (
             <g
               key={opt.icao}
               onClick={() => {
                 if (!isDisabled && onSelectIcao) onSelectIcao(opt.icao);
               }}
-              className={cn(isDisabled ? "cursor-not-allowed opacity-60" : "cursor-pointer")}
+              className={cn(isDisabled ? "cursor-not-allowed opacity-70" : "cursor-pointer")}
             >
               <circle
                 cx={x}
                 cy={y}
-                r={isChosen ? 5.2 : 3.6}
+                r={(isChosen ? 5.2 : isHubStop ? 2.4 : 3.8) * unit}
                 className={cn(
                   "stroke-card transition-all",
                   isDisabled
                     ? "fill-destructive"
                     : isChosen
                       ? "fill-brand"
-                      : "fill-status-radar",
+                      : isHubStop
+                        ? "fill-slate-400 dark:fill-slate-500"
+                        : "fill-status-radar",
                 )}
-                strokeWidth={1.4}
+                strokeWidth={1.3 * unit}
               />
-              <text
-                x={x + 6}
-                y={y - 5}
-                className={cn(
-                  "font-mono text-[8.5px] font-bold select-none",
-                  isChosen ? "fill-foreground" : "fill-muted-foreground",
-                )}
-              >
-                {opt.icao}
-              </text>
+              {showLabel(opt) && (
+                <text
+                  x={x + 6 * unit}
+                  y={y - 5 * unit}
+                  fontSize={9.5 * unit}
+                  className={cn(
+                    "font-mono font-bold select-none",
+                    isChosen
+                      ? "fill-foreground"
+                      : isDisabled
+                        ? "fill-destructive"
+                        : "fill-muted-foreground",
+                  )}
+                >
+                  {opt.icao}
+                </text>
+              )}
             </g>
           );
         })}
@@ -321,14 +389,15 @@ function RouteMapPreview({
           <circle
             cx={originPt.x}
             cy={originPt.y}
-            r={5.5}
+            r={5.5 * unit}
             className="fill-brand stroke-card"
-            strokeWidth={1.6}
+            strokeWidth={1.6 * unit}
           />
           <text
-            x={originPt.x + 7}
-            y={originPt.y + 3}
-            className="fill-foreground font-mono text-[9px] font-extrabold select-none"
+            x={originPt.x + 7 * unit}
+            y={originPt.y + 3 * unit}
+            fontSize={10 * unit}
+            className="fill-foreground font-mono font-extrabold select-none"
           >
             {originIcao}
           </text>
@@ -338,10 +407,10 @@ function RouteMapPreview({
           <circle
             cx={destPt.x}
             cy={destPt.y}
-            r={6.2}
+            r={8.2 * unit}
             fill="none"
             className="stroke-brand"
-            strokeWidth={1.4}
+            strokeWidth={1.4 * unit}
           />
         )}
       </svg>
@@ -497,7 +566,10 @@ export default function CargoFlightCenter() {
   const [arrivalPilotIdInput, setArrivalPilotIdInput] = React.useState("");
   const [arrivalIcaoInput, setArrivalIcaoInput] = React.useState("");
   const [landingFpmInput, setLandingFpmInput] = React.useState("");
-  const [pirepIdInput, setPirepIdInput] = React.useState("");
+  const [departurePirepIdInput, setDeparturePirepIdInput] = React.useState("");
+  const [arrivalPirepIdInput, setArrivalPirepIdInput] = React.useState("");
+  const [routeSearch, setRouteSearch] = React.useState("");
+  const [showHubStops, setShowHubStops] = React.useState(false);
   const [carryOverIds, setCarryOverIds] = React.useState<Set<string>>(() => new Set());
   const [copiedSimBrief, setCopiedSimBrief] = React.useState(false);
   const [clipboardError, setClipboardError] = React.useState<string | null>(null);
@@ -531,10 +603,11 @@ export default function CargoFlightCenter() {
   }, [manifest, routeOptions, selectedDestIcao]);
 
   React.useEffect(() => {
-    if (manifest?.schedule_id && !scheduleIdInput) {
-      setScheduleIdInput(manifest.schedule_id);
-    }
-  }, [manifest?.schedule_id, scheduleIdInput]);
+    if (!manifest || scheduleIdInput) return;
+    // Do not pre-fill local v-sch-* IDs on LIVE flights (IF v3 uses a real UUID)
+    if (manifest.mode === "LIVE" && manifest.schedule_id.startsWith("v-sch-")) return;
+    setScheduleIdInput(manifest.schedule_id);
+  }, [manifest, scheduleIdInput]);
 
   // Prune stale carry-over selections
   React.useEffect(() => {
@@ -596,15 +669,21 @@ export default function CargoFlightCenter() {
   const isCompletedStage =
     manifest.status === "COMPLETED" || manifest.status === "CANCELLED";
 
-  const loadedPallets = deck?.loaded_pallets ?? [];
-  const totalPalletsCount = isLoadingStage || isInFlightStage
-    ? loadedPallets.length || manifest.total_pallets
-    : manifest.total_pallets;
-  const totalWeightKg = isLoadingStage || isInFlightStage
-    ? deck?.total_weight_kg ?? manifest.total_weight_kg
-    : manifest.total_weight_kg;
+  // Only use live deck pallets when the deck actually belongs to this manifest
+  const deckMatchesManifest = Boolean(deck?.manifest && deck.manifest.id === manifest.id);
+  const loadedPallets = deckMatchesManifest ? (deck?.loaded_pallets ?? []) : [];
+  const totalPalletsCount =
+    (isLoadingStage || isInFlightStage) && deckMatchesManifest
+      ? loadedPallets.length || manifest.total_pallets
+      : manifest.total_pallets;
+  const totalWeightKg =
+    (isLoadingStage || isInFlightStage) && deckMatchesManifest
+      ? (deck?.total_weight_kg ?? manifest.total_weight_kg)
+      : manifest.total_weight_kg;
   const totalWeightLbs =
-    deck?.total_weight_lbs ?? manifest.total_weight_lbs ?? Math.round(totalWeightKg * 2.20462);
+    (deckMatchesManifest ? deck?.total_weight_lbs : undefined) ??
+    manifest.total_weight_lbs ??
+    Math.round(totalWeightKg * 2.20462);
 
   const allRouteCandidates = [
     ...(routeOptions?.recommended ?? []),
@@ -643,10 +722,14 @@ export default function CargoFlightCenter() {
   const deliverWeightKg = deliverPallets.reduce((s, p) => s + p.weight_kg, 0);
   const throughWeightKg = throughPallets.reduce((s, p) => s + p.weight_kg, 0);
 
-  // Crew / permission guard: co-pilot cannot depart
+  // Strict crew / permission guards (never bypass when user ID is missing)
   const currentPilotId = currentUser?.id ?? null;
   const isDeparturePilot =
-    currentPilotId === null || currentPilotId === manifest.departure_pilot_id;
+    currentPilotId !== null && currentPilotId === manifest.departure_pilot_id;
+  const isAssignedPilot =
+    currentPilotId !== null &&
+    (currentPilotId === manifest.departure_pilot_id ||
+      currentPilotId === manifest.arrival_pilot_id);
 
   const canConfirmDepart =
     isLoadingStage &&
@@ -753,11 +836,24 @@ export default function CargoFlightCenter() {
       return;
     }
 
-    const parsedPirep = pirepIdInput.trim()
-      ? Number.parseInt(pirepIdInput.trim(), 10)
+    const parsedDepPirep = departurePirepIdInput.trim()
+      ? Number.parseInt(departurePirepIdInput.trim(), 10)
       : undefined;
-    if (pirepIdInput.trim() && !Number.isFinite(parsedPirep)) {
-      setErrorBanner("PIREP ID must be a numeric ID.");
+    if (departurePirepIdInput.trim() && !Number.isFinite(parsedDepPirep)) {
+      setErrorBanner("Departure PIREP ID must be a numeric ID.");
+      return;
+    }
+
+    const parsedArrPirep =
+      manifest.mode === "LIVE" && arrivalPirepIdInput.trim()
+        ? Number.parseInt(arrivalPirepIdInput.trim(), 10)
+        : undefined;
+    if (
+      manifest.mode === "LIVE" &&
+      arrivalPirepIdInput.trim() &&
+      !Number.isFinite(parsedArrPirep)
+    ) {
+      setErrorBanner("Arrival PIREP ID must be a numeric ID.");
       return;
     }
 
@@ -776,8 +872,8 @@ export default function CargoFlightCenter() {
         manifestId: manifest.id,
         arrival_icao: cleanArrival,
         landing_fpm: parsedFpm,
-        departure_pirep_id: parsedPirep,
-        arrival_pirep_id: manifest.mode === "LIVE" ? parsedPirep : undefined,
+        departure_pirep_id: parsedDepPirep,
+        arrival_pirep_id: manifest.mode === "LIVE" ? parsedArrPirep : undefined,
         carry_over_pallet_ids: carryList,
       }).unwrap();
       setStatusNotice(
@@ -808,16 +904,29 @@ export default function CargoFlightCenter() {
       {/* Header Bar */}
       <header className="flex flex-col gap-3 rounded-xl border border-border bg-card px-4 py-3 shadow-sm lg:flex-row lg:items-center lg:justify-between">
         <div className="flex flex-wrap items-center gap-2.5">
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            onClick={() => navigate(`/cargo/dispatch/${manifest.fleet_id}`)}
-            className="gap-1.5 px-2 text-muted-foreground hover:text-foreground"
-          >
-            <RiArrowLeftLine className="h-4 w-4" aria-hidden="true" />
-            <span>Load Bay</span>
-          </Button>
+          {isLoadingStage ? (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={() => navigate(`/cargo/dispatch/${manifest.fleet_id}`)}
+              className="gap-1.5 px-2 text-muted-foreground hover:text-foreground"
+            >
+              <RiArrowLeftLine className="h-4 w-4" aria-hidden="true" />
+              <span>Load Bay</span>
+            </Button>
+          ) : (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={() => navigate("/cargo")}
+              className="gap-1.5 px-2 text-muted-foreground hover:text-foreground"
+            >
+              <RiArrowLeftLine className="h-4 w-4" aria-hidden="true" />
+              <span>Cargo Fleet</span>
+            </Button>
+          )}
 
           <div className="h-5 w-px bg-border" />
 
@@ -966,73 +1075,117 @@ export default function CargoFlightCenter() {
                 <span>Smart Route Selector</span>
               </CardTitle>
             </CardHeader>
-            <CardContent className="space-y-4 p-4">
+            <CardContent className="space-y-3 p-4">
+              <ShimmerInput
+                sizeVariant="sm"
+                mono
+                value={routeSearch}
+                onChange={(e) => setRouteSearch(e.target.value.toUpperCase())}
+                onClear={() => setRouteSearch("")}
+                placeholder="Filter ICAO or city..."
+                aria-label="Filter route destinations"
+              />
+
+              <div className="max-h-[430px] space-y-4 overflow-y-auto pr-1">
               {routesFetching && !routeOptions ? (
                 <div className="space-y-2">
                   <Skeleton className="h-16 w-full rounded-xl" />
                   <Skeleton className="h-16 w-full rounded-xl" />
                 </div>
               ) : (
-                <>
-                  <div className="space-y-2">
-                    <p className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
-                      Recommended Destinations (Loaded Cargo)
-                    </p>
-                    {(routeOptions?.recommended ?? []).length === 0 ? (
-                      <p className="rounded-lg border border-dashed border-border p-3 text-xs text-muted-foreground">
-                        No direct destination deliveries loaded yet. Select a hub stop below or load pallets on the deck.
-                      </p>
-                    ) : (
-                      <div className="space-y-2">
-                        {routeOptions?.recommended.map((opt) => (
-                          <RouteOptionCard
-                            key={opt.icao}
-                            option={opt}
-                            selected={selectedDestIcao === opt.icao}
-                            onSelect={handleSelectRoute}
-                          />
-                        ))}
-                      </div>
-                    )}
-                  </div>
+                (() => {
+                  const q = routeSearch.trim().toLowerCase();
+                  const matchesQuery = (opt: CargoRouteOptionOut) => {
+                    if (!q) return true;
+                    const meta = getCargoAirportMeta(opt.icao);
+                    return (
+                      opt.icao.toLowerCase().includes(q) ||
+                      Boolean(meta?.city.toLowerCase().includes(q))
+                    );
+                  };
+                  const rec = (routeOptions?.recommended ?? []).filter(matchesQuery);
+                  const hubs = (routeOptions?.hub_stops ?? []).filter(matchesQuery);
+                  const oor = (routeOptions?.out_of_range ?? []).filter(matchesQuery);
+                  const hubsExpanded = showHubStops || q.length > 0;
 
-                  {(routeOptions?.hub_stops ?? []).length > 0 && (
-                    <div className="space-y-2">
-                      <p className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
-                        Hub &amp; Fuel Stops (In Range)
-                      </p>
+                  return (
+                    <>
                       <div className="space-y-2">
-                        {routeOptions?.hub_stops.map((opt) => (
-                          <RouteOptionCard
-                            key={opt.icao}
-                            option={opt}
-                            selected={selectedDestIcao === opt.icao}
-                            onSelect={handleSelectRoute}
-                          />
-                        ))}
+                        <p className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
+                          Recommended Destinations ({rec.length})
+                        </p>
+                        {rec.length === 0 ? (
+                          <p className="rounded-lg border border-dashed border-border p-3 text-xs text-muted-foreground">
+                            {q
+                              ? "No recommended destinations match your filter."
+                              : "No direct destination deliveries loaded yet. Expand Hub & Fuel Stops below or load pallets on the deck."}
+                          </p>
+                        ) : (
+                          <div className="space-y-2">
+                            {rec.map((opt) => (
+                              <RouteOptionCard
+                                key={opt.icao}
+                                option={opt}
+                                selected={selectedDestIcao === opt.icao}
+                                onSelect={handleSelectRoute}
+                              />
+                            ))}
+                          </div>
+                        )}
                       </div>
-                    </div>
-                  )}
 
-                  {(routeOptions?.out_of_range ?? []).length > 0 && (
-                    <div className="space-y-2">
-                      <p className="text-[11px] font-bold uppercase tracking-wider text-destructive">
-                        Out of Range / Unavailable
-                      </p>
-                      <div className="space-y-2">
-                        {routeOptions?.out_of_range.map((opt) => (
-                          <RouteOptionCard
-                            key={opt.icao}
-                            option={opt}
-                            selected={false}
-                            onSelect={handleSelectRoute}
-                          />
-                        ))}
-                      </div>
-                    </div>
-                  )}
-                </>
+                      {hubs.length > 0 && (
+                        <div className="space-y-2">
+                          <button
+                            type="button"
+                            onClick={() => setShowHubStops((prev) => !prev)}
+                            aria-expanded={hubsExpanded}
+                            className="flex w-full items-center justify-between rounded-lg border border-border bg-muted/40 px-3 py-2 text-[11px] font-bold uppercase tracking-wider text-muted-foreground hover:text-foreground"
+                          >
+                            <span>Hub &amp; Fuel Stops ({hubs.length})</span>
+                            {hubsExpanded ? (
+                              <RiArrowUpSLine className="h-4 w-4" aria-hidden="true" />
+                            ) : (
+                              <RiArrowDownSLine className="h-4 w-4" aria-hidden="true" />
+                            )}
+                          </button>
+                          {hubsExpanded && (
+                            <div className="space-y-2">
+                              {hubs.map((opt) => (
+                                <RouteOptionCard
+                                  key={opt.icao}
+                                  option={opt}
+                                  selected={selectedDestIcao === opt.icao}
+                                  onSelect={handleSelectRoute}
+                                />
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      )}
+
+                      {oor.length > 0 && (
+                        <div className="space-y-2">
+                          <p className="text-[11px] font-bold uppercase tracking-wider text-destructive">
+                            Out of Range / Unavailable ({oor.length})
+                          </p>
+                          <div className="space-y-2">
+                            {oor.map((opt) => (
+                              <RouteOptionCard
+                                key={opt.icao}
+                                option={opt}
+                                selected={false}
+                                onSelect={handleSelectRoute}
+                              />
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                    </>
+                  );
+                })()
               )}
+              </div>
             </CardContent>
           </Card>
 
@@ -1144,7 +1297,11 @@ export default function CargoFlightCenter() {
                     <Input
                       id="flight-schedule-id"
                       mono
-                      placeholder="e.g. QR8102"
+                      placeholder={
+                        manifest.mode === "LIVE"
+                          ? "IF v3 Schedule UUID (optional)"
+                          : "e.g. QR8102"
+                      }
                       value={scheduleIdInput}
                       onChange={(e) => setScheduleIdInput(e.target.value)}
                     />
@@ -1219,7 +1376,22 @@ export default function CargoFlightCenter() {
             </CardContent>
           </Card>
 
-          {/* Complete Leg / Unload Card */}
+          {/* Complete Leg / Unload Card (assigned crew only) */}
+          {!isAssignedPilot ? (
+            <Card className="border-border bg-muted/20">
+              <CardContent className="flex items-center gap-2 p-4 text-xs text-muted-foreground">
+                <RiLockLine className="h-4 w-4 shrink-0" aria-hidden="true" />
+                <span>
+                  Read-only view. Only Departure Pilot #{manifest.departure_pilot_id}
+                  {manifest.mode === "LIVE" &&
+                  manifest.arrival_pilot_id !== manifest.departure_pilot_id
+                    ? ` or Arrival Pilot #${manifest.arrival_pilot_id}`
+                    : ""}{" "}
+                  can complete and unload this flight.
+                </span>
+              </CardContent>
+            </Card>
+          ) : (
           <Card className="border-2 border-brand/40">
             <CardHeader className="border-b border-border/70 px-4 py-3">
               <CardTitle className="flex items-center gap-2 text-sm font-bold uppercase tracking-wide">
@@ -1229,7 +1401,12 @@ export default function CargoFlightCenter() {
             </CardHeader>
             <CardContent className="p-4">
               <form onSubmit={(e) => void handleCompleteFlight(e)} className="space-y-4">
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-4">
+                <div
+                  className={cn(
+                    "grid grid-cols-1 gap-3",
+                    manifest.mode === "LIVE" ? "sm:grid-cols-5" : "sm:grid-cols-4",
+                  )}
+                >
                   <div className="space-y-1">
                     <label
                       htmlFor="flight-arrival-icao"
@@ -1268,20 +1445,39 @@ export default function CargoFlightCenter() {
 
                   <div className="space-y-1">
                     <label
-                      htmlFor="flight-pirep-id"
+                      htmlFor="flight-dep-pirep-id"
                       className="block text-xs font-semibold text-muted-foreground"
                     >
-                      PIREP ID (optional)
+                      {manifest.mode === "LIVE" ? "Departure PIREP ID" : "PIREP ID (optional)"}
                     </label>
                     <Input
-                      id="flight-pirep-id"
+                      id="flight-dep-pirep-id"
                       mono
                       type="number"
                       placeholder="e.g. 9042"
-                      value={pirepIdInput}
-                      onChange={(e) => setPirepIdInput(e.target.value)}
+                      value={departurePirepIdInput}
+                      onChange={(e) => setDeparturePirepIdInput(e.target.value)}
                     />
                   </div>
+
+                  {manifest.mode === "LIVE" && (
+                    <div className="space-y-1">
+                      <label
+                        htmlFor="flight-arr-pirep-id"
+                        className="block text-xs font-semibold text-muted-foreground"
+                      >
+                        Arrival PIREP ID
+                      </label>
+                      <Input
+                        id="flight-arr-pirep-id"
+                        mono
+                        type="number"
+                        placeholder="e.g. 9048"
+                        value={arrivalPirepIdInput}
+                        onChange={(e) => setArrivalPirepIdInput(e.target.value)}
+                      />
+                    </div>
+                  )}
 
                   <div className="flex items-end">
                     <Button
@@ -1362,6 +1558,7 @@ export default function CargoFlightCenter() {
               </form>
             </CardContent>
           </Card>
+          )}
         </div>
       )}
 
@@ -1400,7 +1597,11 @@ export default function CargoFlightCenter() {
                   Landing Rate
                 </span>
                 <p className="font-bold text-foreground">
-                  {manifest.landing_fpm !== null ? `-${manifest.landing_fpm} fpm` : "—"}
+                  {manifest.landing_fpm === null
+                    ? "—"
+                    : manifest.landing_fpm === 0
+                      ? "0 fpm"
+                      : `-${Math.abs(manifest.landing_fpm)} fpm`}
                 </p>
               </div>
               <div>

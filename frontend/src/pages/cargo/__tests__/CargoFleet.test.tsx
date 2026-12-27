@@ -156,8 +156,8 @@ describe("CargoFleet (TASK-C4.1)", () => {
                 origin_icao: "OTHH",
                 destination_icao: "OTHH",
                 status: "LOADING",
-                total_pallets: 2,
-                total_weight_kg: 5200,
+                total_pallets: 0,
+                total_weight_kg: 0,
                 has_notoc: false,
                 landing_fpm: null,
                 departure_pirep_id: null,
@@ -169,7 +169,7 @@ describe("CargoFleet (TASK-C4.1)", () => {
               },
               main_deck_slots: [],
               lower_deck_slots: [],
-              loaded_pallets: [],
+              loaded_pallets: [{ pallet_id: "P1" }, { pallet_id: "P2" }],
               total_weight_kg: 5200,
               total_weight_lbs: 11464,
               max_payload_kg: 102000,
@@ -188,6 +188,7 @@ describe("CargoFleet (TASK-C4.1)", () => {
 
     expect(screen.getByText(/My Active Cargo Flight/i)).toBeInTheDocument();
     expect(screen.getByText(/OTHH → TBD/i)).toBeInTheDocument();
+    expect(screen.getByText(/2 pallets · 5,200 kg/i)).toBeInTheDocument();
     const link = screen.getByRole("link", { name: /Open Dispatch Center/i });
     expect(link).toHaveAttribute("href", "/cargo/flights/88");
   });

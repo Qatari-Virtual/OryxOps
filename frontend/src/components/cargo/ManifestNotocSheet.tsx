@@ -94,6 +94,7 @@ export default function ManifestNotocSheet({
   );
   const [arrivalPilotId, setArrivalPilotId] = React.useState("");
   const [copied, setCopied] = React.useState(false);
+  const [copyError, setCopyError] = React.useState<string | null>(null);
 
   React.useEffect(() => {
     if (manifest?.destination_icao && manifest.destination_icao !== manifest.origin_icao) {
@@ -128,14 +129,19 @@ export default function ManifestNotocSheet({
   const hasNotoc = manifestDetail?.has_notoc ?? deck.has_notoc ?? notocPallets.length > 0;
 
   const handleCopySimBrief = async () => {
-    const text = `Payload: ${totalKg.toLocaleString()} kg (${totalLbs.toLocaleString()} lbs) — ${pallets.length} pallets (${deck.fleet.registration})`;
+    setCopyError(null);
+    const palletWord = pallets.length === 1 ? "pallet" : "pallets";
+    const text = `Payload: ${totalKg.toLocaleString()} kg (${totalLbs.toLocaleString()} lbs) — ${pallets.length} ${palletWord} (${deck.fleet.registration})`;
     try {
+      if (!navigator?.clipboard?.writeText) {
+        throw new Error("Clipboard unavailable");
+      }
       await navigator.clipboard.writeText(text);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 2000);
     } catch {
-      // ignore clipboard errors in restricted environments
+      setCopyError("Could not copy automatically. Select the totals above to copy manually.");
     }
-    setCopied(true);
-    window.setTimeout(() => setCopied(false), 2000);
   };
 
   const handleDepartSubmit = async (e: React.FormEvent) => {
@@ -349,27 +355,34 @@ export default function ManifestNotocSheet({
           </div>
 
           {/* Copy Payload for SimBrief */}
-          <Button
-            type="button"
-            variant="outline"
-            className="w-full gap-2"
-            onClick={() => void handleCopySimBrief()}
-          >
-            {copied ? (
-              <>
-                <RiCheckLine size={16} className="text-emerald-500" aria-hidden="true" />
-                <span>Copied Payload for SimBrief</span>
-              </>
-            ) : (
-              <>
-                <RiFileCopyLine size={16} aria-hidden="true" />
-                <span>
-                  Copy Payload for SimBrief ({totalKg.toLocaleString()} kg /{" "}
-                  {totalLbs.toLocaleString()} lbs)
-                </span>
-              </>
+          <div className="space-y-1.5">
+            <Button
+              type="button"
+              variant="outline"
+              className="w-full gap-2"
+              onClick={() => void handleCopySimBrief()}
+            >
+              {copied ? (
+                <>
+                  <RiCheckLine size={16} className="text-emerald-500" aria-hidden="true" />
+                  <span>Copied Payload for SimBrief</span>
+                </>
+              ) : (
+                <>
+                  <RiFileCopyLine size={16} aria-hidden="true" />
+                  <span>
+                    Copy Payload for SimBrief ({totalKg.toLocaleString()} kg /{" "}
+                    {totalLbs.toLocaleString()} lbs)
+                  </span>
+                </>
+              )}
+            </Button>
+            {copyError && (
+              <p role="alert" className="text-xs text-destructive">
+                {copyError}
+              </p>
             )}
-          </Button>
+          </div>
 
           {/* Confirm Load / Depart Form */}
           {onDepart && manifest?.status === "LOADING" && (

@@ -30,8 +30,9 @@
 | Pilot Ready Fleet Board (`TASK-C4.1`, `/cargo`) | `frontend/src/pages/cargo/CargoFleet.tsx` | Complete |
 | Global Warehouse List & Map (`TASK-C4.2`, `/cargo/warehouse`) | `frontend/src/pages/cargo/CargoWarehouse.tsx` + `components/cargo/warehouse/*` | Complete |
 | **`C4.3–C4.7`** | **Deck Map, Bay Grid, Inspector, Manifest Sheet, Dispatch Page** | `components/cargo/*`, `pages/cargo/CargoDispatch.tsx` | Complete |
+| **`C4.8`** | **Batch-Grouped Dispatch Staging, Multi-Page Fetch & Click-to-Place UX** | `lib/cargoBatches.ts`, `WarehouseBatchCard.tsx`, `WarehouseBayGrid.tsx`, `B77FDeckMap.tsx`, `PalletInspector.tsx`, `CargoDispatch.tsx` | Complete |
 | **`C5.1–C5.2`** | **Route Options API, Departure Validation, Loading Lock Guards & `CARRIED_OVER` Fix** | `cargo.py`, `cargo_service.py`, `schemas/cargo.py` | Complete |
-| **`C5.3–C5.4`** | **Dispatch Center (`/cargo/flights/:manifestId`) & My Active Flights** | See `docs/cargo-github-issues.md` (#156, #157) | Ready for Dev |
+| **`C5.3–C5.4`** | **Dispatch Center (`/cargo/flights/:manifestId`) & My Active Flights** | `CargoFlightCenter.tsx`, `CargoFleet.tsx`, `AdminManifestsTab.tsx` | Complete (fixes staged locally) |
 | **`C6.1–C6.2`** | **Oversized Even-Slot Rule & Merged UI + CSS Token Cleanup** | `005_cargo_v2_even_slots_check.sql`, `cargo_packing.py`, `B77FDeckMap.tsx`, `style.css` | Complete |
 
 ---
@@ -88,7 +89,15 @@ Every task below is **completely independent** once `C0` is merged!
 | **`C4.4`** | **Warehouse Bay Grid & Auto-Pack Component** | `frontend/src/components/cargo/WarehouseBayGrid.tsx` | Calls `/fleet/{id}/load` (`auto_pack`) | `Card`, `Badge`, `Button` (multi-select checkboxes + **Auto-Pack Selected**) |
 | **`C4.5`** | **Pallet Inspector & Event Timeline Card** | `frontend/src/components/cargo/PalletInspector.tsx` | `GET /pallets/{id}/events`, `GET /assets/{image_id}` | `Card`, `Badge`, `VerticalTimeline`, `Skeleton` |
 | **`C4.6`** | **Manifest / NOTOC Slide-Over Sheet** | `frontend/src/components/cargo/ManifestNotocSheet.tsx` | `POST /manifests/{id}/depart`, `GET /manifests/{id}` | `Sheet`, `GlowCard`, `Table`, `Button` (**Copy Payload for SimBrief**) |
-| **`C4.7`** | **Assemble Dispatch Page (`/cargo/dispatch/:fleetId`)** | `frontend/src/pages/cargo/CargoDispatch.tsx` + route in `App.tsx` | `GET /fleet/{id}/deck`, `POST /load`, `/move-slot`, `/unload-to-warehouse`, `/complete` | Combines `C4.3` + `C4.4` + `C4.5` + `C4.6` |
+| **`C4.7`** | **Assemble Dispatch Page (`/cargo/dispatch/:fleetId`)** | `frontend/src/pages/cargo/CargoDispatch.tsx` + route in `App.tsx` | `GET /fleet/{id}/deck`, `POST /load`, `/move-slot`, `/unload-to-warehouse` | Combines `C4.3` + `C4.4` + `C4.5` + `C4.6` (depart/complete live in `/cargo/flights/:manifestId`) |
+| **`C4.8`** | **Batch-Grouped Dispatch Staging & Loading UX Polish** | `lib/cargoBatches.ts`, `WarehouseBatchCard.tsx`, `WarehouseBayGrid.tsx`, `B77FDeckMap.tsx`, `PalletInspector.tsx`, `CargoDispatch.tsx` | Multi-page `GET /warehouse` (`page_size=100` until `total`), `POST /fleet/{id}/load` | Shared `groupPalletsIntoBatches`, `My Reserved` / `All Available` tabs, destination filter chips, `ShimmerInput` search, deck-rule pills, sort, batch `- [qty] +` stepper + `Load All` + `Place Next` + `Pick Single`, click-to-place deck guard, clickable hold destination chips, collapsible sticky/Sheet `PalletInspector`, compact command bar (`Loadsheet`, `Proceed to Dispatch (N)`, separated `Release Claim`) |
+
+### `C4.8` Specification Details
+- **Batch Grouping Key (`frontend/src/lib/cargoBatches.ts`):** `current_icao | destination_icao | product_id | template_id | effective_deck_rule | is_q_prime | is_dangerous_goods` (shared between `/cargo/warehouse` and `/cargo/dispatch/:fleetId`).
+- **Ownership Guard:** `isPalletReservedByPilot(pallet, currentPilotId)` requires `currentPilotId !== undefined && pallet.reserved_by_pilot_id === currentPilotId` (fixes the `undefined` ownership bug in `WarehouseBatchCard.tsx`). Held-by-other pallets are labeled `Held` and excluded from batch load / Auto-Pack / drag / click-to-place.
+- **Loading Priority:** Batch `Load (qty)` / `Load All` selects pallets reserved by the current pilot first, then `OPEN` pallets.
+- **Multi-Page Fetch:** Fetches `page=1&page_size=100` and automatically loads pages `2..N` when `total > 100` (capped at 5 pages / 500 pallets) so hub warehouses like `OTHH` (200 pallets) never truncate on Dispatch.
+- **Accessibility & Theme:** Zero Unicode emojis (`@remixicon/react` only), Al-Annabi CSS tokens only (no hardcoded hex values, no heavy architectural gray staging floor box), keyboard `Enter`/`Space` selection, `Escape` cancels click-to-place placement, `aria-expanded` on `Pick Single`, `aria-disabled` + `data-blocked` on restricted `LD-*` slots.
 
 ---
 

@@ -100,11 +100,50 @@ function FleetCardSkeleton() {
 function ActiveCargoFlightCard({ frame }: { frame: CargoFleetOut }) {
   const { data: deck } = useGetCargoDeckQuery(frame.id);
   const manifest = deck?.manifest;
+
+  // Claimed aircraft with no manifest yet — let pilot resume loading
+  if (!manifest) {
+    if (frame.status !== "CLAIMED") return null;
+    return (
+      <Card
+        data-testid={`active-cargo-claim-${frame.id}`}
+        className="flex flex-col gap-3 border-brand/35 bg-card p-4 sm:flex-row sm:items-center sm:justify-between"
+      >
+        <div className="space-y-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <RiRouteLine size={16} className="text-brand" aria-hidden="true" />
+            <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+              Claimed Aircraft
+            </span>
+            <Badge variant="outline" className="font-mono text-[10px]">
+              {frame.registration} &middot; {frame.current_icao}
+            </Badge>
+            <Badge variant="tod" className="font-mono text-[10px]">
+              READY TO LOAD
+            </Badge>
+          </div>
+          <p className="font-mono text-sm font-bold text-foreground">
+            0 pallets loaded &middot; Open Load Bay to start loading
+          </p>
+        </div>
+        <Link
+          to={`/cargo/dispatch/${frame.id}`}
+          className={cn(
+            buttonVariants({ variant: "default", size: "sm" }),
+            "gap-1.5 bg-brand text-white hover:bg-brand-dark",
+          )}
+        >
+          <RiArrowRightLine size={15} aria-hidden="true" />
+          <span>Resume Loading</span>
+        </Link>
+      </Card>
+    );
+  }
+
   if (
-    !manifest ||
-    (manifest.status !== "LOADING" &&
-      manifest.status !== "IN_FLIGHT" &&
-      manifest.status !== "AWAITING_PIREP")
+    manifest.status !== "LOADING" &&
+    manifest.status !== "IN_FLIGHT" &&
+    manifest.status !== "AWAITING_PIREP"
   ) {
     return null;
   }
@@ -114,6 +153,16 @@ function ActiveCargoFlightCard({ frame }: { frame: CargoFleetOut }) {
     manifest.destination_icao === manifest.origin_icao
       ? "TBD"
       : manifest.destination_icao;
+
+  // Manifest snapshot columns are only frozen on depart — use live deck totals while LOADING
+  const displayPallets =
+    manifest.status === "LOADING"
+      ? (deck?.loaded_pallets.length ?? manifest.total_pallets)
+      : manifest.total_pallets;
+  const displayWeightKg =
+    manifest.status === "LOADING"
+      ? (deck?.total_weight_kg ?? manifest.total_weight_kg)
+      : manifest.total_weight_kg;
 
   return (
     <Card
@@ -142,9 +191,8 @@ function ActiveCargoFlightCard({ frame }: { frame: CargoFleetOut }) {
             {manifest.origin_icao} &rarr; {destLabel}
           </span>
           <span className="text-xs font-normal text-muted-foreground">
-            {manifest.total_pallets}{" "}
-            {manifest.total_pallets === 1 ? "pallet" : "pallets"} &middot;{" "}
-            {manifest.total_weight_kg.toLocaleString("en-US")} kg
+            {displayPallets} {displayPallets === 1 ? "pallet" : "pallets"} &middot;{" "}
+            {displayWeightKg.toLocaleString("en-US")} kg
           </span>
         </div>
       </div>

@@ -255,6 +255,7 @@ function renderCargoDispatch(fleetId = "1") {
       <MemoryRouter initialEntries={[`/cargo/dispatch/${fleetId}`]}>
         <Routes>
           <Route path="/cargo/dispatch/:fleetId" element={<CargoDispatch />} />
+          <Route path="/cargo/flights/:manifestId" element={<div data-testid="flight-center-route">Flight Center</div>} />
           <Route path="/cargo" element={<div data-testid="cargo-fleet-route">Cargo Fleet</div>} />
         </Routes>
       </MemoryRouter>
@@ -355,21 +356,19 @@ describe("CargoDispatch (TASK-C4.7)", () => {
 
     renderCargoDispatch("1");
 
-    // 1. Top bar & components render
+    // 1. Top bar & components render (compact Loadsheet + Proceeds to Dispatch + My Reserved tab)
     const topBar = await screen.findByRole("banner");
     expect(within(topBar).getByText("A7-BFA")).toBeInTheDocument();
     expect(within(topBar).getByText("B77F")).toBeInTheDocument();
     expect(within(topBar).getByText("LIVE")).toBeInTheDocument();
     expect(within(topBar).getByText("OTHH")).toBeInTheDocument();
-    expect(within(topBar).getByText(/Generate Manifest & NOTOC/i)).toBeInTheDocument();
+    expect(within(topBar).getByRole("button", { name: /Loadsheet/i })).toBeInTheDocument();
     expect(within(topBar).getByRole("button", { name: /Release Claim/i })).toBeInTheDocument();
-    expect(await screen.findByText("Qrlive1000001")).toBeInTheDocument();
+    // Defaults to My Reserved (1), showing Qrlive batch first
+    expect(await screen.findByText(/QR LIVE · Equine Air Stall/i)).toBeInTheDocument();
 
-    // 2. Auto-Pack selected pallets from WarehouseBayGrid
-    fireEvent.click(screen.getByLabelText("Select Qrlive1000001 for Auto-Pack"));
-    fireEvent.click(screen.getByLabelText("Select Qrpharma200014 for Auto-Pack"));
-    fireEvent.click(screen.getByRole("button", { name: /Auto-Pack Selected \(2\)/i }));
-
+    // 2. Load Qrlive1000001 from batch card (My Reserved tab)
+    fireEvent.click(screen.getByRole("button", { name: /^Load \(1\)$/i }));
     await waitFor(() => {
       expect(screen.getByTestId("deck-slot-MD-01")).toHaveAttribute(
         "aria-label",
@@ -377,7 +376,20 @@ describe("CargoDispatch (TASK-C4.7)", () => {
       );
     });
 
-    // 3. Move Qrlive1000001 from MD-01 -> MD-05 via drag-and-drop
+    // 3. Click-to-place Qrpharma200014 from All Available tab onto MD-02
+    fireEvent.click(screen.getByRole("button", { name: /All Available \(1\)/i }));
+    expect(await screen.findByText(/QR PHARMA · Cold Chain Vaccines/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Place Next/i }));
+    fireEvent.click(screen.getByTestId("deck-slot-MD-02"));
+
+    await waitFor(() => {
+      expect(screen.getByTestId("deck-slot-MD-02")).toHaveAttribute(
+        "aria-label",
+        expect.stringContaining("Qrpharma200014"),
+      );
+    });
+
+    // 4. Move Qrlive1000001 from MD-01 -> MD-05 via drag-and-drop
     const md01 = screen.getByTestId("deck-slot-MD-01");
     const md05 = screen.getByTestId("deck-slot-MD-05");
     fireEvent.dragStart(md01, {
@@ -403,37 +415,62 @@ describe("CargoDispatch (TASK-C4.7)", () => {
       );
     });
 
-    // 4. Open Manifest & NOTOC Sheet and confirm depart
-    fireEvent.click(screen.getByRole("button", { name: /Generate Manifest & NOTOC/i }));
+    // 5. Open Loadsheet & NOTOC Sheet (read-only preview) — no duplicate depart form inside sheet
+    fireEvent.click(screen.getByRole("button", { name: /Loadsheet/i }));
     expect(await screen.findByText(/Air Cargo Manifest & NOTOC/i)).toBeInTheDocument();
     expect(screen.getByText(/NOTOC Attached/i)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Confirm Load \/ Depart/i })).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: /Confirm Load \/ Depart/i }));
+    // Close sheet and use single "Proceed to Dispatch (2)" button -> /cargo/flights/:manifestId
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+    fireEvent.click(screen.getByRole("button", { name: /Proceed to Dispatch \(2\)/i }));
+    expect(await screen.findByTestId("flight-center-route")).toBeInTheDocument();
+  });
 
-    // 5. Complete leg with landing_fpm and multi-stop carry_over_pallet_ids
-    expect(await screen.findByText(/Arrival & Complete Leg/i)).toBeInTheDocument();
+  it("fetches subsequent warehouse pages automatically when total exceeds 100", async () => {
+    const state = makeInitialState();
+    const page1Items: CargoPalletOut[] = Array.from({ length: 100 }, (_, i) => ({
+      ...state.getPallets()[1],
+      pallet_id: `Qrpharma${String(100000 + i)}`,
+      status: "OPEN",
+      reserved_by_pilot_id: null,
+    }));
+    const page2Items: CargoPalletOut[] = [
+      {
+        ...state.getPallets()[0],
+        pallet_id: "Qrlive999999",
+        display_name: "Overflow Stallion",
+        status: "RESERVED",
+        reserved_by_pilot_id: 42,
+      },
+    ];
+    const seenPages: string[] = [];
 
-    const arrivalInput = screen.getByLabelText(/Arrival ICAO/i);
-    fireEvent.change(arrivalInput, { target: { value: "EGLL" } });
-
-    const fpmInput = screen.getByLabelText(/Landing Rate \(fpm\)/i);
-    fireEvent.change(fpmInput, { target: { value: "-165" } });
-
-    // Qrlive1000001 has destination OMDB != EGLL -> eligible for carry-over
-    fireEvent.click(screen.getByLabelText("Carry over Qrlive1000001"));
-    fireEvent.click(screen.getByRole("button", { name: /Complete Cargo Flight/i }));
-
-    await waitFor(() => {
-      const completeCall = fetchCalls.find((c) => c.url.endsWith("/complete"));
-      expect(completeCall).toBeDefined();
-      expect(completeCall?.body).toEqual({
-        arrival_icao: "EGLL",
-        landing_fpm: -165,
-        carry_over_pallet_ids: ["Qrlive1000001"],
-      });
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = getRequestUrl(input);
+      const method = getRequestMethod(input, init);
+      if (url.endsWith("/api/cargo/fleet/1/deck") && method === "GET") {
+        return jsonResponse(state.getDeck());
+      }
+      if (url.includes("/api/cargo/warehouse") && method === "GET") {
+        const parsed = new URL(url, "http://localhost");
+        const page = parsed.searchParams.get("page") ?? "1";
+        seenPages.push(page);
+        return jsonResponse({
+          items: page === "2" ? page2Items : page1Items,
+          total: 101,
+          page: Number(page),
+          page_size: 100,
+        });
+      }
+      return jsonResponse({}, 404);
     });
 
-    expect(await screen.findByText(/Flight completed at EGLL/i)).toBeInTheDocument();
+    renderCargoDispatch("1");
+
+    expect(await screen.findByText(/Overflow Stallion/i)).toBeInTheDocument();
+    expect(seenPages).toContain("1");
+    expect(seenPages).toContain("2");
   });
 
   it("displays an error alert banner on 409 conflict / invalid slot / weight overflow", async () => {
@@ -463,10 +500,9 @@ describe("CargoDispatch (TASK-C4.7)", () => {
     });
 
     renderCargoDispatch("1");
-    await screen.findByText("Qrlive1000001");
+    await screen.findByText(/QR LIVE · Equine Air Stall/i, undefined, { timeout: 3000 });
 
-    fireEvent.click(screen.getByLabelText("Select Qrlive1000001 for Auto-Pack"));
-    fireEvent.click(screen.getByRole("button", { name: /Auto-Pack Selected \(1\)/i }));
+    fireEvent.click(screen.getByRole("button", { name: /^Load \(1\)$/i }));
 
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent(

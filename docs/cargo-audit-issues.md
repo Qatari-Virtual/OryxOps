@@ -46,7 +46,7 @@
   - **Issue:** No background `asyncio` task runs `run_generator` or `run_cleanup` (unlike `_takeoff_guard_loop()`). Automatic generation, 7-day reservation expiry, perishable expiry, `6h`/`12h` claim auto-release, and 3-month retention purge only happen when an admin clicks the button manually. Also, `dispose_cargo_engine()` is never called during app shutdown.
   - **Fix:** Add background lifespan loops (gated by env/setting flag so it doesn't run unintentionally in dev/tests) and call `await dispose_cargo_engine()` on shutdown.
 
-- [ ] **7. Auth / role mismatch (`QRV005`, `QRV008`, and staff `018` / `131` blocked by "Pilot access required")**
+- [x] **7. Auth / role mismatch (`QRV005`, `QRV008`, and staff `018` / `131` blocked by "Pilot access required")** *(FIXED in commit `9b4f917`: unified `staff_roles` access control in `backend/app/core/access.py` & `frontend/src/lib/access.ts`; `is_admin` strictly `QRV001`–`QRV004`, Executives/Managers get full Cargo Admin, all staff get automatic pilot access)*
   - **Files:** `backend/app/api/endpoints/auth.py` (lines 21–47), `backend/app/core/dependencies.py` (lines 42–127), `frontend/src/pages/cargo/CargoAdmin.tsx` (lines 88–98), `frontend/src/App.tsx` (lines 123–141)
   - **Issue:** Being addressed via the unified access control system in `docs/access-control-spec.md`.
 
@@ -80,7 +80,8 @@
     - Backend `list_warehouse_pallets` loads all matching rows into Python memory before filtering `deck_rule` and slicing `[start:end]`. Also `search` doesn't match `origin_icao` or template `display_name`.
     - `CargoWarehouse.tsx` calculates sidebar/map airport counts from `globalSummaryData` (`page_size: 100`), which becomes inaccurate once >100 pallets exist.
     - `CargoDispatch.tsx` fetches only `page_size: 100` at `current_icao`, hiding up to half of `OTHH`'s 200-pallet warehouse.
-  - **Fix:** Push `deck_rule` filtering and `OFFSET`/`LIMIT` into SQL, add a lightweight airport-counts summary endpoint, and paginate/raise limit on Dispatch staging.
+  - **Status:** Partially fixed (`CargoDispatch.tsx` now auto-fetches pages `2..5` up to 500 pallets; backend SQL pagination and `CargoWarehouse.tsx` global summary endpoint still open).
+  - **Fix:** Push `deck_rule` filtering and `OFFSET`/`LIMIT` into SQL and add a lightweight airport-counts summary endpoint.
 
 - [ ] **12. `enrich_fleet_with_oryxgate` overrides status only in memory**
   - **File:** `backend/app/services/cargo_service.py` (lines 1075–1129)
@@ -92,14 +93,14 @@
   - **Issue:** Frontend catalog has **60** airports (includes `KJFK`), SQL seed has **59** (missing `KJFK`), and UI badge hardcodes `"59 AIRPORTS"`.
   - **Fix:** Decide whether `KJFK` belongs in `cargo_v2_airports`, sync SQL & TS, and derive the badge count dynamically.
 
-- [ ] **14. Frontend logic bugs in Warehouse & Dispatch**
-  - `WarehouseBatchCard.tsx` (lines 237–241): `isReservedByMe` treats `currentPilotId === undefined` as matching every reserved pallet, showing other pilots' held pallets as yours.
+- [ ] **14. Frontend logic bugs in Warehouse & Dispatch** *(Partially fixed: `isPalletReservedByPilot`, `ManifestNotocSheet` clipboard/plural & read-only Dispatch preview, `B77FDeckMap` click-to-place arming, and `CargoFlightCenter` strict pilot/manifest scoping are fixed; `claimedByMeAtTarget`, `PRODUCT_TIER_OPTIONS`, and bulk reserve endpoint remain open)*
+  - ~~`WarehouseBatchCard.tsx`: `isReservedByMe` treats `currentPilotId === undefined` as matching every reserved pallet~~ *(Fixed in `frontend/src/lib/cargoBatches.ts`)*
   - `CargoWarehouse.tsx` (lines 267–275): `claimedByMeAtTarget` only checks `claimed_by_pilot_id`, missing `claimed_by_copilot_id`.
   - `CargoWarehouse.tsx` (lines 67–81): `PRODUCT_TIER_OPTIONS` hardcodes tier IDs `1–12` instead of fetching from API.
   - `CargoWarehouse.tsx` (lines 324–338): `handleReserveAllOpen` sends sequential `POST /reserve` calls, leaving partial state if one fails midway (consider a bulk reserve endpoint).
-  - `CargoDispatch.tsx` (lines 316–336): `ManifestNotocSheet` enables **Confirm Load / Depart** for any user opening a `LOADING` manifest (including co-pilot), only failing with `403` from API.
-  - `ManifestNotocSheet.tsx` (lines 130–139): sets `copied = true` even if `navigator.clipboard.writeText` fails, and outputs `"1 pallets"` (singular/plural typo).
-  - `B77FDeckMap.tsx`: HTML5 drag-and-drop lacks a click-to-place flow for touch/mobile devices.
+  - ~~`CargoDispatch.tsx`: `ManifestNotocSheet` enables **Confirm Load / Depart** for any user opening a `LOADING` manifest~~ *(Fixed: removed duplicate depart form; depart lives in `/cargo/flights/:manifestId`)*
+  - ~~`ManifestNotocSheet.tsx`: sets `copied = true` even if clipboard fails, and outputs `"1 pallets"`~~ *(Fixed)*
+  - ~~`B77FDeckMap.tsx`: HTML5 drag-and-drop lacks a click-to-place flow for touch/mobile devices~~ *(Fixed: `armedPallet` click-to-place with `Escape`/Cancel)*
 
 - [ ] **15. Generator & lifecycle edge cases**
   - `backend/app/services/cargo_generator.py`:

@@ -22,16 +22,25 @@ import WarehouseBayGrid from "@/components/cargo/WarehouseBayGrid";
 import { HoldToConfirmButton } from "@/components/kokonut/hold-to-confirm";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
+import { Card, CardContent } from "@/components/ui/card";
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+} from "@/components/ui/sheet";
 import { Skeleton } from "@/components/ui/skeleton";
 import { StatusPill, type FlightStatus } from "@/components/ui/status-pill";
 import {
+  isPalletLoadableByPilot,
+  isPalletReservedByPilot,
+} from "@/lib/cargoBatches";
+import {
   useClaimCargoFleetMutation,
-  useCompleteCargoManifestMutation,
-  useDepartCargoManifestMutation,
   useGetCargoDeckQuery,
   useGetCargoManifestDetailQuery,
+  useLazyListWarehousePalletsQuery,
   useListWarehousePalletsQuery,
   useLoadCargoOntoDeckMutation,
   useMoveCargoSlotMutation,
@@ -40,10 +49,36 @@ import {
 } from "@/store/api/cargoApi";
 import { useAppSelector } from "@/store/hooks";
 import type {
-  CargoDepartRequest,
   CargoFleetOut,
   CargoPalletOut,
 } from "@/types/cargo";
+
+const WAREHOUSE_PAGE_SIZE = 100;
+const MAX_WAREHOUSE_PAGES = 5;
+
+function useIsDesktop(): boolean {
+  const getMatch = () => {
+    if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
+      return true;
+    }
+    return window.matchMedia("(min-width: 1024px)").matches;
+  };
+
+  const [isDesktop, setIsDesktop] = React.useState(getMatch);
+
+  React.useEffect(() => {
+    if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
+      return;
+    }
+    const mq = window.matchMedia("(min-width: 1024px)");
+    const onChange = (event: MediaQueryListEvent) => setIsDesktop(event.matches);
+    setIsDesktop(mq.matches);
+    mq.addEventListener("change", onChange);
+    return () => mq.removeEventListener("change", onChange);
+  }, []);
+
+  return isDesktop;
+}
 
 function formatDispatchError(error: unknown, fallback: string): string {
   const err = error as {
@@ -93,10 +128,7 @@ function DispatchSkeleton() {
     <div className="mx-auto max-w-[1600px] space-y-4 px-4 py-6 sm:px-6">
       <Skeleton className="h-16 w-full rounded-xl" />
       <Skeleton className="h-72 w-full rounded-xl" />
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
-        <Skeleton className="h-80 rounded-xl lg:col-span-8 xl:col-span-9" />
-        <Skeleton className="h-80 rounded-xl lg:col-span-4 xl:col-span-3" />
-      </div>
+      <Skeleton className="h-80 w-full rounded-xl" />
     </div>
   );
 }
@@ -104,6 +136,8 @@ function DispatchSkeleton() {
 export default function CargoDispatch() {
   const { fleetId: fleetIdParam } = useParams<{ fleetId: string }>();
   const navigate = useNavigate();
+  const isDesktop = useIsDesktop();
+  const currentPilotId = useAppSelector((state) => state.auth.user?.id);
   const pilotCallsign = useAppSelector(
     (state) => state.auth.user?.callsign ?? state.auth.user?.username ?? undefined,
   );
@@ -129,10 +163,85 @@ export default function CargoDispatch() {
     {
       current_icao: currentAirportIcao,
       status: "ALL_WAREHOUSE",
-      page_size: 100,
+      page: 1,
+      page_size: WAREHOUSE_PAGE_SIZE,
     },
     { skip: !currentAirportIcao },
   );
+
+  const [triggerListWarehousePage] = useLazyListWarehousePalletsQuery();
+
+  const [extraPagesState, setExtraPagesState] = React.useState<{
+    key: string;
+    items: CargoPalletOut[];
+    loading: boolean;
+  }>({ key: "", items: [], loading: false });
+
+  const page1Key = React.useMemo(() => {
+    if (!currentAirportIcao || !warehouseData) return "";
+    return `${currentAirportIcao}:${warehouseData.total}:${warehouseData.items.map((p) => p.pallet_id).join(",")}`;
+  }, [currentAirportIcao, warehouseData]);
+
+  // Automatically fetch pages 2..N when an airport warehouse exceeds 100 pallets (e.g. OTHH HUB)
+  React.useEffect(() => {
+    if (!warehouseData || !currentAirportIcao) return;
+    if (warehouseData.total <= warehouseData.items.length) return;
+
+    const totalPages = Math.min(
+      MAX_WAREHOUSE_PAGES,
+      Math.ceil(warehouseData.total / WAREHOUSE_PAGE_SIZE),
+    );
+    if (totalPages <= 1) return;
+
+    let cancelled = false;
+    setExtraPagesState({ key: page1Key, items: [], loading: true });
+
+    const fetchRemaining = async () => {
+      const collected: CargoPalletOut[] = [];
+      for (let page = 2; page <= totalPages; page += 1) {
+        try {
+          const result = await triggerListWarehousePage({
+            current_icao: currentAirportIcao,
+            status: "ALL_WAREHOUSE",
+            page,
+            page_size: WAREHOUSE_PAGE_SIZE,
+          }).unwrap();
+          if (cancelled) return;
+          collected.push(...result.items);
+        } catch {
+          if (cancelled) return;
+          break;
+        }
+      }
+      if (!cancelled) {
+        setExtraPagesState({ key: page1Key, items: collected, loading: false });
+      }
+    };
+
+    void fetchRemaining();
+    return () => {
+      cancelled = true;
+    };
+  }, [warehouseData, currentAirportIcao, page1Key, triggerListWarehousePage]);
+
+  const warehousePallets = React.useMemo(() => {
+    const page1 = warehouseData?.items ?? [];
+    if (extraPagesState.key !== page1Key || extraPagesState.items.length === 0) {
+      return page1;
+    }
+    const seen = new Set(page1.map((p) => p.pallet_id));
+    const merged = [...page1];
+    for (const item of extraPagesState.items) {
+      if (!seen.has(item.pallet_id)) {
+        seen.add(item.pallet_id);
+        merged.push(item);
+      }
+    }
+    return merged;
+  }, [warehouseData?.items, extraPagesState, page1Key]);
+
+  const isLoadingMorePages =
+    extraPagesState.key === page1Key && extraPagesState.loading;
 
   const [manifestSheetOpen, setManifestSheetOpen] = React.useState(false);
   const manifestId = deck?.manifest?.id ?? 0;
@@ -147,24 +256,13 @@ export default function CargoDispatch() {
   const [moveCargoSlot, { isLoading: isMovingSlot }] = useMoveCargoSlotMutation();
   const [unloadCargoToWarehouse, { isLoading: isUnloading }] =
     useUnloadCargoToWarehouseMutation();
-  const [departCargoManifest, { isLoading: isDeparting }] =
-    useDepartCargoManifestMutation();
-  const [completeCargoManifest, { isLoading: isCompleting }] =
-    useCompleteCargoManifestMutation();
 
   const [selectedPalletId, setSelectedPalletId] = React.useState<string | null>(null);
+  const [armedPalletId, setArmedPalletId] = React.useState<string | null>(null);
+  const [activeDestinationFilter, setActiveDestinationFilter] = React.useState<string | null>(null);
   const [activeDragPallet, setActiveDragPallet] = React.useState<CargoPalletOut | null>(null);
   const [errorBanner, setErrorBanner] = React.useState<string | null>(null);
-  const [departError, setDepartError] = React.useState<string | null>(null);
   const [statusNotice, setStatusNotice] = React.useState<string | null>(null);
-
-  // Complete flight form state
-  const [arrivalIcao, setArrivalIcao] = React.useState("");
-  const [landingFpmInput, setLandingFpmInput] = React.useState("");
-  const [carryOverIds, setCarryOverIds] = React.useState<Set<string>>(() => new Set());
-  const [completedBanner, setCompletedBanner] = React.useState<string | null>(null);
-
-  const warehousePallets = warehouseData?.items ?? [];
 
   const allVisiblePallets = React.useMemo(
     () => [...(deck?.loaded_pallets ?? []), ...warehousePallets],
@@ -176,40 +274,54 @@ export default function CargoDispatch() {
     [allVisiblePallets, selectedPalletId],
   );
 
-  React.useEffect(() => {
-    if (
-      deck?.manifest?.destination_icao &&
-      deck.manifest.destination_icao !== deck.manifest.origin_icao
-    ) {
-      setArrivalIcao(deck.manifest.destination_icao);
-    }
-  }, [deck?.manifest?.destination_icao, deck?.manifest?.origin_icao]);
+  const armedPallet = React.useMemo(
+    () => warehousePallets.find((p) => p.pallet_id === armedPalletId) ?? null,
+    [warehousePallets, armedPalletId],
+  );
 
-  // Prune stale carry-over selections whenever loaded pallets change
+  // Cancel click-to-place arming with Escape when the Loadsheet dialog is not open
   React.useEffect(() => {
-    const loadedSet = new Set((deck?.loaded_pallets ?? []).map((p) => p.pallet_id));
-    setCarryOverIds((prev) => {
-      const next = new Set<string>();
-      for (const id of prev) {
-        if (loadedSet.has(id)) next.add(id);
+    if (!armedPalletId || manifestSheetOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setArmedPalletId(null);
       }
-      return next.size === prev.size ? prev : next;
-    });
-  }, [deck?.loaded_pallets]);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [armedPalletId, manifestSheetOpen]);
 
   const deckBusy =
     isClaiming ||
     isReleasing ||
     isLoadingCargo ||
     isMovingSlot ||
-    isUnloading ||
-    isDeparting ||
-    isCompleting;
+    isUnloading;
 
   const isInFlight =
     deck?.fleet.status === "IN_FLIGHT" ||
     deck?.manifest?.status === "IN_FLIGHT" ||
     deck?.manifest?.status === "AWAITING_PIREP";
+
+  const smartAutoPackTargets = React.useMemo(() => {
+    const destFiltered = activeDestinationFilter
+      ? warehousePallets.filter((p) => p.destination_icao === activeDestinationFilter)
+      : warehousePallets;
+    const reserved = destFiltered.filter((p) => isPalletReservedByPilot(p, currentPilotId));
+    if (reserved.length > 0) {
+      return {
+        label: `Auto-Pack Reserved (${reserved.length})`,
+        ids: reserved.map((p) => p.pallet_id),
+      };
+    }
+    const loadable = destFiltered.filter((p) => isPalletLoadableByPilot(p, currentPilotId));
+    return {
+      label: activeDestinationFilter
+        ? `Auto-Pack ${activeDestinationFilter} (${loadable.length})`
+        : `Auto-Pack Available (${loadable.length})`,
+      ids: loadable.map((p) => p.pallet_id),
+    };
+  }, [warehousePallets, activeDestinationFilter, currentPilotId]);
 
   const handleLoadSingle = async (palletId: string, slotCode: string) => {
     setErrorBanner(null);
@@ -220,6 +332,7 @@ export default function CargoDispatch() {
         items: [{ pallet_id: palletId, slot_code: slotCode }],
         auto_pack: false,
       }).unwrap();
+      setArmedPalletId(null);
       setSelectedPalletId(palletId);
       setStatusNotice(`Loaded ${palletId} into ${slotCode}.`);
     } catch (err) {
@@ -237,6 +350,7 @@ export default function CargoDispatch() {
         items: palletIds.map((pallet_id) => ({ pallet_id })),
         auto_pack: true,
       }).unwrap();
+      setArmedPalletId(null);
       setStatusNotice(
         `Auto-packed ${palletIds.length} ${palletIds.length === 1 ? "pallet" : "pallets"} onto deck.`,
       );
@@ -246,12 +360,11 @@ export default function CargoDispatch() {
   };
 
   const handleDeckAutoPack = async () => {
-    const ids = warehousePallets.map((p) => p.pallet_id);
-    if (ids.length === 0) {
-      setErrorBanner(`No staged warehouse pallets available at ${currentAirportIcao}.`);
+    if (smartAutoPackTargets.ids.length === 0) {
+      setErrorBanner(`No loadable pallets available at ${currentAirportIcao}.`);
       return;
     }
-    await handleAutoPackIds(ids);
+    await handleAutoPackIds(smartAutoPackTargets.ids);
   };
 
   const handleMoveSlot = async (palletId: string, toSlotCode: string) => {
@@ -314,86 +427,6 @@ export default function CargoDispatch() {
     }
   };
 
-  const handleDepart = async (payload: CargoDepartRequest) => {
-    if (!deck?.manifest) return;
-    setDepartError(null);
-    setErrorBanner(null);
-    setCompletedBanner(null);
-    try {
-      const updated = await departCargoManifest({
-        manifestId: deck.manifest.id,
-        ...payload,
-      }).unwrap();
-      setManifestSheetOpen(false);
-      setArrivalIcao(updated.destination_icao);
-      setStatusNotice(
-        `Manifest #${updated.id} departed ${updated.origin_icao} -> ${updated.destination_icao}.`,
-      );
-    } catch (err) {
-      const msg = formatDispatchError(err, "Could not depart manifest.");
-      setDepartError(msg);
-      setErrorBanner(msg);
-    }
-  };
-
-  const toggleCarryOver = (palletId: string) => {
-    setCarryOverIds((prev) => {
-      const next = new Set(prev);
-      if (next.has(palletId)) {
-        next.delete(palletId);
-      } else {
-        next.add(palletId);
-      }
-      return next;
-    });
-  };
-
-  const handleCompleteLeg = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!deck?.manifest) return;
-    const cleanArrival = arrivalIcao.trim().toUpperCase();
-    if (cleanArrival.length !== 4) {
-      setErrorBanner("Arrival ICAO must be a 4-letter airport code.");
-      return;
-    }
-
-    const parsedFpm = landingFpmInput.trim()
-      ? Number.parseInt(landingFpmInput.trim(), 10)
-      : undefined;
-    if (landingFpmInput.trim() && !Number.isFinite(parsedFpm)) {
-      setErrorBanner("Landing rate (fpm) must be a valid integer.");
-      return;
-    }
-
-    const validCarryOver = deck.loaded_pallets
-      .filter(
-        (p) =>
-          p.destination_icao.toUpperCase() !== cleanArrival &&
-          carryOverIds.has(p.pallet_id),
-      )
-      .map((p) => p.pallet_id);
-
-    setErrorBanner(null);
-    setStatusNotice(null);
-    try {
-      const done = await completeCargoManifest({
-        manifestId: deck.manifest.id,
-        arrival_icao: cleanArrival,
-        landing_fpm: parsedFpm,
-        carry_over_pallet_ids: validCarryOver,
-      }).unwrap();
-      setCompletedBanner(
-        `Flight completed at ${done.destination_icao} (${done.total_pallets} pallets processed${
-          validCarryOver.length > 0 ? `, ${validCarryOver.length} carried over` : ""
-        }).`,
-      );
-      setLandingFpmInput("");
-      setCarryOverIds(new Set());
-    } catch (err) {
-      setErrorBanner(formatDispatchError(err, "Could not complete cargo flight."));
-    }
-  };
-
   if (!validFleetId) {
     return (
       <div className="mx-auto max-w-2xl px-4 py-12 text-center">
@@ -413,7 +446,7 @@ export default function CargoDispatch() {
   if (deckError || !deck) {
     return (
       <div className="mx-auto max-w-2xl px-4 py-12 text-center">
-        <Card className="p-8 space-y-4">
+        <Card className="space-y-4 p-8">
           <RiAlertLine size={32} className="mx-auto text-destructive" aria-hidden="true" />
           <div className="space-y-1">
             <h1 className="text-xl font-bold text-foreground">Unable to open Cargo Dispatch</h1>
@@ -435,7 +468,22 @@ export default function CargoDispatch() {
   const { fleet, manifest } = deck;
   const pill = fleetStatusPill(fleet);
   const claimCountdown = formatClaimCountdown(fleet.claim_expires_at, fleet.status);
-  const cleanArrivalUpper = arrivalIcao.trim().toUpperCase();
+  const loadedCount = deck.loaded_pallets.length;
+
+  const inspectorFooter =
+    selectedPallet?.status === "IN_PLANE" && !isInFlight ? (
+      <Button
+        type="button"
+        variant="outline"
+        disabled={deckBusy}
+        loading={isUnloading}
+        onClick={() => void handleUnloadToWarehouse([selectedPallet.pallet_id])}
+        className="w-full gap-2 border-destructive/40 text-destructive hover:bg-destructive/10"
+      >
+        <RiUploadLine className="h-4 w-4" aria-hidden="true" />
+        <span>Unload {selectedPallet.pallet_id} to Warehouse</span>
+      </Button>
+    ) : undefined;
 
   return (
     <div className="mx-auto max-w-[1600px] space-y-4 px-4 py-5 sm:px-6">
@@ -488,20 +536,19 @@ export default function CargoDispatch() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() => {
-              void refetchDeck();
-              void refetchWarehouse();
-            }}
-            disabled={warehouseFetching || deckBusy}
-            className="gap-1.5"
-          >
-            <RiRefreshLine className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>Refresh</span>
-          </Button>
+          {fleet.status === "CLAIMED" && !isInFlight && (
+            <>
+              <HoldToConfirmButton
+                duration={1500}
+                disabled={deckBusy}
+                onConfirm={() => void handleReleaseClaim()}
+                className="inline-flex h-8 items-center gap-1.5 rounded-md border border-border bg-transparent px-2.5 text-xs font-medium text-muted-foreground hover:border-destructive/40 hover:bg-destructive/10 hover:text-destructive disabled:opacity-50"
+              >
+                <span>Release Claim</span>
+              </HoldToConfirmButton>
+              <div className="hidden h-5 w-px bg-border sm:block" />
+            </>
+          )}
 
           {fleet.status === "READY" && (
             <Button
@@ -517,44 +564,54 @@ export default function CargoDispatch() {
             </Button>
           )}
 
-          {fleet.status === "CLAIMED" && !isInFlight && (
-            <HoldToConfirmButton
-              duration={1500}
-              disabled={deckBusy}
-              onConfirm={() => void handleReleaseClaim()}
-              className="inline-flex h-8 items-center gap-1.5 rounded-md border border-destructive/40 bg-destructive/10 px-3 text-xs font-semibold text-destructive hover:bg-destructive/20 disabled:opacity-50"
-            >
-              <span>Release Claim</span>
-            </HoldToConfirmButton>
-          )}
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            aria-label="Refresh"
+            title="Refresh deck and warehouse"
+            onClick={() => {
+              void refetchDeck();
+              void refetchWarehouse();
+            }}
+            disabled={warehouseFetching || deckBusy}
+            className="h-8 w-8 px-0"
+          >
+            <RiRefreshLine className="h-4 w-4" aria-hidden="true" />
+          </Button>
 
           <Button
             type="button"
             variant="outline"
             size="sm"
+            aria-label="Open Loadsheet and NOTOC"
             onClick={() => setManifestSheetOpen(true)}
-            className="gap-1.5"
+            className="h-8 gap-1.5"
           >
             <RiFileList3Line className="h-4 w-4" aria-hidden="true" />
-            <span>Generate Manifest &amp; NOTOC</span>
+            <span>Loadsheet</span>
           </Button>
 
           <Button
             type="button"
             size="sm"
-            disabled={!manifest || (!isInFlight && deck.loaded_pallets.length === 0)}
+            disabled={!manifest || (!isInFlight && loadedCount === 0)}
             onClick={() => {
               if (manifest) navigate(`/cargo/flights/${manifest.id}`);
             }}
-            className="gap-1.5 bg-brand text-white hover:bg-brand-dark"
+            className="h-8 gap-1.5 bg-brand text-white hover:bg-brand-dark"
           >
             <RiFlightTakeoffLine className="h-4 w-4" aria-hidden="true" />
-            <span>Proceed to Dispatch</span>
+            <span>
+              {loadedCount > 0
+                ? `Proceed to Dispatch (${loadedCount})`
+                : "Proceed to Dispatch"}
+            </span>
           </Button>
         </div>
       </header>
 
-      {/* Error / Status / Completion Alerts */}
+      {/* Error / Status Alerts */}
       {errorBanner && (
         <div
           role="alert"
@@ -575,22 +632,7 @@ export default function CargoDispatch() {
         </div>
       )}
 
-      {completedBanner && (
-        <div
-          role="status"
-          className="flex items-center justify-between gap-3 rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-4 py-3 text-sm font-medium text-emerald-700 dark:text-emerald-300"
-        >
-          <div className="flex items-center gap-2">
-            <RiCheckLine className="h-4 w-4 shrink-0" aria-hidden="true" />
-            <span>{completedBanner}</span>
-          </div>
-          <Button variant="outline" size="sm" onClick={() => navigate("/cargo")}>
-            Return to Cargo Fleet
-          </Button>
-        </div>
-      )}
-
-      {statusNotice && !completedBanner && (
+      {statusNotice && (
         <div className="flex items-center justify-between gap-2 rounded-lg border border-border bg-muted/40 px-3.5 py-2 text-xs text-muted-foreground">
           <span>{statusNotice}</span>
           <button
@@ -604,138 +646,38 @@ export default function CargoDispatch() {
         </div>
       )}
 
-      {/* Active In-Flight Arrival & Complete Leg Card */}
+      {/* Active In-Flight Notice (single completion workflow lives in Flight Dispatch Center) */}
       {isInFlight && manifest && (
         <Card className="border-2 border-primary/40 bg-card shadow-sm">
-          <CardHeader className="border-b border-border/70 px-4 py-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <RiFlightLandLine
-                  className="h-4 w-4 text-primary"
-                  aria-hidden="true"
-                />
-                <CardTitle className="text-sm font-bold tracking-wide uppercase">
-                  Arrival &amp; Complete Leg ({manifest.origin_icao} &rarr;{" "}
-                  {manifest.destination_icao})
-                </CardTitle>
+          <CardContent className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex items-start gap-2.5">
+              <RiFlightLandLine
+                className="mt-0.5 h-5 w-5 shrink-0 text-primary"
+                aria-hidden="true"
+              />
+              <div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <p className="text-sm font-bold tracking-wide text-foreground uppercase">
+                    Active Flight ({manifest.origin_icao} &rarr; {manifest.destination_icao})
+                  </p>
+                  <Badge variant="airborne" className="font-mono text-[10px]">
+                    {manifest.status}
+                  </Badge>
+                </div>
+                <p className="mt-0.5 text-xs text-muted-foreground">
+                  Manage arrival, PIREP IDs, landing rate, and multi-stop carry-over inside the Flight Dispatch Center.
+                </p>
               </div>
-              <Badge variant="airborne" className="font-mono text-[10px]">
-                {manifest.status}
-              </Badge>
             </div>
-          </CardHeader>
-
-          <CardContent className="p-4">
-            <form onSubmit={(e) => void handleCompleteLeg(e)} className="space-y-4">
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                <div className="space-y-1">
-                  <label
-                    htmlFor="complete-arrival-icao"
-                    className="block text-xs font-semibold text-muted-foreground"
-                  >
-                    Arrival ICAO
-                  </label>
-                  <Input
-                    id="complete-arrival-icao"
-                    mono
-                    maxLength={4}
-                    placeholder="e.g. OTHH"
-                    value={arrivalIcao}
-                    onChange={(e) => setArrivalIcao(e.target.value.toUpperCase())}
-                  />
-                </div>
-
-                <div className="space-y-1">
-                  <label
-                    htmlFor="complete-landing-fpm"
-                    className="block text-xs font-semibold text-muted-foreground"
-                  >
-                    Landing Rate (fpm)
-                  </label>
-                  <Input
-                    id="complete-landing-fpm"
-                    mono
-                    type="number"
-                    placeholder="e.g. -180"
-                    value={landingFpmInput}
-                    onChange={(e) => setLandingFpmInput(e.target.value)}
-                  />
-                </div>
-
-                <div className="flex items-end">
-                  <Button
-                    type="submit"
-                    loading={isCompleting}
-                    disabled={deckBusy || cleanArrivalUpper.length !== 4}
-                    className="w-full gap-2 bg-brand text-white hover:bg-brand-dark"
-                  >
-                    <RiFlightLandLine className="h-4 w-4" aria-hidden="true" />
-                    <span>Complete Cargo Flight</span>
-                  </Button>
-                </div>
-              </div>
-
-              {deck.loaded_pallets.length > 0 && (
-                <div className="space-y-2 rounded-lg border border-border bg-muted/25 p-3">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
-                      Multi-Stop Carry-Over Selection
-                    </span>
-                    <span className="text-[11px] text-muted-foreground">
-                      Pallets matching {cleanArrivalUpper || "arrival"} are delivered automatically;
-                      check through-cargo to keep onboard.
-                    </span>
-                  </div>
-
-                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
-                    {deck.loaded_pallets.map((pallet) => {
-                      const isFinalDest =
-                        cleanArrivalUpper.length === 4 &&
-                        pallet.destination_icao.toUpperCase() === cleanArrivalUpper;
-                      const isCarryOver = !isFinalDest && carryOverIds.has(pallet.pallet_id);
-
-                      return (
-                        <label
-                          key={pallet.pallet_id}
-                          className="flex cursor-pointer items-center justify-between gap-2 rounded-md border border-border bg-card px-2.5 py-2 text-xs"
-                        >
-                          <div className="flex items-center gap-2 min-w-0">
-                            <input
-                              type="checkbox"
-                              disabled={isFinalDest}
-                              checked={isCarryOver}
-                              onChange={() => toggleCarryOver(pallet.pallet_id)}
-                              aria-label={`Carry over ${pallet.pallet_id}`}
-                              className="h-3.5 w-3.5 rounded border-border accent-primary"
-                            />
-                            <div className="min-w-0">
-                              <div className="truncate font-mono font-bold text-foreground">
-                                {pallet.pallet_id}
-                              </div>
-                              <div className="truncate text-[10px] text-muted-foreground">
-                                {pallet.current_slot_code ?? "—"} &middot; Dest{" "}
-                                {pallet.destination_icao}
-                              </div>
-                            </div>
-                          </div>
-
-                          <Badge
-                            variant={isFinalDest ? "airborne" : isCarryOver ? "gold" : "outline"}
-                            className="shrink-0 font-mono text-[9px]"
-                          >
-                            {isFinalDest
-                              ? "DELIVER"
-                              : isCarryOver
-                                ? "CARRY OVER"
-                                : "DROP OPEN"}
-                          </Badge>
-                        </label>
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
-            </form>
+            <Button
+              type="button"
+              size="sm"
+              onClick={() => navigate(`/cargo/flights/${manifest.id}`)}
+              className="shrink-0 gap-1.5 bg-brand text-white hover:bg-brand-dark"
+            >
+              <RiFlightTakeoffLine className="h-4 w-4" aria-hidden="true" />
+              <span>Open Dispatch Center</span>
+            </Button>
           </CardContent>
         </Card>
       )}
@@ -745,6 +687,12 @@ export default function CargoDispatch() {
         deck={deck}
         selectedPalletId={selectedPalletId}
         activeDragPallet={activeDragPallet}
+        armedPallet={isInFlight ? null : armedPallet}
+        onClearArmedPallet={() => setArmedPalletId(null)}
+        activeDestinationFilter={activeDestinationFilter}
+        onClickDestination={(icao) =>
+          setActiveDestinationFilter((prev) => (prev === icao ? null : icao))
+        }
         onSelectPallet={(pallet) => setSelectedPalletId(pallet.pallet_id)}
         onLoadPallet={(palletId, slotCode) => {
           if (!isInFlight) void handleLoadSingle(palletId, slotCode);
@@ -753,6 +701,8 @@ export default function CargoDispatch() {
           if (!isInFlight) void handleMoveSlot(palletId, toSlotCode);
         }}
         onAutoPack={isInFlight ? undefined : () => void handleDeckAutoPack()}
+        autoPackLabel={smartAutoPackTargets.label}
+        autoPackDisabled={smartAutoPackTargets.ids.length === 0}
         onClearDeck={
           isInFlight
             ? undefined
@@ -761,9 +711,15 @@ export default function CargoDispatch() {
         busy={deckBusy}
       />
 
-      {/* Bottom Dispatch Grid: Warehouse Bays + Pallet Inspector */}
+      {/* Bottom Dispatch Area: Full-Width Batch Staging + Collapsible Inspector */}
       <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-12">
-        <div className="lg:col-span-8 xl:col-span-9">
+        <div
+          className={
+            isDesktop && selectedPallet
+              ? "lg:col-span-8 xl:col-span-9"
+              : "lg:col-span-12"
+          }
+        >
           {isInFlight ? (
             <Card className="border border-border bg-card p-6 text-center">
               <RiBox3Line
@@ -782,48 +738,62 @@ export default function CargoDispatch() {
             <WarehouseBayGrid
               pallets={warehousePallets}
               airportIcao={currentAirportIcao}
+              currentPilotId={currentPilotId}
               selectedPalletId={selectedPalletId}
+              armedPalletId={armedPalletId}
+              activeDestinationFilter={activeDestinationFilter}
+              onDestinationFilterChange={setActiveDestinationFilter}
               onSelectPallet={(pallet) => setSelectedPalletId(pallet.pallet_id)}
+              onArmPallet={(pallet) => setArmedPalletId(pallet?.pallet_id ?? null)}
               onAutoPack={(ids) => void handleAutoPackIds(ids)}
               onDragStartPallet={(pallet) => setActiveDragPallet(pallet)}
               onDragEndPallet={() => setActiveDragPallet(null)}
               busy={deckBusy}
+              totalAvailableCount={warehouseData?.total}
+              isLoadingMore={isLoadingMorePages}
             />
           )}
         </div>
 
-        <div className="space-y-3 lg:col-span-4 xl:col-span-3">
-          <PalletInspector pallet={selectedPallet} />
-
-          {selectedPallet?.status === "IN_PLANE" && !isInFlight && (
-            <Button
-              type="button"
-              variant="outline"
-              disabled={deckBusy}
-              loading={isUnloading}
-              onClick={() => void handleUnloadToWarehouse([selectedPallet.pallet_id])}
-              className="w-full gap-2 border-destructive/40 text-destructive hover:bg-destructive/10"
-            >
-              <RiUploadLine className="h-4 w-4" aria-hidden="true" />
-              <span>Unload {selectedPallet.pallet_id} to Warehouse</span>
-            </Button>
-          )}
-        </div>
+        {isDesktop && selectedPallet && (
+          <aside className="lg:sticky lg:top-4 lg:col-span-4 xl:col-span-3">
+            <PalletInspector
+              pallet={selectedPallet}
+              onClose={() => setSelectedPalletId(null)}
+              footer={inspectorFooter}
+            />
+          </aside>
+        )}
       </div>
 
-      {/* Manifest & NOTOC Slide-Over Sheet */}
+      {/* Mobile/Tablet Slide-Over Inspector Sheet (never mounted alongside desktop rail) */}
+      {!isDesktop && (
+        <Sheet
+          open={Boolean(selectedPallet)}
+          onOpenChange={(open) => {
+            if (!open) setSelectedPalletId(null);
+          }}
+        >
+          <SheetContent side="right" className="overflow-y-auto p-4">
+            <SheetHeader className="mb-3 pr-8">
+              <SheetTitle>Pallet Details</SheetTitle>
+              <SheetDescription>
+                Inspect pallet specifications, history, or return onboard cargo to warehouse.
+              </SheetDescription>
+            </SheetHeader>
+            <PalletInspector pallet={selectedPallet} footer={inspectorFooter} />
+          </SheetContent>
+        </Sheet>
+      )}
+
+      {/* Loadsheet & NOTOC Slide-Over Preview Sheet (depart lives in /cargo/flights/:manifestId) */}
       <ManifestNotocSheet
         open={manifestSheetOpen}
-        onOpenChange={(open) => {
-          setManifestSheetOpen(open);
-          if (!open) setDepartError(null);
-        }}
+        onOpenChange={setManifestSheetOpen}
         deck={deck}
         manifestDetail={manifestDetail ?? null}
         captainCallsign={pilotCallsign}
-        isDeparting={isDeparting}
-        departError={departError}
-        onDepart={isInFlight ? undefined : handleDepart}
+        isDeparting={false}
       />
     </div>
   );
