@@ -11,6 +11,7 @@ from fastapi.testclient import TestClient
 from app.api.fleet_ops import get_oryxgate_client, router
 from app.core.database import get_db
 from app.core.dependencies import get_current_pilot
+from app.services.my_assignment import _airports
 from app.models.guard_alert import GroundTakeoffMonitorState
 from app.models.live_models import Aircraft, Route
 from app.schemas.telemetry import FleetSchedulesData, LiveFleetData, PilotFlightsData
@@ -185,6 +186,13 @@ class MyAssignmentTests(unittest.TestCase):
     def test_gateway_failures(self):
         self.assertEqual(self.get(error=OryxGateError("down")).status_code, 502)
         self.assertEqual(self.get(error=OryxGateTimeoutError("slow")).status_code, 504)
+
+
+class CityNameTests(unittest.TestCase):
+    def test_districts_in_brackets_are_left_out(self):
+        self.assertEqual(_airports()["LFPG"], ("Paris", "FR"))
+        self.assertEqual(_airports()["YSSY"], ("Sydney", "AU"))
+        self.assertEqual(_airports()["OTHH"], ("Doha", "QA"))
 
 
 if __name__ == "__main__":
