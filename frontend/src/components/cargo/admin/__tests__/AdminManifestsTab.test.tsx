@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { configureStore } from "@reduxjs/toolkit";
 import { Provider } from "react-redux";
+import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import authReducer from "@/store/slices/authSlice";
 import { oryxOpsApi } from "@/store/api/oryxOpsApi";
@@ -41,7 +42,9 @@ function renderManifestsTab() {
 
   return render(
     <Provider store={store}>
-      <AdminManifestsTab />
+      <MemoryRouter>
+        <AdminManifestsTab />
+      </MemoryRouter>
     </Provider>,
   );
 }
@@ -175,5 +178,57 @@ describe("AdminManifestsTab (TASK-C3.7)", () => {
     expect(screen.getAllByText("QDGR-0891").length).toBeGreaterThanOrEqual(2);
     expect(screen.getByText(/NOTOC Items \(1\)/i)).toBeInTheDocument();
     expect(screen.getByText(/Manifest Items \(2\)/i)).toBeInTheDocument();
+
+    const dispatchLink = screen.getByRole("link", {
+      name: /Open Dispatch Center/i,
+    });
+    expect(dispatchLink).toHaveAttribute("href", "/cargo/flights/78");
+  });
+
+  it("displays OTHH -> TBD instead of OTHH -> OTHH for LOADING manifests", async () => {
+    const loadingManifest: CargoManifestOut = {
+      ...sampleManifests[0],
+      id: 79,
+      schedule_id: "QR8999",
+      origin_icao: "OTHH",
+      destination_icao: "OTHH",
+      status: "LOADING",
+      landing_fpm: null,
+      departure_pirep_id: null,
+      arrival_pirep_id: null,
+      departed_at: null,
+      arrived_at: null,
+    };
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = getRequestUrl(input);
+      if (url.includes("/cargo/admin/fleet")) {
+        return jsonResponse(sampleFleet);
+      }
+      if (url.includes("/cargo/manifests/79")) {
+        return jsonResponse({
+          ...loadingManifest,
+          total_weight_lbs: 0,
+          items: [],
+          notoc_items: [],
+        });
+      }
+      if (url.includes("/cargo/admin/manifests")) {
+        return jsonResponse([loadingManifest]);
+      }
+      return jsonResponse([]);
+    });
+
+    renderManifestsTab();
+
+    expect(await screen.findByText(/OTHH → TBD/i)).toBeInTheDocument();
+    expect(screen.queryByText(/OTHH → OTHH/i)).not.toBeInTheDocument();
+
+    const row = screen.getByText(/QR8999/).closest("tr");
+    fireEvent.click(row!);
+
+    expect(
+      await screen.findByText(/OTHH -> TBD \(LIVE\)/i),
+    ).toBeInTheDocument();
   });
 });
