@@ -14,7 +14,7 @@ from app.core.dependencies import get_current_pilot
 from app.services.my_assignment import _airports
 from app.models.guard_alert import GroundTakeoffMonitorState
 from app.models.live_models import Aircraft, Route
-from app.schemas.telemetry import FleetSchedulesData, LiveFleetData, PilotFlightsData
+from app.schemas.telemetry import FleetSchedulesData, LiveFleetData, PilotFlightsData, StoppedFleetData
 from app.services.oryxgate import OryxGateError, OryxGateTimeoutError
 
 ME = "if-user-me"
@@ -42,7 +42,7 @@ class FakeDB:
 
 
 class MyAssignmentTests(unittest.TestCase):
-    def get(self, schedules=(), *, ifuserid=ME, error=None, fleet=(), rows=None, flights=(), flights_error=None):
+    def get(self, schedules=(), *, ifuserid=ME, error=None, fleet=(), rows=None, flights=(), flights_error=None, stopped=(), stopped_error=None):
         self.client = AsyncMock()
         if error:
             self.client.get_fleet_schedules.side_effect = error
@@ -54,6 +54,13 @@ class MyAssignmentTests(unittest.TestCase):
         self.client.get_live_fleet.return_value = LiveFleetData.model_validate(
             {"aircraft": list(fleet)}
         )
+
+        if stopped_error:
+            self.client.get_stopped_fleet.side_effect = stopped_error
+        else:
+            self.client.get_stopped_fleet.return_value = StoppedFleetData.model_validate(
+                {"stopped_aircraft": list(stopped)}
+            )
 
         if flights_error:
             self.client.get_pilot_flights.side_effect = flights_error
@@ -157,6 +164,22 @@ class MyAssignmentTests(unittest.TestCase):
         one = self.get(two[:1], rows=rows).json()["assignments"][0]
         self.assertIsNone(one["takeoff_deadline_at"])
         self.assertIsNone(self.get(two).json()["assignments"][0]["takeoff_deadline_at"])
+
+    def test_marks_the_stopped_leg_whether_or_not_the_track_was_read(self):
+        two = [schedule("1", "OTHH", "EGLL"), schedule("2", "EGLL", "OTHH")]
+        stopped = [{"registration": "A7ANN", "stopped_at_tod": False, "active_schedule": {"id": "2"}}]
+
+        legs = self.get(two, stopped=stopped).json()["assignments"][0]["legs"]
+        self.assertEqual([leg["stopped"] for leg in legs], [False, True])
+
+        legs = self.get(two).json()["assignments"][0]["legs"]
+        self.assertEqual([leg["stopped"] for leg in legs], [False, False])
+
+    def test_a_failed_stopped_lookup_does_not_fail_the_request(self):
+        response = self.get([schedule("1", "OTHH", "EGLL")], stopped_error=OryxGateError("down"))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertFalse(response.json()["assignments"][0]["legs"][0]["stopped"])
 
     def test_the_leg_being_flown_carries_its_takeoff_time(self):
         flight = {

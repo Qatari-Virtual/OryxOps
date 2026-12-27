@@ -33,8 +33,10 @@ function getLegStatus(
   alert: GuardAlert | undefined,
   flights: NetworkFlight[],
 ) {
-  if (index === 0 && alert?.type === "stopped_at_tod" && alert.registration === current.registration) {
-    return { status: "stopped" as const, statusLabel: "Stopped" };
+  const alerted =
+    index === 0 && alert?.type === "stopped_at_tod" && alert.registration === current.registration;
+  if (leg.stopped || alerted) {
+    return { status: "stopped" as const, statusLabel: "Stopped at TOD" };
   }
   const flying = flights.find(
     (flight) =>
@@ -74,7 +76,10 @@ export default function Dashboard() {
       getLegStatus(leg, index, current, alert, network.data?.flights ?? []),
     );
     // Neither a countdown nor a release makes sense in flight.
-    return { current, statuses, airborne: statuses.some((leg) => leg.status === "airborne") };
+    const airborne = statuses.some((leg) => leg.status === "airborne");
+    // Stopped has taken off, but can still be released.
+    const stopped = statuses.some((leg) => leg.status === "stopped");
+    return { current, statuses, airborne, stopped };
   });
 
   return (
@@ -95,9 +100,9 @@ export default function Dashboard() {
       ) : mine.data !== undefined ? (
         booked.length > 0 ? (
           <div className="space-y-10">
-            {booked.map(({ current, statuses, airborne }, index) => (
+            {booked.map(({ current, statuses, airborne, stopped }, index) => (
               <div key={current.registration} className="space-y-4">
-                {current.takeoffDeadlineAt && current.legs.length >= 2 && !airborne && (
+                {current.takeoffDeadlineAt && current.legs.length >= 2 && !airborne && !stopped && (
                   <TakeoffTimer deadline={current.takeoffDeadlineAt} />
                 )}
                 <FlightAssignment
