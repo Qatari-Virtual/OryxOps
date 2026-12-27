@@ -129,9 +129,46 @@ stateDiagram-v2
 ```
 
 ### Key Operational Rules (MVP Scope)
-1. **Available Aircraft Definition (Unclaimed Next Routes):** An aircraft is shown as available for booking when its **next scheduled route(s) are not claimed by any other pilot**.
+1. **Available Aircraft Definition:** stopped aircraft, and aircraft on the ground with a route that has no crew (the rules of Oryxie's "See Available Flights").
 2. **AP+ / TOD Stopped-Flight Takeover:** Pilots using Autopilot+ (AP+) often leave the simulator during cruise; if they do not return by Top of Descent (TOD), **OryxGate** explicitly flags the flight as `stopped`. Flagged aircraft trigger Discord alerts and become eligible for release/takeover so other pilots are not blocked.
 3. **2-Leg Booking Takeoff Enforcement (`X` Hours Rule):** When a pilot books **2 consecutive legs**, they must **take off in the aircraft within `X` hours** (configurable deadline). If no takeoff is detected by OryxGate before the deadline expires, the multi-leg reservation is automatically cancelled/released back to the available pool.
+
+### 3.1 Booking Creation Contract (`POST /api/v1/bookings`)
+
+**Request:** `{ "aircraft_id": "A7-APA", "route_ids": [1, 2] }`. `aircraft_id` is a registration, Infinite Flight aircraft ID, or local ID. `route_ids` are `routes.id` values from `GET /schedules/routes`, in flying order.
+
+**Validation (nothing is stored when any check fails):**
+
+| Condition | Status |
+| :--- | :--- |
+| Zero or more than 2 `route_ids`, or `leg1.arr_icao != leg2.dep_icao` | `400` |
+| Pilot has no Infinite Flight user ID, or the aircraft type does not fly a selected route | `400` |
+| Aircraft or route does not exist | `404` |
+| Pilot already has an active booking, other than the one created by claiming this aircraft | `409` |
+| A selected route is already claimed, or the aircraft is claimed by another pilot, not parked, or not at the departure airport | `409` |
+| OryxGate rejects the claim / fails / times out | `404` or `409` / `502` / `504` |
+
+**Effects (one transaction, committed only after OryxGate accepts the claim):**
+1. The airframe is locked to the pilot and claimed in OryxGate for the first leg.
+2. Each leg gets one `live_flight_bookings` row. The aircraft's approved, unflown schedule for that route is reused; if there is none, an approved schedule is created.
+3. A 2-leg booking stores its deadline in `if_ground_takeoff_monitor_state` (`assigned_since` = booking time, `takeoff_limit_hours` = X), which is the table the takeoff guard reads. `takeoff_deadline_at = booked_at + X hours`. A 1-leg booking has no deadline.
+4. The first leg of a 2-leg booking is never scheduled to depart before the deadline, so the 30-minute no-show rule cannot cancel it early. A 1-leg booking departs at least 60 minutes after booking, so an overdue or imminent schedule is moved forward.
+
+**Booking an aircraft the pilot already claimed (`TASK-7.13`):**
+- Claiming an aircraft that has an upcoming schedule also creates a 1-leg booking for the pilot (departure pilot only). A new booking on the same aircraft replaces it: the old one becomes `released`. It is not replaced once dispatched.
+- OryxGate accepts one crew per schedule, so the pilot's old schedule is released there right before the new one is claimed. The local lock stays with the pilot the whole time, so no other OryxOps pilot can take the aircraft in between.
+- If a later step fails, the local claim and booking are left as they were and the old schedule is claimed again in OryxGate.
+- The takeoff deadline counts from the booking, not from the claim.
+
+Releasing the airframe closes its open takeoff monitors, so an old deadline cannot release the next pilot's booking.
+
+**Enforcement:** a background worker started with the backend checks expired deadlines. If no takeoff in the booked aircraft is found in OryxGate, it releases the aircraft and both legs. A takeoff in another fleet aircraft does not count. When OryxGate sends no aircraft ID, or an unknown one, the flight counts only if it departed from the first leg's airport (a flight with neither ID nor departure airport also counts, so an airborne pilot is not released). Monitors without a 2-leg OryxOps booking are ignored, because other services write to the same table. A failed OryxGate call changes nothing and is retried in the next cycle.
+
+**Configuration:** `TAKEOFF_DEADLINE_HOURS` (whole hours, minimum 1, default 6) and `TAKEOFF_GUARD_INTERVAL_SECONDS` (default 60, 0 turns enforcement off). The worker also needs `ORYXGATE_API_TOKEN`.
+
+**Response (`201`), the dispatch briefing:** `aircraft_id`, `registration`, `aircraft_icao`, `booked_at`, `takeoff_deadline_at` (null for 1 leg), `route` (whole booking, e.g. `OTHH-EGLL-OTHH`) and `legs[]`. The top-level `callsign`, `cruise_flight_level`, `ete_minutes`, `ete` and `block_fuel_kg` describe the first leg, the next flight to dispatch; `legs[]` repeats them for every leg.
+
+Cruise level comes from `aircrafts.json` for the flight direction at 80% load (null for types without a profile). Block fuel is a planning estimate: hourly burn for the type x ETE, plus 5% contingency and a 30-minute reserve, rounded up to 100 kg. It does not replace a SimBrief OFP.
 
 ---
 
@@ -148,8 +185,103 @@ To maintain clean separation of concerns, prevent IF rate-limit bans, and elimin
    - User-facing minimal operations portal built on the Qatari Virtual Al-Annabi design system (`shadcn/ui` + Kokonut UI).
    - Consumes OryxOps backend endpoints (which proxy IF/telemetry via OryxGate and read local operational state from DB).
 
+### 4.1 Frontend Domain Contract (`frontend/src/types/ops.ts`)
+
+Sprint 7 pages and widgets share one set of domain types (`TASK-6.10`). They are the camelCase form of the Sprint 6 API models. The API sends snake_case, so each endpoint converts its response in one place (RTK Query `transformResponse`), never inside a component.
+
+| Domain type | API model | Endpoint |
+| :--- | :--- | :--- |
+| `AvailableAircraft` | `AvailableAircraftOut` | `GET /api/v1/fleet/live` (entries with `trips`) |
+| `ActiveBooking`, `RouteLeg` | `BookingOut`, one per leg (`bookingsApi`) | `GET /api/bookings?pilot_id=` |
+| `LiveFlightTelemetry` | `LiveTelemetryFlight` | `GET /api/v1/telemetry/live` |
+| `ACARSEvent` | `AcarsLogEntry` | `GET /api/v1/telemetry/acars/{callsign}` |
+| `GuardAlert` | `GuardAlertOut` (`TASK-6.8`) | `GET /api/v1/guards/alerts` |
+
+Fields the frontend must derive, because no endpoint returns them:
+
+- `GET /fleet/live` serves both fleet pages. It fills `trips` following Oryxie and reads OryxGate (`/fleet/live`, `/fleet/stopped`, `/fleet/schedules`); the database only adds aircraft type, livery and route duration. A flight stopped in the air for 6 hours or more that nobody has taken over yet has one trip, its current flight. An aircraft on the ground has `trips`: a chain of connected routes with no crew, up to the first that reaches the hub or returns to where it started (usually 2 legs, cargo can be 4, at most 6). A chain that never gets back is not offered. Unlike Oryxie, cargo rotations are not split into pairs. Flying aircraft have none, and retired registrations (`A7BFC`) are left out.
+- `POST /fleet/{registration}/claim` with `schedule_ids` adds the pilot to the crew of every leg of one offered trip, or of none. It writes no local booking. A rate limit of up to 35 s from OryxGate is waited out once; a longer one returns `429`.
+- `POST /fleet/{registration}/takeover` checks the 6 hours and calls OryxGate's takeover, which replaces the flight's crew.
+- Not yet covered: OryxGate cannot reorder an aircraft's schedules, so a picked trip is not moved ahead of unclaimed ones as Oryxie does.
+- `LiveFlightTelemetry.stoppedMinutes`: `0` unless the flight is stopped. `/telemetry/live` does not report a duration yet.
+- `ACARSEvent.level`: chosen from `event_type`.
+
+Conventions:
+
+- Instants are ISO 8601 UTC strings. `ACARSEvent.timestamp` is the exception: it is the UTC clock text shown in the console (`14:10Z`).
+- Altitudes are in feet. `FlightTrackerHUD` takes flight levels, so divide by 100.
+- Aircraft categories use the API's casing: `Widebody`, `Narrowbody`, `Cargo`, `Other`.
+- Tests build data with the factories in `frontend/src/test/fixtures/opsFixtures.ts`, which return fixed timestamps and a new object on every call.
+
+### 4.2 Current Assignment Comes From Infinite Flight
+
+A pilot's current airframe and route come from the live Infinite Flight crew assignment, read through OryxGate. OryxOps bookings are not the source of truth for it.
+
+`GET /api/v1/fleet/my-assignment` (signed-in pilot):
+
+1. Reads the pilot's `ifuserid`. If it is empty, returns `{"linked": false, "assignments": []}`.
+2. Calls OryxGate `GET /api/v1/fleet/schedules` (active schedules) and keeps those whose `crew[].user_id` equals that ID.
+3. Groups them by airframe, one assignment each, with all of that airframe's schedules as legs; the soonest takeoff deadline comes first. With two legs, the one that departs where the other arrives goes second. For an out-and-back pair this is ambiguous, so OryxGate's order is kept.
+4. Adds details OryxGate does not return. Database use is limited to the two Crew Center reference tables:
+
+| Field | Source |
+| :--- | :--- |
+| `aircraft_icao`, `aircraft_name`, `livery_name` | Crew Center `aircraft` row whose `ifliveryid` is the airframe's `livery_content_id` from OryxGate `GET /fleet/live` |
+| `duration_seconds` | Crew Center `routes.duration` for the same `dep` and `arr`, preferring the row whose `fltnum` list holds the flight number |
+| `origin_city`, `origin_country` (and `destination_*`) | `backend/app/assets/airports.csv` |
+
+A detail that cannot be found is `null`; it never fails the request. Flight hours are not shown.
+
+**Takeoff time:** `legs[].takeoff_at` (ISO 8601 UTC) comes from OryxGate `GET /pilots/{if_user_id}/flights`: the pilot's active flight that has taken off, matched to the leg by origin and destination. It is `null` otherwise, and a failed lookup never fails the request.
+
+**Takeoff deadline (`TASK-7.2`):** with two legs, `takeoff_deadline_at` (ISO 8601 UTC) is `assigned_since + takeoff_limit_hours` of the open (`unassigned` false) row in `if_ground_takeoff_monitor_state` for one of the legs' schedule IDs, the earliest if both have one. That table is what the takeoff guard enforces. It is `null` for one leg or without such a row.
+
+```json
+{
+  "linked": true,
+  "assignments": [
+    {
+      "aircraft_id": "c1f1076b-...",
+      "registration": "A7-APA",
+      "aircraft_icao": "A35K",
+      "aircraft_name": "Airbus A350-1000",
+      "livery_name": "Qatar Airways",
+      "takeoff_deadline_at": null,
+      "legs": [
+        {"schedule_id": "7df...", "callsign": "QTR101",
+         "origin_icao": "OTHH", "origin_city": "Doha", "origin_country": "QA",
+         "destination_icao": "EGLL", "destination_city": "London", "destination_country": "GB",
+         "duration_seconds": 25200}
+      ]
+    }
+  ]
+}
+```
+
+OryxGate errors return `502`, timeouts `504`. Schedules have no departure or arrival times.
+
+The backend runs no background sync against Infinite Flight: the former 60 s tracking loop is removed. Legacy on-demand endpoints (`/infinite-flight/*`, `/tracking/*`, schedule auto-sync) still call Infinite Flight directly and are due for retirement.
+
 ---
+
+**Unassigning (`POST /api/v1/fleet/{registration_or_id}/release`).** OryxGate decides; the local database is not required.
+
+1. Asks OryxGate `GET /fleet/schedules` for the airframe and keeps the schedules whose crew holds the pilot's `ifuserid`.
+2. Releases each of them through OryxGate, so both legs go.
+3. A pilot who is neither on that crew nor holds the local claim gets `403`. Another pilot's local claim also gets `403`.
+4. Local cleanup follows: the claim and bookings if the aircraft has a `live_aircraft` row, and the open takeoff monitors in either case. A missing row is not an error.
 
 ## 5. Next Steps for Planning
 
 When the UI component design system and showcase page are fully established and verified, a formal specification phase for the **OryxOps Core Backend & Oryxie Migration** will be launched, referencing the domain requirements laid out in this document.
+
+## Live Fleet overview (TASK-7.6)
+
+`GET /api/v1/fleet/live` lists every airframe (retired ones left out). Live Fleet shows them all, view only; Available Fleet shows those with `trips`.
+
+- **Live state and schedules** come from OryxGate (`/fleet/live`, `/fleet/stopped`, `/fleet/schedules`). The airport of a parked aircraft is the nearest airport (within 10 km) to its last position.
+- **Position:** on the ground it is `hub` or `away`; in the air `inbound` when the current flight ends at its hub, `outbound` when it starts there, else `enroute`. Hubs are per registration, as in Oryxie.
+- **Time on the ground:** OryxGate `on_ground_since`.
+- **Claim not yet flown:** read from `if_ground_takeoff_monitor_state`, which Oryxie's takeoff window monitor writes for every parked aircraft with a crew (6 h at a hub, 12 h elsewhere). As in Oryxie, the window starts at the later of `assigned_since` and `on_ground_since`. No row (the monitor has not seen it yet) means no time is shown. This page only reads the table.
+- **Who booked:** schedule crew from OryxGate, shown as the Crew Center callsign and name matched on the Infinite Flight user id.
+- **Departure times:** Infinite Flight schedules have none, so the takeoff deadline is the only "when".
