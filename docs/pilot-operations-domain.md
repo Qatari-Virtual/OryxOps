@@ -284,3 +284,12 @@ When the UI component design system and showcase page are fully established and 
 - **Claim not yet flown:** read from `if_ground_takeoff_monitor_state`, which Oryxie's takeoff window monitor writes for every parked aircraft with a crew (6 h at a hub, 12 h elsewhere). As in Oryxie, the window starts at the later of `assigned_since` and `on_ground_since`. No row (the monitor has not seen it yet) means no time is shown. This page only reads the table.
 - **Who booked:** schedule crew from OryxGate, shown as the Crew Center callsign and name matched on the Infinite Flight user id.
 - **Departure times:** Infinite Flight schedules have none, so the takeoff deadline is the only "when".
+
+## Fleet Tracker (TASK-7.16)
+
+- `GET /fleet/live` also gives each aircraft `latitude`, `longitude`, `altitude`, `ground_speed`, `heading`, and each flight `departure_position` and `arrival_position` as `[longitude, latitude]`.
+- `GET /fleet/paths` gives the `plan` (`[longitude, latitude]` points) of every airborne aircraft, read from OryxGate at most 5 at a time. A flight whose plan cannot be read gets an empty list. Flown trails are not read.
+- The tracker's views: `mine` has a flight crewed by the signed-in pilot, `all` is every aircraft, `available` has an open trip. The view is in the URL; without one it opens `mine` if the pilot has a flight, else `all`, and polling never changes it or moves the map.
+- One state per aircraft, first match: stopped, flying, waiting (on the ground with a crewed next flight), available (open trip), parked.
+- Clicking an aircraft on the tracker opens its card there; Live Fleet (`?aircraft=`) opens from the registration on the card. This replaces issue #150's click-through and touch behavior.
+- Aircraft with no known position are not drawn and have no list on the tracker; they are on Live Fleet.
