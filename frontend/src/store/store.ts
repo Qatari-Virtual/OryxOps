@@ -9,6 +9,7 @@ import pilotReducer from "./slices/pilotSlice";
 import discoveryReducer from "./slices/discoverySlice";
 import adminReducer from "./slices/adminSlice";
 import telemetryReducer from "./slices/telemetrySlice";
+import guardReducer from "./slices/guardSlice";
 import { oryxOpsApi } from "./api/oryxOpsApi";
 
 export const store = configureStore({
@@ -23,6 +24,7 @@ export const store = configureStore({
     discovery: discoveryReducer,
     admin: adminReducer,
     telemetry: telemetryReducer,
+    guards: guardReducer,
     [oryxOpsApi.reducerPath]: oryxOpsApi.reducer,
   },
   middleware: (getDefaultMiddleware) => getDefaultMiddleware().concat(oryxOpsApi.middleware),
