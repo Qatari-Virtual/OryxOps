@@ -30,8 +30,9 @@
 | Pilot Ready Fleet Board (`TASK-C4.1`, `/cargo`) | `frontend/src/pages/cargo/CargoFleet.tsx` | Complete |
 | Global Warehouse List & Map (`TASK-C4.2`, `/cargo/warehouse`) | `frontend/src/pages/cargo/CargoWarehouse.tsx` + `components/cargo/warehouse/*` | Complete |
 | **`C4.3–C4.7`** | **Deck Map, Bay Grid, Inspector, Manifest Sheet, Dispatch Page** | `components/cargo/*`, `pages/cargo/CargoDispatch.tsx` | Complete |
-| **`C5.1–C5.4`** | **Route Options, Manifest Hardening, Dispatch Center (`/cargo/flights/:manifestId`), My Active Flights** | See `docs/cargo-github-issues.md` | Planned |
-| **`C6.1–C6.2`** | **Oversized Even-Slot Rule & Merged UI + CSS Token Cleanup** | See `docs/cargo-github-issues.md` | In Progress |
+| **`C5.1–C5.2`** | **Route Options API, Departure Validation, Loading Lock Guards & `CARRIED_OVER` Fix** | `cargo.py`, `cargo_service.py`, `schemas/cargo.py` | Complete |
+| **`C5.3–C5.4`** | **Dispatch Center (`/cargo/flights/:manifestId`) & My Active Flights** | See `docs/cargo-github-issues.md` (#156, #157) | Ready for Dev |
+| **`C6.1–C6.2`** | **Oversized Even-Slot Rule & Merged UI + CSS Token Cleanup** | `005_cargo_v2_even_slots_check.sql`, `cargo_packing.py`, `B77FDeckMap.tsx`, `style.css` | Complete |
 
 ---
 

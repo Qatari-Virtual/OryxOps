@@ -293,7 +293,7 @@ class CargoDepartRequest(BaseModel):
 
 class CargoCompleteRequest(BaseModel):
     arrival_icao: str = Field(..., min_length=4, max_length=4)
-    landing_fpm: int | None = None
+    landing_fpm: int | None = Field(None, ge=-65535, le=65535)
     departure_pirep_id: int | None = None
     arrival_pirep_id: int | None = None
     carry_over_pallet_ids: list[str] = Field(default_factory=list)
@@ -340,6 +340,28 @@ class CargoManifestDetailOut(CargoManifestOut):
     items: list[CargoManifestItemOut] = Field(default_factory=list)
     notoc_items: list[CargoManifestItemOut] = Field(default_factory=list)
     total_weight_lbs: int = 0
+
+
+class CargoRouteOptionOut(BaseModel):
+    icao: str
+    tier: AirportTier
+    pallet_count: int = 0
+    total_weight_kg: int = 0
+    distance_nm: int | None = None
+    max_range_nm: int
+    in_range: bool = True
+    has_q_prime: bool = False
+    earliest_expiry: datetime | None = None
+    reason: str | None = None
+
+
+class CargoManifestRouteOptionsOut(BaseModel):
+    manifest_id: int
+    origin_icao: str
+    max_range_nm: int
+    recommended: list[CargoRouteOptionOut] = Field(default_factory=list)
+    hub_stops: list[CargoRouteOptionOut] = Field(default_factory=list)
+    out_of_range: list[CargoRouteOptionOut] = Field(default_factory=list)
 
 
 class CargoDeckOut(BaseModel):
