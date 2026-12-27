@@ -974,3 +974,8 @@ textarea {
     transition: none;
   }
 }
+
+/* names and codes never take the tap meant for the marker or the map */
+.maplibregl-marker:has(> .tracker-label) {
+  pointer-events: none;
+}
