@@ -78,8 +78,9 @@ export interface OpenAircraft {
   category: string;
   isStopped: boolean;
   stoppedAtTod: boolean;
-  stoppedFor: string | null;
+  stoppedSince: string | null;
   lastPilot: string | null;
+  lastPilotAvatarUrl: string | null;
   trips: OpenTrip[];
 }
 
@@ -138,8 +139,8 @@ export interface FleetAircraft {
   claimedSince: string | null;
   takeoffDeadlineAt: string | null;
   stoppedAtTod: boolean;
-  stoppedFor: string | null;
   lastPilot: string | null;
+  lastPilotAvatarUrl: string | null;
   trips: OpenTrip[];
   /** Staff only: flights still to create. Null for everyone else. */
   schedulesNeeded: number | null;
@@ -162,8 +163,8 @@ interface LiveFleetResponse {
     claimed_since?: string | null;
     takeoff_deadline_at?: string | null;
     stopped_at_tod?: boolean;
-    stopped_for?: string | null;
     last_pilot?: string | null;
+    last_pilot_avatar_url?: string | null;
     trips?: { flights_ahead?: number; legs: LegResponse[] }[];
     schedules_needed?: number | null;
     flights?: (LegResponse & {
@@ -193,8 +194,8 @@ function toLiveFleet({ aircraft }: LiveFleetResponse): FleetAircraft[] {
     category: item.category,
     schedulesNeeded: item.schedules_needed ?? null,
     stoppedAtTod: item.stopped_at_tod ?? false,
-    stoppedFor: item.stopped_for ?? null,
     lastPilot: item.last_pilot ?? null,
+    lastPilotAvatarUrl: item.last_pilot_avatar_url ?? null,
     trips: (item.trips ?? []).map((trip) => ({
       flightsAhead: trip.flights_ahead ?? 0,
       legs: trip.legs.map(toOpenLeg),

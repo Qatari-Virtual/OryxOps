@@ -1,7 +1,8 @@
 import * as React from "react";
 import { Link } from "react-router-dom";
-import { RiAlertLine, RiArrowDownSLine, RiArrowRightLine, RiCalendarScheduleLine, RiRefreshLine, RiTimerLine, RiUserLine } from "@remixicon/react";
+import { RiAlertLine, RiArrowDownSLine, RiArrowRightLine, RiCalendarScheduleLine, RiRefreshLine, RiTimerLine } from "@remixicon/react";
 
+import { PilotAvatar } from "@/components/ops/PilotAvatar";
 import { ShimmerInput } from "@/components/kokonut/shimmer-input";
 import { Airport } from "@/components/ops/Airport";
 import { LandingTimeline, Timeline, aircraftPhoto, flightPhases, formatDuration } from "@/components/ops/FlightAssignment";
@@ -122,24 +123,13 @@ function useNow(): number {
   return now;
 }
 
-/** Their IFC profile picture, or an icon when there is none to show. */
-function Avatar({ url }: { url: string | null }) {
-  const [failed, setFailed] = React.useState<string | null>(null);
-  const size = "size-6 shrink-0 rounded-full";
-  return url && url !== failed ? (
-    <img src={url} alt="" loading="lazy" referrerPolicy="no-referrer" onError={() => setFailed(url)} className={cn(size, "object-cover")} />
-  ) : (
-    <RiUserLine className={cn(size, "bg-muted p-1 text-muted-foreground")} aria-hidden="true" />
-  );
-}
-
 /** Callsign, picture, name; the signed-in pilot is just "You". */
 function PilotTag({ pilot }: { pilot: FlightPilot }) {
   const name = pilot.isYou ? "You" : (pilot.name ?? (pilot.callsign ? null : "Booked"));
   return (
     <span className={cn("flex min-w-0 items-center justify-center gap-1.5 sm:justify-end", pilot.isYou ? "text-primary" : "text-foreground")}>
       {!pilot.isYou && pilot.callsign && <span>{pilot.callsign}</span>}
-      <Avatar url={pilot.avatarUrl} />
+      <PilotAvatar url={pilot.avatarUrl} />
       {name && <span className="min-w-0 break-words">{name}</span>}
     </span>
   );
