@@ -1,6 +1,6 @@
 import * as React from "react";
 import { Link } from "react-router-dom";
-import { RiAlertLine, RiArrowDownSLine, RiArrowRightLine, RiCalendarScheduleLine, RiTimerLine } from "@remixicon/react";
+import { RiAlertLine, RiArrowDownSLine, RiArrowRightLine, RiCalendarScheduleLine, RiRefreshLine, RiTimerLine, RiUserLine } from "@remixicon/react";
 
 import { ShimmerInput } from "@/components/kokonut/shimmer-input";
 import { Airport } from "@/components/ops/Airport";
@@ -12,6 +12,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   useGetLiveFleetQuery,
+  useRefreshFleetMutation,
   type FleetAircraft,
   type FleetFlight,
   type FlightPilot,
@@ -121,8 +122,28 @@ function useNow(): number {
   return now;
 }
 
-const pilotLabel = (pilot: FlightPilot) =>
-  pilot.isYou ? "You" : [pilot.callsign, pilot.name].filter(Boolean).join(" · ") || "Booked";
+/** Their IFC profile picture, or an icon when there is none to show. */
+function Avatar({ url }: { url: string | null }) {
+  const [failed, setFailed] = React.useState<string | null>(null);
+  const size = "size-6 shrink-0 rounded-full";
+  return url && url !== failed ? (
+    <img src={url} alt="" loading="lazy" referrerPolicy="no-referrer" onError={() => setFailed(url)} className={cn(size, "object-cover")} />
+  ) : (
+    <RiUserLine className={cn(size, "bg-muted p-1 text-muted-foreground")} aria-hidden="true" />
+  );
+}
+
+/** Callsign, picture, name; the signed-in pilot is just "You". */
+function PilotTag({ pilot }: { pilot: FlightPilot }) {
+  const name = pilot.isYou ? "You" : (pilot.name ?? (pilot.callsign ? null : "Booked"));
+  return (
+    <span className={cn("flex min-w-0 items-center justify-center gap-1.5 sm:justify-end", pilot.isYou ? "text-primary" : "text-foreground")}>
+      {!pilot.isYou && pilot.callsign && <span>{pilot.callsign}</span>}
+      <Avatar url={pilot.avatarUrl} />
+      {name && <span className="min-w-0 break-words">{name}</span>}
+    </span>
+  );
+}
 
 function claimant(item: FleetAircraft): string {
   const pilot = item.flights[0]?.pilots[0];
@@ -187,7 +208,7 @@ function coming(item: FleetAircraft, sort: Sort): string | null {
 function StatusLine({ item, now }: { item: FleetAircraft; now: number }) {
   if (item.state === "stopped") {
     return (
-      <span className="flex items-center gap-1 font-semibold text-amber-600 dark:text-amber-400">
+      <span className="flex items-center gap-1 whitespace-nowrap font-semibold text-amber-600 dark:text-amber-400">
         <RiAlertLine className="size-4 shrink-0" aria-hidden="true" />
         {["Stopped at TOD", item.stoppedSince && since(item.stoppedSince, now)].filter(Boolean).join(" ")}
       </span>
@@ -221,10 +242,10 @@ function FlightRow({ flight, stopped }: { flight: FleetFlight; stopped: boolean 
     : "sm:grid-cols-[5rem_minmax(0,1fr)_auto_minmax(0,1fr)_9rem]";
 
   return (
-    <li className={`grid grid-cols-[minmax(0,1fr)_5rem_minmax(0,1fr)] items-center gap-x-1.5 py-2 tabular-nums sm:gap-x-3 ${columns}`}>
-      <span className="col-start-2 row-start-1 self-end text-center sm:col-start-1 sm:self-center sm:text-left">
-        <span className="block text-sm font-bold text-foreground sm:text-lg">{flight.flightNumber}</span>
-        {flight.current && <span className="block text-xs font-semibold text-primary">Now flying</span>}
+    <li className={`grid grid-cols-[minmax(0,1fr)_5rem_minmax(0,1fr)] items-start gap-x-1.5 py-2 tabular-nums sm:items-center sm:gap-x-3 ${columns}`}>
+      <span className="col-start-2 row-start-1 text-center sm:col-start-1 sm:text-left">
+        <span className="block text-sm font-bold leading-[18px] text-foreground sm:text-lg">{flight.flightNumber}</span>
+        {flight.current && <span className="block text-xs font-semibold leading-5 text-primary">Now flying</span>}
       </span>
       <div className="col-start-1 row-span-2 row-start-1 min-w-0 sm:col-start-2 sm:row-span-1">
         <Airport size="compact" code={flight.departure} city={flight.departureCity} country={flight.departureCountry} />
@@ -238,7 +259,7 @@ function FlightRow({ flight, stopped }: { flight: FleetFlight; stopped: boolean 
           )}
         </div>
       ) : (
-        <span className="col-start-2 row-start-2 flex w-20 flex-col items-center self-start justify-self-center text-muted-foreground sm:col-start-3 sm:row-start-1 sm:self-center">
+        <span className="col-start-2 row-start-2 flex h-5 w-20 items-center justify-center gap-1 justify-self-center text-muted-foreground sm:col-start-3 sm:row-start-1 sm:h-auto sm:flex-col sm:gap-0">
           {flight.durationSeconds !== null && (
             <span className="whitespace-nowrap text-xs font-semibold sm:text-sm">{formatDuration(flight.durationSeconds)}</span>
           )}
@@ -248,17 +269,13 @@ function FlightRow({ flight, stopped }: { flight: FleetFlight; stopped: boolean 
       <div className="col-start-3 row-span-2 row-start-1 flex min-w-0 justify-end sm:col-start-4 sm:row-span-1">
         <Airport size="compact" arrival code={flight.arrival} city={flight.arrivalCity} country={flight.arrivalCountry} />
       </div>
-      <span className="col-span-3 mt-1 text-center text-sm font-semibold sm:col-span-1 sm:col-start-5 sm:mt-0 sm:text-right">
-        {flight.pilots.length === 0 ? (
-          <span className="text-muted-foreground">Open</span>
-        ) : (
-          flight.pilots.map((pilot, index) => (
-            <span key={index} className={`block break-words ${pilot.isYou ? "text-primary" : "text-foreground"}`}>
-              {pilotLabel(pilot)}
-            </span>
-          ))
-        )}
-      </span>
+      {flight.pilots.length > 0 && (
+        <span className="col-span-3 mt-1 space-y-1 text-sm font-semibold sm:col-span-1 sm:col-start-5 sm:mt-0">
+          {flight.pilots.map((pilot, index) => (
+            <PilotTag key={index} pilot={pilot} />
+          ))}
+        </span>
+      )}
     </li>
   );
 }
@@ -324,7 +341,7 @@ function AircraftRow({ item, now, sort }: { item: FleetAircraft; now: number; so
           setOpen(!open);
           setOpened(true);
         }}
-        className="flex w-full flex-wrap items-center gap-x-3 gap-y-0.5 rounded-lg py-2 text-left focus-visible:outline-2 focus-visible:outline-ring"
+        className="relative flex w-full flex-wrap items-center gap-x-3 gap-y-0.5 rounded-lg py-2 text-left focus-visible:outline-2 focus-visible:outline-ring"
       >
         <span className="min-w-0 flex-1">
           <span className="block whitespace-nowrap text-2xl font-black leading-none tracking-tight text-foreground sm:text-3xl">
@@ -338,22 +355,22 @@ function AircraftRow({ item, now, sort }: { item: FleetAircraft; now: number; so
           {/* Without type headings the row says what it is. */}
           {sort !== "type" && <span className="block text-sm text-muted-foreground">{typeOf(item)}</span>}
         </span>
-        <span className="w-28 shrink-0 sm:w-56">
+        <span className="w-44 shrink-0 max-sm:pb-4 sm:w-56">
           {photo && <img src={photo} alt="" loading="lazy" className="w-full drop-shadow-md" />}
         </span>
         <RiArrowDownSLine
-          className={`size-5 shrink-0 text-muted-foreground transition-transform ${open ? "rotate-180" : ""}`}
+          className={`size-5 shrink-0 text-muted-foreground transition-transform max-sm:absolute max-sm:bottom-2 max-sm:right-0 ${open ? "rotate-180" : ""}`}
           aria-hidden="true"
         />
         {/* Its own line under the picture, so it has the whole width on phones. */}
         {!!item.schedulesNeeded && (
-          <span className="flex w-full items-center gap-1 text-sm font-semibold tabular-nums text-primary">
+          <span className="flex w-full items-center gap-1 text-sm font-semibold tabular-nums text-primary max-sm:pr-7">
             <RiCalendarScheduleLine className="size-4 shrink-0" aria-hidden="true" />
             {SCHEDULES_AHEAD - item.schedulesNeeded} of {SCHEDULES_AHEAD} scheduled
           </span>
         )}
         {item.claimedSince && (
-          <span className="flex w-full items-start gap-1 text-sm font-semibold text-amber-600 dark:text-amber-400">
+          <span className="flex w-full items-start gap-1 text-sm font-semibold text-amber-600 max-sm:pr-7 dark:text-amber-400">
             <RiTimerLine className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
             <span>
               {`${claimant(item)} claimed ${since(item.claimedSince, now)} ago`.trim()}
@@ -421,6 +438,8 @@ export default function LiveFleet() {
     refetchOnMountOrArgChange: true,
   });
   const now = useNow();
+  const [refresh, refreshState] = useRefreshFleetMutation();
+  const refreshing = refreshState.isLoading || (refreshState.isSuccess && fleet.isFetching);
   const [position, setPosition] = React.useState<Position>("all");
   const [status, setStatus] = React.useState<Status>("any");
   const [manufacturer, setManufacturer] = React.useState("all");
@@ -449,7 +468,31 @@ export default function LiveFleet() {
 
   return (
     <div className="mx-auto max-w-4xl space-y-4 px-4 py-6 sm:px-6 sm:py-8">
-      <h1 className="text-2xl font-extrabold tracking-tight text-foreground sm:text-3xl">Live Fleet</h1>
+      <div className="flex flex-wrap items-center gap-x-2">
+        <h1 className="text-2xl font-extrabold tracking-tight text-foreground sm:text-3xl">Live Fleet</h1>
+        {staff && (
+          <Button
+            variant="ghost"
+            size="icon"
+            aria-label="Refresh live data"
+            title="Refresh live data"
+            disabled={refreshing}
+            onClick={() => refresh()}
+          >
+            <RiRefreshLine
+              className={cn("size-5", refreshing && "animate-spin motion-reduce:animate-none")}
+              aria-hidden="true"
+            />
+          </Button>
+        )}
+        <p role="status" className="text-sm font-semibold text-muted-foreground">
+          {refreshState.isError
+            ? "Could not refresh."
+            : refreshState.data && !refreshState.data.refreshed
+              ? `Refreshed moments ago. Try again in ${refreshState.data.retryAfterSeconds}s.`
+              : ""}
+        </p>
+      </div>
 
       <Tabs variant="underline" value={position} onValueChange={(value) => setPosition(value as Position)}>
         <TabsList className="w-full justify-between sm:justify-start">
