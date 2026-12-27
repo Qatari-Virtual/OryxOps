@@ -1,12 +1,16 @@
 import { useMemo, useState } from "react";
+import { Link, useInRouterContext } from "react-router-dom";
 import {
   RiAlertLine,
+  RiExternalLinkLine,
   RiFileList3Line,
+  RiFlightTakeoffLine,
   RiPlaneLine,
   RiRefreshLine,
 } from "@remixicon/react";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 import { Card } from "@/components/ui/card";
 import {
   Select,
@@ -69,6 +73,46 @@ function landingCheckBadgeVariant(
   if (check === "FAIL") return "stopped";
   if (check === "PENDING") return "tod";
   return "outline";
+}
+
+function formatManifestDestination(manifest: {
+  origin_icao: string;
+  destination_icao: string;
+  status: ManifestStatus;
+}): string {
+  if (
+    manifest.status === "LOADING" &&
+    manifest.destination_icao === manifest.origin_icao
+  ) {
+    return "TBD";
+  }
+  return manifest.destination_icao;
+}
+
+function DispatchCenterLink({ manifestId }: { manifestId: number }) {
+  const inRouter = useInRouterContext();
+  const to = `/cargo/flights/${manifestId}`;
+  const linkClass = cn(
+    buttonVariants({ variant: "outline", size: "sm" }),
+    "w-full gap-2",
+  );
+  const content = (
+    <>
+      <RiFlightTakeoffLine size={15} aria-hidden="true" />
+      <span>Open Dispatch Center</span>
+      <RiExternalLinkLine size={14} aria-hidden="true" />
+    </>
+  );
+
+  return inRouter ? (
+    <Link to={to} className={linkClass}>
+      {content}
+    </Link>
+  ) : (
+    <a href={to} className={linkClass}>
+      {content}
+    </a>
+  );
 }
 
 function ManifestItemRow({ item }: { item: CargoManifestItemOut }) {
@@ -259,7 +303,7 @@ export default function AdminManifestsTab() {
                       </Badge>
                     </TableCell>
                     <TableCell mono className="text-xs font-semibold">
-                      {manifest.origin_icao} &rarr; {manifest.destination_icao}
+                      {manifest.origin_icao} &rarr; {formatManifestDestination(manifest)}
                     </TableCell>
                     <TableCell mono className="text-xs text-muted-foreground">
                       <div>Dep #{manifest.departure_pilot_id}</div>
@@ -330,7 +374,7 @@ export default function AdminManifestsTab() {
             </SheetTitle>
             <SheetDescription>
               {manifestDetail
-                ? `${manifestDetail.origin_icao} -> ${manifestDetail.destination_icao} (${manifestDetail.mode})`
+                ? `${manifestDetail.origin_icao} -> ${formatManifestDestination(manifestDetail)} (${manifestDetail.mode})`
                 : "Inspect frozen manifest items, special-load NOTOC declarations, and linked PIREPs."}
             </SheetDescription>
           </SheetHeader>
@@ -346,6 +390,8 @@ export default function AdminManifestsTab() {
             </p>
           ) : manifestDetail ? (
             <div className="space-y-4">
+              <DispatchCenterLink manifestId={manifestDetail.id} />
+
               <div className="grid grid-cols-2 gap-3 rounded-xl border border-border bg-muted/30 p-4 font-mono text-xs">
                 <div>
                   <div className="text-muted-foreground">Total Pallets</div>

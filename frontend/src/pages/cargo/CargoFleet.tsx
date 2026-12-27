@@ -1,5 +1,5 @@
 import * as React from "react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import {
   RiAlertLine,
   RiArrowRightLine,
@@ -7,6 +7,7 @@ import {
   RiFlightTakeoffLine,
   RiMapPin2Line,
   RiPlaneLine,
+  RiRouteLine,
   RiTimeLine,
 } from "@remixicon/react";
 
@@ -14,13 +15,15 @@ import { BentoCard, BentoGrid } from "@/components/kokonut/bento-grid";
 import { ShimmerInput } from "@/components/kokonut/shimmer-input";
 import { aircraftPhoto } from "@/components/ops/FlightAssignment";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 import { Card } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { StatusPill, type FlightStatus } from "@/components/ui/status-pill";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   useClaimCargoFleetMutation,
+  useGetCargoDeckQuery,
   useListCargoFleetQuery,
 } from "@/store/api/cargoApi";
 import { useAppSelector } from "@/store/hooks";
@@ -94,6 +97,82 @@ function FleetCardSkeleton() {
   );
 }
 
+function ActiveCargoFlightCard({ frame }: { frame: CargoFleetOut }) {
+  const { data: deck } = useGetCargoDeckQuery(frame.id);
+  const manifest = deck?.manifest;
+  if (
+    !manifest ||
+    (manifest.status !== "LOADING" &&
+      manifest.status !== "IN_FLIGHT" &&
+      manifest.status !== "AWAITING_PIREP")
+  ) {
+    return null;
+  }
+
+  const destLabel =
+    manifest.status === "LOADING" &&
+    manifest.destination_icao === manifest.origin_icao
+      ? "TBD"
+      : manifest.destination_icao;
+
+  return (
+    <Card
+      data-testid={`active-cargo-flight-${manifest.id}`}
+      className="flex flex-col gap-3 border-brand/35 bg-card p-4 sm:flex-row sm:items-center sm:justify-between"
+    >
+      <div className="space-y-1">
+        <div className="flex flex-wrap items-center gap-2">
+          <RiRouteLine size={16} className="text-brand" aria-hidden="true" />
+          <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+            My Active Cargo Flight
+          </span>
+          <Badge variant="outline" className="font-mono text-[10px]">
+            {frame.registration} &middot; {manifest.schedule_id}
+          </Badge>
+          <Badge
+            variant={manifest.status === "LOADING" ? "tod" : "airborne"}
+            className="font-mono text-[10px]"
+          >
+            {manifest.status}
+          </Badge>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-3 font-mono text-sm font-bold text-foreground">
+          <span>
+            {manifest.origin_icao} &rarr; {destLabel}
+          </span>
+          <span className="text-xs font-normal text-muted-foreground">
+            {manifest.total_pallets}{" "}
+            {manifest.total_pallets === 1 ? "pallet" : "pallets"} &middot;{" "}
+            {manifest.total_weight_kg.toLocaleString("en-US")} kg
+          </span>
+        </div>
+      </div>
+
+      <div className="flex flex-wrap items-center gap-2">
+        {manifest.status === "LOADING" && (
+          <Link
+            to={`/cargo/dispatch/${frame.id}`}
+            className={buttonVariants({ variant: "outline", size: "sm" })}
+          >
+            Edit Load Bay
+          </Link>
+        )}
+        <Link
+          to={`/cargo/flights/${manifest.id}`}
+          className={cn(
+            buttonVariants({ variant: "default", size: "sm" }),
+            "gap-1.5 bg-brand text-white hover:bg-brand-dark",
+          )}
+        >
+          <RiFlightTakeoffLine size={15} aria-hidden="true" />
+          <span>Open Dispatch Center</span>
+        </Link>
+      </div>
+    </Card>
+  );
+}
+
 export default function CargoFleet() {
   const navigate = useNavigate();
   const currentPilotId = useAppSelector((state) => state.auth.user?.id);
@@ -123,6 +202,18 @@ export default function CargoFleet() {
       live: fleet.filter((f) => f.mode === "LIVE").length,
     }),
     [fleet],
+  );
+
+  const myActiveFrames = React.useMemo(
+    () =>
+      fleet.filter(
+        (frame) =>
+          currentPilotId != null &&
+          (frame.claimed_by_pilot_id === currentPilotId ||
+            frame.claimed_by_copilot_id === currentPilotId) &&
+          (frame.status === "CLAIMED" || frame.status === "IN_FLIGHT"),
+      ),
+    [fleet, currentPilotId],
   );
 
   const photo = aircraftPhoto("B77F", "Qatar");
@@ -199,6 +290,17 @@ export default function CargoFleet() {
           icon={<RiBox3Line size={16} aria-hidden="true" />}
         />
       </BentoGrid>
+
+      {myActiveFrames.length > 0 && (
+        <section
+          aria-label="My Active Cargo Flights"
+          className="space-y-2.5"
+        >
+          {myActiveFrames.map((frame) => (
+            <ActiveCargoFlightCard key={`active-${frame.id}`} frame={frame} />
+          ))}
+        </section>
+      )}
 
       {actionError && (
         <div
