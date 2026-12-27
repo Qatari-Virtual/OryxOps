@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { useAppSelector } from "../store/hooks";
+import { isExecutive as checkIsExecutive } from "../lib/access";
 import { api } from "../api/client";
 
 export interface HandbookSection {
@@ -98,8 +99,6 @@ const DEFAULT_HANDBOOK: HandbookData = {
       content: "**Flight Operations** is where you manage everything after booking and before / during the actual flight. You must have an active booking to access most tools.\n\n### Active Booking Overview Card\nDisplays your current booked flight: route, flight number, aircraft, crew layout (Solo or Split Crew), pax count, and status (Pre-flight or Dispatched).\n\n### Step 1 — Dispatch the Flight (Departure Pilot Only)\nClick **🚀 Dispatch Flight** to:\n- Generate a dynamic **passenger manifest** (pax count) based on the airline's Global Reputation rating.\n- Unlock all active operations tools.\n- Trigger an animated **Passenger Boarding Modal**.\n\n### Step 2 — Plan Your Flight\n- **🔗 Generate SimBrief Dispatch Plan** — Opens SimBrief with your route, pax, aircraft, and flight number pre-filled.\n- **📡 Fleet Movement Broadcast** — Click **Send Webhook Status** to post a live enroute status ping to the #fleet-logs Discord channel.\n\n### Step 3 — Calculate Fuel\nEnter your flight duration (hours + minutes). The estimator calculates fuel burn using aircraft-specific hourly rates:\n- A321: 2,700 kg/hr\n- A330 / A333: 5,500 kg/hr\n- A359 / A35K: 5,800 kg/hr\n- A388: 11,500 kg/hr\n- B77W / B77L: 6,800 kg/hr\n\nClick **Copy to PIREP** to auto-fill the PIREP fuel field.\n\n### Step 4 — File PIREP (Arrival Pilot Only)\nAfter landing, fill in:\n- **Flight Duration** (actual HH:MM)\n- **Fuel Burned** (kg)\n- **Landing Smoothness** (FPM — feet per minute)\n- **Flight Diverted?** — toggle ON if you landed at an alternate airport\n- **Actual Landing Airport** (ICAO) — only shown if diverted\n\nClick **✅ File PIREP & Finish Leg** to submit and earn your QAR.\n\n### The Airline Economic Flywheel\nHigh pilot performance → increases Global Airline Rating → boosts passenger demand → increases QAR earnings for all pilots.",
       image_url: "",
       image_caption: "",
-      app_route: "/operations",
-      app_route_label: "Go to Flight Operations"
     },
     {
       id: "efb",
@@ -151,12 +150,7 @@ export default function Handbook() {
   const { sectionId } = useParams();
   const user = useAppSelector((state: any) => state.auth.user);
   
-  // Executive check: Call-sign QRV001..QRV004 or is_executive or is_admin flag
-  const isExecutive = Boolean(
-    user?.is_executive ||
-    user?.is_admin ||
-    ["QRV001", "QRV002", "QRV003", "QRV004"].includes(user?.callsign?.toUpperCase() || "")
-  );
+  const isExecutive = checkIsExecutive(user);
 
   const [data, setData] = useState<HandbookData>(DEFAULT_HANDBOOK);
   const [loading, setLoading] = useState<boolean>(true);

@@ -25,7 +25,7 @@ const airframe = {
   status: "parked",
 };
 
-const pilot = { id: 50, callsign: "QRV500", has_pilot_access: true, is_staff: false };
+const pilot = { id: 50, callsign: "QRV500", name: "Pilot", has_pilot_access: true, is_staff: false };
 const scheduler = { ...pilot, id: 52, callsign: "QRV502", is_staff: true };
 
 function flight(status: string) {
@@ -47,7 +47,7 @@ function flight(status: string) {
   };
 }
 
-function renderCalendar(user: object, status = "approved") {
+function renderCalendar(user: typeof pilot, status = "approved") {
   vi.mocked(api.get).mockImplementation(async (url: string) => {
     if (url.startsWith("/schedules?")) return [flight(status)];
     if (url.startsWith("/schedules/waves")) return [];

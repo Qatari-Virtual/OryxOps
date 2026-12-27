@@ -35,26 +35,6 @@ export interface AvailableNextSchedule {
   scheduled_arrival: string;
 }
 
-export interface AvailableAircraft {
-  aircraft_id: string | null;
-  registration: string;
-  aircraft_icao: string | null;
-  aircraft_name: string | null;
-  category: string;
-  current_airport: string | null;
-  home_base: string | null;
-  state: string | null;
-  is_on_ground: boolean | null;
-  is_stopped: boolean | null;
-  released_from_stopped: boolean;
-  next_schedule: AvailableNextSchedule | null;
-}
-
-export interface AvailableFleetResponse {
-  count: number;
-  aircraft: AvailableAircraft[];
-}
-
 export interface ClaimAirframePayload {
   aircraftId: string | number;
   schedule_id?: number | string;
@@ -94,9 +74,6 @@ interface AircraftState {
   currentAirframe: (LiveAircraft & { history?: any[] }) | null;
   specs: any | null;
   loading: boolean;
-  availableFleet: AvailableAircraft[];
-  availableLoading: boolean;
-  availableError: string | null;
   claimLoading: boolean;
   claimError: string | null;
   claimConflict: boolean;
@@ -109,9 +86,6 @@ const initialState: AircraftState = {
   currentAirframe: null,
   specs: null,
   loading: false,
-  availableFleet: [],
-  availableLoading: false,
-  availableError: null,
   claimLoading: false,
   claimError: null,
   claimConflict: false,
@@ -157,20 +131,6 @@ export const updateAirframe = createAsyncThunk(
   "aircraft/update",
   ({ id, data }: { id: number; data: any }) =>
     api.patch<LiveAircraft>(`/aircraft/${id}`, data),
-);
-
-export const fetchAvailableFleet = createAsyncThunk(
-  "aircraft/fetchAvailableFleet",
-  (params?: { category?: string; search?: string; hub?: string }) => {
-    const qs = new URLSearchParams();
-    if (params?.category) qs.set("category", params.category);
-    if (params?.search) qs.set("search", params.search);
-    if (params?.hub) qs.set("hub", params.hub);
-    const query = qs.toString();
-    return api.get<AvailableFleetResponse>(
-      `/v1/fleet/available${query ? `?${query}` : ""}`,
-    );
-  },
 );
 
 export const claimAirframe = createAsyncThunk<
@@ -230,18 +190,6 @@ const aircraftSlice = createSlice({
           state.currentAirframe.history = action.payload;
         }
       })
-      .addCase(fetchAvailableFleet.pending, (state) => {
-        state.availableLoading = true;
-        state.availableError = null;
-      })
-      .addCase(fetchAvailableFleet.fulfilled, (state, action) => {
-        state.availableLoading = false;
-        state.availableFleet = action.payload.aircraft;
-      })
-      .addCase(fetchAvailableFleet.rejected, (state, action) => {
-        state.availableLoading = false;
-        state.availableError = action.error.message ?? "Failed to load available fleet";
-      })
       .addCase(claimAirframe.pending, (state) => {
         state.claimLoading = true;
         state.claimError = null;
@@ -251,11 +199,6 @@ const aircraftSlice = createSlice({
         state.claimLoading = false;
         state.lastClaim = action.payload;
         state.claimConflict = false;
-        state.availableFleet = state.availableFleet.filter(
-          (ac) =>
-            ac.registration !== action.payload.registration &&
-            ac.aircraft_id !== action.payload.aircraft_id,
-        );
       })
       .addCase(claimAirframe.rejected, (state, action) => {
         state.claimLoading = false;

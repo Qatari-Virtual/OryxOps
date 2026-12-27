@@ -33,24 +33,17 @@ async def update_setting(
     db: AsyncSession = Depends(get_db),
     pilot: Pilot = Depends(get_current_pilot),
 ):
-    # Security authorization check
-    clean_callsign = pilot.callsign.strip().upper() if pilot.callsign else ""
-    is_exec = clean_callsign in ["QRV001", "QRV002", "QRV003", "QRV004"]
+    # Security authorization check: only the 4 global admins (QRV001–QRV004)
+    from app.core.access import is_global_admin_pilot
+
     is_rate_setting = key.startswith("econ_") or key.startswith("repu_")
-    if is_rate_setting:
-        if not is_exec:
-            raise HTTPException(status_code=403, detail="Only QRV001 to QRV004 can update rate settings")
-    else:
-        if not is_exec:
-            # Check standard admin permission
-            result = await db.execute(
-                select(Permission).where(
-                    Permission.userid == pilot.id,
-                    Permission.name == "admin",
-                ).limit(1)
-            )
-            if result.scalar_one_or_none() is None:
-                raise HTTPException(status_code=403, detail="Admin access required")
+    if not is_global_admin_pilot(pilot):
+        detail = (
+            "Only QRV001 to QRV004 can update rate settings"
+            if is_rate_setting
+            else "Admin access required (QRV001–QRV004)"
+        )
+        raise HTTPException(status_code=403, detail=detail)
 
     result = await db.execute(select(LiveSetting).where(LiveSetting.setting_key == key))
     setting = result.scalar_one_or_none()

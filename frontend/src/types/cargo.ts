@@ -67,6 +67,19 @@ export interface CargoAircraftProfileOut {
   is_active: boolean;
 }
 
+export interface CargoLiveStatusOut {
+  state: string | null;
+  is_on_ground: boolean | null;
+  is_stopped: boolean | null;
+  is_actively_flying: boolean | null;
+  pilot_username: string | null;
+  callsign: string | null;
+  session_name: string | null;
+  schedule_id: string | null;
+  schedule_origin: string | null;
+  schedule_destination: string | null;
+}
+
 export interface CargoFleetOut {
   id: number;
   registration: string;
@@ -80,6 +93,7 @@ export interface CargoFleetOut {
   claimed_at: string | null;
   claim_expires_at: string | null;
   profile: CargoAircraftProfileOut | null;
+  live_status?: CargoLiveStatusOut | null;
 }
 
 export interface CargoFleetCreate {
@@ -140,6 +154,11 @@ export interface CargoProductTierUpdate {
   notoc_code?: string | null;
   spawn_weight?: number | null;
   is_active?: boolean | null;
+}
+
+export interface CargoAssetOut {
+  filename: string;
+  image_id: string;
 }
 
 export interface CargoPalletTemplateOut {
@@ -336,6 +355,28 @@ export interface CargoManifestDetailOut extends CargoManifestOut {
   items: CargoManifestItemOut[];
   notoc_items: CargoManifestItemOut[];
   total_weight_lbs: number;
+}
+
+export interface CargoRouteOptionOut {
+  icao: string;
+  tier: AirportTier;
+  pallet_count: number;
+  total_weight_kg: number;
+  distance_nm: number | null;
+  max_range_nm: number;
+  in_range: boolean;
+  has_q_prime: boolean;
+  earliest_expiry: string | null;
+  reason: string | null;
+}
+
+export interface CargoManifestRouteOptionsOut {
+  manifest_id: number;
+  origin_icao: string;
+  max_range_nm: number;
+  recommended: CargoRouteOptionOut[];
+  hub_stops: CargoRouteOptionOut[];
+  out_of_range: CargoRouteOptionOut[];
 }
 
 export interface CargoDeckOut {
