@@ -453,6 +453,9 @@ flowchart TD
 
 ### 4.3 Application Navigation Shell (`frontend/src/components/layout/Layout.tsx`)
 
+- **City names:** shown without the airport list's bracketed district (`Paris`, not `Paris (Roissy-en-France, Val-d'Oise)`).
+- **One scrollbar:** only the content column scrolls. It is `relative`, so nothing positioned inside it can make the page scroll as well.
+
 The authenticated shell exposes only the MVP pilot views plus one staff route (`TASK-6.9`).
 
 | Label | Route | Icon | Visible to |
