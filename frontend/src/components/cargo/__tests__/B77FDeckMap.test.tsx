@@ -251,4 +251,60 @@ describe("B77FDeckMap (TASK-C4.3)", () => {
     expect(screen.getByTestId("deck-slot-MD-05")).toHaveAttribute("data-blocked", "false");
     expect(screen.getByTestId("deck-slot-MD-27")).toHaveAttribute("data-blocked", "true");
   });
+
+  it("supports armedPallet click-to-place with deck guard and cancel action", () => {
+    const onLoadPallet = vi.fn();
+    const onClearArmedPallet = vi.fn();
+    const armed = makePallet({
+      pallet_id: "Qrlive1000099",
+      id_prefix: "Qrlive",
+      tier_name: "QR Live",
+      current_slot_code: null,
+      status: "RESERVED",
+      effective_deck_rule: "MAIN_ONLY",
+    });
+
+    render(
+      <B77FDeckMap
+        deck={makeDeck([])}
+        armedPallet={armed}
+        onLoadPallet={onLoadPallet}
+        onClearArmedPallet={onClearArmedPallet}
+      />,
+    );
+
+    expect(screen.getByText(/Click an empty highlighted slot/i)).toBeInTheDocument();
+    expect(screen.getByTestId("deck-slot-LD-01")).toHaveAttribute("data-blocked", "true");
+
+    fireEvent.click(screen.getByTestId("deck-slot-LD-01"));
+    expect(onLoadPallet).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByTestId("deck-slot-MD-12"));
+    expect(onLoadPallet).toHaveBeenCalledWith("Qrlive1000099", "MD-12");
+
+    fireEvent.click(screen.getByRole("button", { name: /Cancel placement/i }));
+    expect(onClearArmedPallet).toHaveBeenCalledTimes(1);
+  });
+
+  it("turns In Hold destination counts into clickable filter chips and shows custom autoPackLabel", () => {
+    const onClickDestination = vi.fn();
+    const loaded = [
+      makePallet({ pallet_id: "P1", current_slot_code: "MD-01", destination_icao: "OTHH" }),
+      makePallet({ pallet_id: "P2", current_slot_code: "MD-02", destination_icao: "EBLG" }),
+    ];
+
+    render(
+      <B77FDeckMap
+        deck={makeDeck(loaded)}
+        activeDestinationFilter="EBLG"
+        onClickDestination={onClickDestination}
+        onAutoPack={vi.fn()}
+        autoPackLabel="Auto-Pack Reserved (4)"
+      />,
+    );
+
+    expect(screen.getByRole("button", { name: /Auto-Pack Reserved \(4\)/i })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /OTHH \(1\)/i }));
+    expect(onClickDestination).toHaveBeenCalledWith("OTHH");
+  });
 });

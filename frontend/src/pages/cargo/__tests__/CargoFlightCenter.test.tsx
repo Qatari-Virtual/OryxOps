@@ -446,8 +446,11 @@ describe("CargoFlightCenter (TASK-C5.3)", () => {
     fireEvent.change(screen.getByLabelText(/Landing Rate \(fpm\)/i), {
       target: { value: "-210" },
     });
-    fireEvent.change(screen.getByLabelText(/PIREP ID/i), {
+    fireEvent.change(screen.getByLabelText(/Departure PIREP ID/i), {
       target: { value: "9042" },
+    });
+    fireEvent.change(screen.getByLabelText(/Arrival PIREP ID/i), {
+      target: { value: "9048" },
     });
     fireEvent.click(screen.getByLabelText("Carry over Qrlive1000001"));
     fireEvent.click(screen.getByRole("button", { name: /Complete Flight & Unload/i }));
@@ -458,7 +461,7 @@ describe("CargoFlightCenter (TASK-C5.3)", () => {
         arrival_icao: "EBLG",
         landing_fpm: -210,
         departure_pirep_id: 9042,
-        arrival_pirep_id: 9042,
+        arrival_pirep_id: 9048,
         carry_over_pallet_ids: ["Qrlive1000001"],
       });
     });
@@ -498,5 +501,34 @@ describe("CargoFlightCenter (TASK-C5.3)", () => {
     expect(
       screen.queryByRole("button", { name: /Confirm Dispatch & Depart/i }),
     ).not.toBeInTheDocument();
+  });
+
+  it("hides Complete Flight & Unload form and Load Bay back button for unassigned observers", async () => {
+    const state = makeInitialState();
+    state.setManifest({
+      ...state.getManifest(),
+      destination_icao: "EBLG",
+      status: "IN_FLIGHT",
+    });
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = getRequestUrl(input);
+      if (url.endsWith("/api/cargo/manifests/10")) {
+        return jsonResponse(state.getManifest());
+      }
+      if (url.endsWith("/api/cargo/fleet/1/deck")) {
+        return jsonResponse(state.getDeck());
+      }
+      return jsonResponse({}, 404);
+    });
+
+    renderFlightCenter(999, "10");
+
+    expect(await screen.findByText(/Read-only view/i)).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /Complete Flight & Unload/i }),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Load Bay/i })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Cargo Fleet/i })).toBeInTheDocument();
   });
 });

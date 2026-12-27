@@ -24,10 +24,16 @@ export interface B77FDeckMapProps {
   deck: CargoDeckOut;
   selectedPalletId?: string | null;
   activeDragPallet?: CargoPalletOut | null;
+  armedPallet?: CargoPalletOut | null;
+  onClearArmedPallet?: () => void;
+  activeDestinationFilter?: string | null;
+  onClickDestination?: (icao: string) => void;
   onSelectPallet?: (pallet: CargoPalletOut) => void;
   onLoadPallet?: (palletId: string, slotCode: string) => void;
   onMoveSlot?: (palletId: string, toSlotCode: string) => void;
   onAutoPack?: () => void;
+  autoPackLabel?: string;
+  autoPackDisabled?: boolean;
   onClearDeck?: () => void;
   busy?: boolean;
   className?: string;
@@ -146,6 +152,7 @@ interface DeckSlotButtonProps {
   isHovered: boolean;
   blockedReason: string | null;
   hasActiveDrag: boolean;
+  isArmedMode?: boolean;
   compact?: boolean;
   mergedLabel?: string;
   style?: React.CSSProperties;
@@ -163,6 +170,7 @@ function DeckSlotButton({
   isHovered,
   blockedReason,
   hasActiveDrag,
+  isArmedMode = false,
   compact = false,
   mergedLabel,
   style,
@@ -227,7 +235,9 @@ function DeckSlotButton({
             ? "cursor-not-allowed border border-red-300/80 bg-red-50/75 text-red-500/80 dark:border-red-500/40 dark:bg-red-950/35 dark:text-red-300/80"
             : isDropHighlight
               ? "cursor-copy border-2 border-dashed border-blue-600 bg-blue-50/90 text-blue-700 ring-2 ring-blue-400/30 dark:border-blue-400 dark:bg-blue-950/50 dark:text-blue-200"
-              : "cursor-pointer border border-dashed border-slate-300 bg-white/75 text-slate-700 hover:border-blue-500 hover:bg-blue-50/70 dark:border-slate-600 dark:bg-slate-900/75 dark:text-slate-200 dark:hover:border-blue-400 dark:hover:bg-blue-950/40",
+              : isArmedMode
+                ? "cursor-pointer border-2 border-dashed border-primary/70 bg-primary/5 text-primary hover:border-primary hover:bg-primary/15"
+                : "cursor-pointer border border-dashed border-slate-300 bg-white/75 text-slate-700 hover:border-blue-500 hover:bg-blue-50/70 dark:border-slate-600 dark:bg-slate-900/75 dark:text-slate-200 dark:hover:border-blue-400 dark:hover:bg-blue-950/40",
       )}
     >
       {pallet && (pallet.is_dangerous_goods || pallet.effective_deck_rule === "MAIN_ONLY") && (
@@ -299,10 +309,16 @@ export default function B77FDeckMap({
   deck,
   selectedPalletId = null,
   activeDragPallet = null,
+  armedPallet = null,
+  onClearArmedPallet,
+  activeDestinationFilter = null,
+  onClickDestination,
   onSelectPallet,
   onLoadPallet,
   onMoveSlot,
   onAutoPack,
+  autoPackLabel,
+  autoPackDisabled = false,
   onClearDeck,
   busy = false,
   className,
@@ -323,7 +339,8 @@ export default function B77FDeckMap({
     [deck, mainSlots, lowerSlots],
   );
 
-  const draggingPallet = internalDrag?.pallet ?? activeDragPallet ?? null;
+  const draggingPallet = internalDrag?.pallet ?? activeDragPallet ?? armedPallet ?? null;
+  const isArmedMode = !internalDrag && !activeDragPallet && Boolean(armedPallet);
   const isDragMainOnly = isMainDeckRequired(draggingPallet);
 
   const totalSlots = mainSlots.length + lowerSlots.length;
@@ -524,13 +541,33 @@ export default function B77FDeckMap({
               {occupiedCount} / {totalSlots} Slots Loaded ({slotPercent}%)
             </span>
             <span className="text-border">|</span>
-            <span>
-              In Hold:{" "}
-              <strong className="font-mono text-foreground">
-                {destinationBreakdown.length > 0
-                  ? destinationBreakdown.map(([icao, count]) => `${icao} (${count})`).join(" · ")
-                  : "Empty"}
-              </strong>
+            <span className="flex flex-wrap items-center gap-1.5">
+              <span>In Hold:</span>
+              {destinationBreakdown.length > 0 ? (
+                onClickDestination ? (
+                  destinationBreakdown.map(([icao, count]) => (
+                    <button
+                      key={icao}
+                      type="button"
+                      onClick={() => onClickDestination(icao)}
+                      className={cn(
+                        "rounded-full border px-2 py-0.5 font-mono text-[10px] font-bold transition-colors",
+                        activeDestinationFilter === icao
+                          ? "border-primary bg-primary text-primary-foreground"
+                          : "border-border bg-card text-foreground hover:border-primary/40",
+                      )}
+                    >
+                      {icao} ({count})
+                    </button>
+                  ))
+                ) : (
+                  <strong className="font-mono text-foreground">
+                    {destinationBreakdown.map(([icao, count]) => `${icao} (${count})`).join(" · ")}
+                  </strong>
+                )
+              ) : (
+                <strong className="font-mono text-foreground">Empty</strong>
+              )}
             </span>
           </div>
 
@@ -541,12 +578,12 @@ export default function B77FDeckMap({
                   type="button"
                   variant="outline"
                   size="sm"
-                  disabled={busy}
+                  disabled={busy || autoPackDisabled}
                   onClick={onAutoPack}
                   className="h-7 gap-1.5 text-xs"
                 >
                   <RiMagicLine className="h-3.5 w-3.5" />
-                  <span>Auto-Pack</span>
+                  <span>{autoPackLabel ?? "Auto-Pack"}</span>
                 </Button>
               )}
               {onClearDeck && (
@@ -573,12 +610,24 @@ export default function B77FDeckMap({
                 MAIN DECK · {mainSlots.length} SLOTS · MAX HEIGHT 3.0M
               </span>
               {draggingPallet && (
-                <span className="flex items-center gap-1 text-[11px] font-semibold text-blue-600 dark:text-blue-400">
-                  {isDragMainOnly && <RiAlertLine className="h-3.5 w-3.5" />}
+                <div className="flex flex-wrap items-center gap-2 text-[11px] font-semibold text-primary">
+                  {isDragMainOnly && <RiAlertLine className="h-3.5 w-3.5" aria-hidden="true" />}
                   <span>
                     Placing {draggingPallet.pallet_id} ({draggingPallet.effective_deck_rule})
+                    {isArmedMode ? " — Click an empty highlighted slot" : ""}
                   </span>
-                </span>
+                  {isArmedMode && onClearArmedPallet && (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      onClick={onClearArmedPallet}
+                      className="h-6 px-2 text-[11px] text-muted-foreground hover:text-foreground"
+                    >
+                      Cancel placement
+                    </Button>
+                  )}
+                </div>
               )}
             </div>
 
@@ -653,6 +702,7 @@ export default function B77FDeckMap({
                           isHovered={hoveredSlot === slotCode}
                           blockedReason={getBlockedReason(slotCode)}
                           hasActiveDrag={Boolean(draggingPallet)}
+                          isArmedMode={isArmedMode}
                           onSelect={onSelectPallet}
                           onDragStartPallet={handleDragStartPallet}
                           onDragEndPallet={() => {
@@ -685,6 +735,7 @@ export default function B77FDeckMap({
                       isHovered={hoveredSlot === tailSlotCode}
                       blockedReason={getBlockedReason(tailSlotCode)}
                       hasActiveDrag={Boolean(draggingPallet)}
+                      isArmedMode={isArmedMode}
                       onSelect={onSelectPallet}
                       onDragStartPallet={handleDragStartPallet}
                       onDragEndPallet={() => {
@@ -736,6 +787,7 @@ export default function B77FDeckMap({
                             isHovered={hoveredSlot === slotCode}
                             blockedReason={getBlockedReason(slotCode)}
                             hasActiveDrag={Boolean(draggingPallet)}
+                            isArmedMode={isArmedMode}
                             onSelect={onSelectPallet}
                             onDragStartPallet={handleDragStartPallet}
                             onDragEndPallet={() => {
@@ -787,6 +839,7 @@ export default function B77FDeckMap({
                             isHovered={hoveredSlot === slotCode}
                             blockedReason={getBlockedReason(slotCode)}
                             hasActiveDrag={Boolean(draggingPallet)}
+                            isArmedMode={isArmedMode}
                             onSelect={onSelectPallet}
                             onDragStartPallet={handleDragStartPallet}
                             onDragEndPallet={() => {

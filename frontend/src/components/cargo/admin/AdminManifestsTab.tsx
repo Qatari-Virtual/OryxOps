@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { Link, useInRouterContext } from "react-router-dom";
+import { Link } from "react-router-dom";
 import {
   RiAlertLine,
   RiExternalLinkLine,
@@ -90,28 +90,18 @@ function formatManifestDestination(manifest: {
 }
 
 function DispatchCenterLink({ manifestId }: { manifestId: number }) {
-  const inRouter = useInRouterContext();
-  const to = `/cargo/flights/${manifestId}`;
-  const linkClass = cn(
-    buttonVariants({ variant: "outline", size: "sm" }),
-    "w-full gap-2",
-  );
-  const content = (
-    <>
+  return (
+    <Link
+      to={`/cargo/flights/${manifestId}`}
+      className={cn(
+        buttonVariants({ variant: "outline", size: "sm" }),
+        "w-full gap-2",
+      )}
+    >
       <RiFlightTakeoffLine size={15} aria-hidden="true" />
       <span>Open Dispatch Center</span>
       <RiExternalLinkLine size={14} aria-hidden="true" />
-    </>
-  );
-
-  return inRouter ? (
-    <Link to={to} className={linkClass}>
-      {content}
     </Link>
-  ) : (
-    <a href={to} className={linkClass}>
-      {content}
-    </a>
   );
 }
 
