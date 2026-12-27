@@ -15,6 +15,8 @@ from app.core.dependencies import get_current_pilot
 from app.schemas.telemetry import (
     ActiveScheduleData,
     FleetSchedulesData,
+    FlightPlanData,
+    MultiplayerData,
     LiveAircraft,
     LiveFleetData,
     OrganizationScheduleData,
@@ -104,7 +106,61 @@ def by_registration(response):
     return {item["registration"]: item for item in response.json()["aircraft"]}
 
 
+def get_paths(live, *, plan):
+    gate = SimpleNamespace(
+        get_live_fleet=AsyncMock(return_value=LiveFleetData(aircraft=list(live))),
+        get_flight_plan=AsyncMock(side_effect=plan),
+    )
+    app = FastAPI()
+    app.include_router(fleet_ops_router)
+    app.dependency_overrides[get_current_pilot] = lambda: SimpleNamespace(id=1, ifuserid="ME")
+    app.dependency_overrides[get_oryxgate_client] = lambda: gate
+    return TestClient(app).get("/v1/fleet/paths"), gate
+
+
 class LiveFleetTests(unittest.TestCase):
+    def test_aircraft_and_flights_have_positions_for_the_map(self):
+        moving = TelemetryData(latitude=30.0, longitude=40.0, altitude=35000, ground_speed=480, heading=310)
+        response, _ = get_live(
+            [aircraft("A7-ALA", on_ground=False, telemetry=moving)],
+            schedules=[schedule("QR1", "A7-ALA", "OTHH", "LOWW", 1)],
+        )
+
+        ac = by_registration(response)["A7-ALA"]
+        self.assertEqual(
+            (ac["latitude"], ac["longitude"], ac["altitude"], ac["ground_speed"], ac["heading"]),
+            (30.0, 40.0, 35000, 480, 310),
+        )
+        longitude, latitude = ac["flights"][0]["departure_position"]
+        self.assertAlmostEqual(longitude, 51.6, places=0)
+        self.assertAlmostEqual(latitude, 25.3, places=0)
+
+    def test_paths_cover_airborne_aircraft_and_survive_a_failed_flight(self):
+        def flying(registration, flight_id):
+            return aircraft(registration, on_ground=False, multiplayer=MultiplayerData(flight_id=flight_id))
+
+        def plan(flight_id):
+            if flight_id == "bad":
+                raise OryxGateError("gone")
+            return FlightPlanData(
+                flight_id=flight_id,
+                session_id="s",
+                items=[
+                    {"name": "A", "latitude": 3, "longitude": 4},
+                    {"name": "SID", "latitude": 0, "longitude": 0, "children": [{"name": "B", "latitude": 5, "longitude": 6}]},
+                ],
+            )
+
+        response, gate = get_paths(
+            [flying("A7-ALA", "good"), flying("A7-ALB", "bad"), aircraft("A7-ALC")], plan=plan
+        )
+
+        self.assertEqual(response.status_code, 200)
+        paths = {item["registration"]: item for item in response.json()["paths"]}
+        self.assertEqual(sorted(paths), ["A7-ALA", "A7-ALB"])
+        self.assertEqual(paths["A7-ALA"]["plan"], [[4.0, 3.0], [6.0, 5.0]])
+        self.assertEqual(paths["A7-ALB"]["plan"], [])
+
     def test_parked_aircraft_has_airport_type_and_ground_time(self):
         db = FakeAsyncDB(
             Aircraft=[SimpleNamespace(ifliveryid="liv-359", icao="A359", name="Airbus A350-900", liveryname="Qatar Airways")]
