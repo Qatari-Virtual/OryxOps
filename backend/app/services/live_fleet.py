@@ -78,6 +78,7 @@ class FleetAircraftOut(BaseModel):
     stopped_at_tod: bool = False
     stopped_for: str | None = None
     last_pilot: str | None = None
+    last_pilot_avatar_url: str | None = None
     # Each can be claimed as a whole. A stopped aircraft has its current flight only.
     trips: list[TripOut] = Field(default_factory=list)
     # For staff only: how many more flights to create
@@ -376,6 +377,7 @@ async def get_live_fleet_overview(
                 stopped_at_tod=bool(held and held.stopped_at_tod),
                 stopped_for=held.stopped_display_time if held else None,
                 last_pilot=last_pilot.username if last_pilot else None,
+                last_pilot_avatar_url=ifc_avatar_url(last_pilot.username) if last_pilot else None,
                 trips=trips,
                 schedules_needed=(
                     max(0, _SCHEDULES_AHEAD - sum(leg is not current for leg in queue)) if staff else None

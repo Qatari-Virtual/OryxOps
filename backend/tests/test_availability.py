@@ -238,6 +238,7 @@ class AvailabilityApiTests(unittest.TestCase):
         stopped = items[1]
         self.assertTrue(stopped["state"] == "stopped" and stopped["stopped_at_tod"])
         self.assertEqual((stopped["stopped_for"], stopped["last_pilot"]), ("7.0h ago", "Hamza"))
+        self.assertIn("/hamza/", stopped["last_pilot_avatar_url"])
         self.assertEqual(stopped["trips"][0]["legs"][0]["flight_number"], "QR9")
 
     def test_hides_stopped_flights_that_cannot_be_taken_over_yet_or_anymore(self):
