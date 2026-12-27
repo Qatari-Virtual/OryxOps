@@ -498,3 +498,10 @@ export const CARGO_AIRPORT_LIST: CargoAirportMeta[] = Object.values(CARGO_AIRPOR
 export function getCargoAirportMeta(icao: string): CargoAirportMeta | null {
   return CARGO_AIRPORTS[icao.toUpperCase()] ?? null;
 }
+
+/** Returns a crisp PNG country flag URL (`flagcdn.com`) for a known cargo airport ICAO. */
+export function getCargoFlagUrl(icao: string): string | null {
+  const code = getCargoAirportMeta(icao)?.country?.trim().toLowerCase();
+  if (!code || code.length !== 2) return null;
+  return `https://flagcdn.com/w40/${code}.png`;
+}

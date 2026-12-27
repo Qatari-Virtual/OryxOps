@@ -134,33 +134,28 @@ export default function PalletInspector({
   if (pallet.is_q_prime) handlingParts.push("Q-Prime (VIC)");
 
   return (
-    <Card className="flex h-full flex-col overflow-hidden">
+    <Card className="flex shrink-0 flex-col overflow-hidden">
       <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-3">
-        <CardTitle className="text-base font-bold">Pallet Inspector</CardTitle>
-        <div className="flex items-center gap-1.5">
-          <Badge variant="radar" className="font-mono text-[10px]">
-            Active Selection
-          </Badge>
-          {onClose && (
-            <button
-              type="button"
-              onClick={onClose}
-              aria-label="Close pallet inspector"
-              className="rounded-lg p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            >
-              <RiCloseLine size={16} aria-hidden="true" />
-            </button>
-          )}
-        </div>
+        <CardTitle className="text-base font-bold">Pallet Details</CardTitle>
+        {onClose && (
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close pallet inspector"
+            className="rounded-lg p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <RiCloseLine size={16} aria-hidden="true" />
+          </button>
+        )}
       </CardHeader>
 
       <CardContent className="flex flex-1 flex-col gap-4">
-        <div className="flex h-48 w-full items-center justify-center overflow-hidden rounded-xl border border-border bg-muted/40 p-3">
+        <div className="flex h-48 w-full items-center justify-center overflow-hidden rounded-xl border border-border bg-muted/25 p-2">
           {!imgError ? (
             <img
               src={getCargoAssetUrl(pallet.image_id)}
               alt={pallet.display_name}
-              className="max-h-full max-w-full object-contain drop-shadow-sm"
+              className="h-full w-full object-contain drop-shadow-sm"
               onError={() => setImgError(true)}
             />
           ) : (
@@ -205,6 +200,13 @@ export default function PalletInspector({
             <dt className="text-muted-foreground">Weight</dt>
             <dd className="font-mono font-semibold text-foreground tabular-nums">
               {pallet.weight_kg.toLocaleString()} kg
+            </dd>
+          </div>
+
+          <div className="flex items-center justify-between gap-3">
+            <dt className="text-muted-foreground">Footprint</dt>
+            <dd className="font-mono font-semibold text-foreground tabular-nums">
+              {pallet.slots_required} {pallet.slots_required === 1 ? "slot" : "slots"}
             </dd>
           </div>
 

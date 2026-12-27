@@ -274,7 +274,7 @@
     --code-text: #334155;
 
     /* ── Cargo Staging & Deck Tier Tokens ───────────────────── */
-    --cargo-bay-floor: rgba(214, 220, 226, 0.8);
+    --cargo-bay-floor: #f4f5f7;
     --cargo-progress: #7A133C;
     --cargo-tier-general-bg: #DCE8F5;
     --cargo-tier-general-border: #7BA3CC;
@@ -371,7 +371,7 @@
     --status-draft-border: #075985;
 
     /* ── Cargo Staging & Deck Tier Tokens (Dark) ────────────── */
-    --cargo-bay-floor: #1B2332;
+    --cargo-bay-floor: #161920;
     --cargo-progress: #c23867;
     --cargo-tier-general-fg: #93c5fd;
     --cargo-tier-pharma-fg: #6ee7b7;

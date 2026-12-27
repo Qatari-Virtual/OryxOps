@@ -279,7 +279,12 @@ describe("B77FDeckMap (TASK-C4.3)", () => {
     fireEvent.click(screen.getByTestId("deck-slot-LD-01"));
     expect(onLoadPallet).not.toHaveBeenCalled();
 
-    fireEvent.click(screen.getByTestId("deck-slot-MD-12"));
+    // Hovering a valid empty slot while armed shows the DROP callout pill
+    const md12 = screen.getByTestId("deck-slot-MD-12");
+    fireEvent.mouseEnter(md12);
+    expect(screen.getByText(/DROP · 12/i)).toBeInTheDocument();
+
+    fireEvent.click(md12);
     expect(onLoadPallet).toHaveBeenCalledWith("Qrlive1000099", "MD-12");
 
     fireEvent.click(screen.getByRole("button", { name: /Cancel placement/i }));
@@ -306,5 +311,41 @@ describe("B77FDeckMap (TASK-C4.3)", () => {
     expect(screen.getByRole("button", { name: /Auto-Pack Reserved \(4\)/i })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /OTHH \(1\)/i }));
     expect(onClickDestination).toHaveBeenCalledWith("OTHH");
+  });
+
+  it("switches between Split, Enlarged (zoom), and Vertical Preview modes cleanly", () => {
+    const onSelectPallet = vi.fn();
+    const loaded = [
+      makePallet({
+        pallet_id: "Qrgeneral400012",
+        current_slot_code: "MD-01",
+        destination_icao: "OTHH",
+        weight_kg: 3100,
+      }),
+    ];
+
+    render(
+      <B77FDeckMap
+        deck={makeDeck(loaded)}
+        compact
+        onSelectPallet={onSelectPallet}
+      />,
+    );
+
+    // Compact Split mode fits whole nose-to-tail plane without horizontal scroll (stripped QR prefix)
+    expect(screen.getByTestId("deck-slot-MD-01")).toHaveTextContent("General");
+
+    // Enlarged Zoom mode scrolls inside the same box height and shows full tier, destination, and weight
+    fireEvent.click(screen.getByRole("button", { name: /Zoom/i }));
+    expect(screen.getByTestId("deck-slot-MD-01")).toHaveTextContent("QR General");
+    expect(screen.getByTestId("deck-slot-MD-01")).toHaveTextContent("OTHH");
+    expect(screen.getByTestId("deck-slot-MD-01")).toHaveTextContent("3.1t");
+
+    // Vertical plane-only preview renders full pallet details & artwork
+    fireEvent.click(screen.getByRole("button", { name: /Preview/i }));
+    expect(screen.getByTestId("vertical-deck-preview")).toBeInTheDocument();
+    expect(screen.getByText(/General Air Freight/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("deck-slot-MD-01"));
+    expect(onSelectPallet).toHaveBeenCalledWith(loaded[0]);
   });
 });

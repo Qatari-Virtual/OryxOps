@@ -323,7 +323,10 @@ export default function Layout() {
             )}
           </button>
 
-          <div className="flex-1" />
+          <div
+            id="layout-header-slot"
+            className="flex flex-1 min-w-0 items-center gap-2 overflow-x-auto no-scrollbar"
+          />
           <div className="flex items-center gap-1.5 sm:gap-3">
             {pendingProposals > 0 && (
               <button
