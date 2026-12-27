@@ -11,6 +11,7 @@ import type {
   CargoLoadRequest,
   CargoManifestDetailOut,
   CargoManifestOut,
+  CargoManifestRouteOptionsOut,
   CargoMoveSlotRequest,
   CargoPalletEventOut,
   CargoPalletOut,
@@ -249,6 +250,13 @@ export const cargoApi = oryxOpsApi.injectEndpoints({
         { type: "CargoManifest", id: manifestId },
       ],
     }),
+
+    getCargoManifestRouteOptions: builder.query<CargoManifestRouteOptionsOut, number>({
+      query: (manifestId) => `/cargo/manifests/${manifestId}/route-options`,
+      providesTags: (_result, _err, manifestId) => [
+        { type: "CargoManifest", id: manifestId },
+      ],
+    }),
   }),
 });
 
@@ -272,4 +280,5 @@ export const {
   useCompleteCargoManifestMutation,
   useGetCargoManifestDetailQuery,
   useLazyGetCargoManifestDetailQuery,
+  useGetCargoManifestRouteOptionsQuery,
 } = cargoApi;

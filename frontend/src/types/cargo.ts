@@ -357,6 +357,28 @@ export interface CargoManifestDetailOut extends CargoManifestOut {
   total_weight_lbs: number;
 }
 
+export interface CargoRouteOptionOut {
+  icao: string;
+  tier: AirportTier;
+  pallet_count: number;
+  total_weight_kg: number;
+  distance_nm: number | null;
+  max_range_nm: number;
+  in_range: boolean;
+  has_q_prime: boolean;
+  earliest_expiry: string | null;
+  reason: string | null;
+}
+
+export interface CargoManifestRouteOptionsOut {
+  manifest_id: number;
+  origin_icao: string;
+  max_range_nm: number;
+  recommended: CargoRouteOptionOut[];
+  hub_stops: CargoRouteOptionOut[];
+  out_of_range: CargoRouteOptionOut[];
+}
+
 export interface CargoDeckOut {
   fleet: CargoFleetOut;
   manifest: CargoManifestOut | null;

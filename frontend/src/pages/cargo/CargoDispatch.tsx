@@ -8,6 +8,7 @@ import {
   RiCloseLine,
   RiFileList3Line,
   RiFlightLandLine,
+  RiFlightTakeoffLine,
   RiMapPin2Line,
   RiPlaneLine,
   RiRefreshLine,
@@ -529,12 +530,26 @@ export default function CargoDispatch() {
 
           <Button
             type="button"
+            variant="outline"
             size="sm"
             onClick={() => setManifestSheetOpen(true)}
-            className="gap-1.5 bg-brand text-white hover:bg-brand-dark"
+            className="gap-1.5"
           >
             <RiFileList3Line className="h-4 w-4" aria-hidden="true" />
             <span>Generate Manifest &amp; NOTOC</span>
+          </Button>
+
+          <Button
+            type="button"
+            size="sm"
+            disabled={!manifest || (!isInFlight && deck.loaded_pallets.length === 0)}
+            onClick={() => {
+              if (manifest) navigate(`/cargo/flights/${manifest.id}`);
+            }}
+            className="gap-1.5 bg-brand text-white hover:bg-brand-dark"
+          >
+            <RiFlightTakeoffLine className="h-4 w-4" aria-hidden="true" />
+            <span>Proceed to Dispatch</span>
           </Button>
         </div>
       </header>
