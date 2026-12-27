@@ -151,6 +151,11 @@ class FleetSchedulesData(OryxGateModel):
     schedules: list[OrganizationScheduleData] = Field(default_factory=list)
 
 
+class RefreshData(OryxGateModel):
+    refreshed: bool
+    retry_after_seconds: int = 0
+
+
 class ClaimAircraftData(OryxGateModel):
     aircraft_id: str
     registration: str

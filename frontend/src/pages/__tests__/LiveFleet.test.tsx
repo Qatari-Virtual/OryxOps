@@ -1,5 +1,5 @@
 import { configureStore } from "@reduxjs/toolkit";
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { Provider } from "react-redux";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
@@ -161,7 +161,8 @@ describe("Live Fleet", () => {
     const [first, second, third] = within(ala).getAllByRole("listitem");
     expect(first).toHaveTextContent(/QR183.*OTHH.*Doha.*5h 40m.*LOWW.*Vienna.*QRV001.*Sam/);
     expect(second).toHaveTextContent("You");
-    expect(third).toHaveTextContent("Open");
+    expect(third).not.toHaveTextContent("Open");
+    expect(third.querySelector("img")).toBeNull();
     expect(within(ala).getByRole("link", { name: "Claim on Available Fleet" })).toHaveAttribute("href", "/fleet?aircraft=A7-ALA");
 
     const baa = await panel("A7-BAA");
@@ -185,7 +186,7 @@ describe("Live Fleet", () => {
 
     const ahf = await panel("A7-AHF");
     open(ahf);
-    expect(within(ahf).getByText("Landing only")).toBeInTheDocument();
+    expect(within(ahf).getByText("30m to land")).toBeInTheDocument();
 
     const ala = await panel("A7-ALA");
     open(ala);
@@ -278,6 +279,56 @@ describe("Live Fleet", () => {
     expect(screen.queryByText(/of 6 scheduled/)).not.toBeInTheDocument();
     fireEvent.keyDown(screen.getByRole("combobox", { name: "Status" }), { key: "ArrowDown" });
     expect(screen.queryByRole("option", { name: "Needs schedules" })).not.toBeInTheDocument();
+  });
+
+  it("shows each pilot's picture, and an icon when it does not load", async () => {
+    mockBackend({
+      fleet: [plane("A7-PIC", { flights: [flight("QR1", ["OTHH", "Doha", "QA"], ["LOWW", "Vienna", "AT"], { pilots: [{ callsign: "QRV009", name: "Lee", avatar_url: "https://ifc.test/lee.png" }] })] })],
+    });
+    renderPage();
+    const row = await panel("A7-PIC");
+    open(row);
+
+    const item = within(row).getByRole("listitem");
+    const picture = item.querySelector("img")!;
+    expect(picture).toHaveAttribute("src", "https://ifc.test/lee.png");
+    fireEvent.error(picture);
+    expect(item.querySelector("img")).toBeNull();
+    expect(item).toHaveTextContent(/QRV009.*Lee/);
+  });
+
+  it("lets staff ask for fresh data", async () => {
+    mockBackend({ fleet: [plane("A7-ONE", { schedules_needed: 0 })] });
+    const list = vi.mocked(fetch).getMockImplementation()!;
+    let refreshed = true;
+    const calls: string[] = [];
+    vi.mocked(fetch).mockImplementation(async (input, init) => {
+      const request = input as Request;
+      calls.push(`${request.method} ${new URL(request.url).pathname}`);
+      if (request.method !== "POST") return list(input, init);
+      return new Response(JSON.stringify({ refreshed, retry_after_seconds: refreshed ? 30 : 18 }), {
+        headers: { "Content-Type": "application/json" },
+      });
+    });
+    renderPage();
+    await panel("A7-ONE");
+
+    fireEvent.click(screen.getByRole("button", { name: "Refresh live data" }));
+    await waitFor(() => expect(calls.filter((call) => call.startsWith("GET"))).toHaveLength(2));
+    expect(calls).toContain("POST /api/v1/fleet/refresh");
+    expect(screen.queryByText(/moments ago/)).not.toBeInTheDocument();
+
+    refreshed = false;
+    fireEvent.click(screen.getByRole("button", { name: "Refresh live data" }));
+    expect(await screen.findByText("Refreshed moments ago. Try again in 18s.")).toBeInTheDocument();
+  });
+
+  it("gives pilots no refresh button", async () => {
+    mockBackend();
+    renderPage();
+    await panel("A7-ALA");
+
+    expect(screen.queryByRole("button", { name: "Refresh live data" })).not.toBeInTheDocument();
   });
 
   it("filters by position, status, manufacturer and search", async () => {

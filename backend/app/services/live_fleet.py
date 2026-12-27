@@ -29,6 +29,7 @@ from app.services.availability import (
 )
 from app.services.my_assignment import AIRPORTS_CSV
 from app.services.oryxgate import OryxGateClient, calculate_great_circle_progress
+from app.services.pilot_utils import ifc_avatar_url
 from app.services.round_trips import TAKEOVER_AFTER_SECONDS, hubs_for, open_queue, round_trips
 
 # A parked aircraft further than this from any airport has no known airport.
@@ -46,6 +47,7 @@ class AirportOut(BaseModel):
 class FlightPilotOut(BaseModel):
     callsign: str | None = None
     name: str | None = None
+    avatar_url: str | None = None
     is_you: bool = False
 
 
@@ -285,6 +287,7 @@ async def get_live_fleet_overview(
                 FlightPilotOut(
                     callsign=row.callsign if row else None,
                     name=row.name if row else member.username,
+                    avatar_url=ifc_avatar_url(row.ifc if row else member.username),
                     is_you=bool(my_if_id) and if_id == my_if_id,
                 )
             )

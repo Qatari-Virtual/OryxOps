@@ -8,8 +8,9 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
-from app.core.dependencies import get_current_pilot
+from app.core.dependencies import get_current_pilot, get_current_staff
 from app.models.live_models import Pilot
+from app.schemas.telemetry import RefreshData
 from app.services.assignment import (
     ClaimAirframeRequest,
     ClaimAirframeResponse,
@@ -42,6 +43,20 @@ async def list_live_fleet(
     """Every airframe: where it is, how long for, and who holds its flights."""
     try:
         return await get_live_fleet_overview(db, oryxgate, pilot)
+    except OryxGateTimeoutError as exc:
+        raise HTTPException(status_code=status.HTTP_504_GATEWAY_TIMEOUT, detail=str(exc)) from exc
+    except OryxGateError as exc:
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
+
+
+@router.post("/refresh", response_model=RefreshData)
+async def refresh_live_fleet(
+    _staff: Pilot = Depends(get_current_staff),
+    oryxgate: OryxGateClient = Depends(get_oryxgate_client),
+) -> RefreshData:
+    """Staff only: have OryxGate read Infinite Flight again."""
+    try:
+        return await oryxgate.refresh_fleet()
     except OryxGateTimeoutError as exc:
         raise HTTPException(status_code=status.HTTP_504_GATEWAY_TIMEOUT, detail=str(exc)) from exc
     except OryxGateError as exc:
