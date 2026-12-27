@@ -20,9 +20,21 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
+import { StatusPill, type FlightStatus } from "@/components/ui/status-pill";
 import { getCargoAssetUrl } from "@/store/api/cargoApi";
 import { cn } from "@/lib/utils";
-import type { CargoDeckOut, CargoPalletOut } from "@/types/cargo";
+import type { CargoDeckOut, CargoFleetOut, CargoPalletOut } from "@/types/cargo";
+
+function deckFleetStatusPill(fleet: CargoFleetOut): {
+  status: FlightStatus;
+  label: string;
+} {
+  if (fleet.live_status?.is_stopped) return { status: "stopped", label: "STOPPED" };
+  if (fleet.status === "IN_FLIGHT") return { status: "airborne", label: "IN FLIGHT" };
+  if (fleet.status === "CLAIMED") return { status: "tod", label: "CLAIMED" };
+  if (fleet.status === "MAINTENANCE") return { status: "stopped", label: "MAINT" };
+  return { status: "parked", label: "READY" };
+}
 
 export type DeckViewMode = "compact" | "enlarged" | "preview";
 
@@ -37,6 +49,8 @@ export interface B77FDeckMapProps {
   onSelectPallet?: (pallet: CargoPalletOut) => void;
   onLoadPallet?: (palletId: string, slotCode: string) => void;
   onMoveSlot?: (palletId: string, toSlotCode: string) => void;
+  onDragStartLoadedPallet?: (pallet: CargoPalletOut) => void;
+  onDragEndLoadedPallet?: () => void;
   onAutoPack?: () => void;
   autoPackLabel?: string;
   autoPackDisabled?: boolean;
@@ -504,6 +518,8 @@ export default function B77FDeckMap({
   onSelectPallet,
   onLoadPallet,
   onMoveSlot,
+  onDragStartLoadedPallet,
+  onDragEndLoadedPallet,
   onAutoPack,
   autoPackLabel,
   autoPackDisabled = false,
@@ -611,6 +627,7 @@ export default function B77FDeckMap({
     slotCode: string,
   ) => {
     setInternalDrag({ pallet, sourceSlot: slotCode });
+    onDragStartLoadedPallet?.(pallet);
     try {
       e.dataTransfer.setData(
         "application/json",
@@ -682,6 +699,7 @@ export default function B77FDeckMap({
       : payloadPercent >= 85
         ? "bg-amber-500"
         : "bg-[var(--cargo-progress)]";
+  const compactStatusPill = deckFleetStatusPill(deck.fleet);
 
   return (
     <TooltipProvider delayDuration={150}>
@@ -711,7 +729,7 @@ export default function B77FDeckMap({
           </CardHeader>
         )}
 
-        {/* Telemetry & Action Bar */}
+        {/* Telemetry & Action Bar — C4.9 layout: left = Aircraft ID/Mode/Status, center = kg + bar + %, right = slots + views + Clear */}
         <div
           className={cn(
             "flex items-center justify-between gap-2 border-b border-border/70 bg-muted/40 text-xs",
@@ -720,87 +738,60 @@ export default function B77FDeckMap({
               : "flex-wrap px-5 py-2.5",
           )}
         >
-          <div className="flex shrink-0 items-center gap-2">
-            {compact && (
-              <RiPlaneLine className="h-3.5 w-3.5 shrink-0 text-primary" aria-hidden="true" />
-            )}
-            <span className="font-medium text-muted-foreground">
-              {!compact && "Payload Utilized: "}
-              <strong
-                data-testid="payload-kg-readout"
-                className="font-mono font-bold text-foreground tabular-nums"
-              >
-                {deck.total_weight_kg.toLocaleString("en-US")} / {maxPayloadKg.toLocaleString("en-US")} kg
-              </strong>
-              {!compact && (
-                <>
-                  {" "}
-                  <span
-                    data-testid="payload-lbs-readout"
-                    className="font-mono text-[11px] text-muted-foreground"
-                  >
-                    ({deck.total_weight_lbs.toLocaleString("en-US")} lbs)
-                  </span>
-                </>
-              )}
-            </span>
-            <Progress
-              value={deck.total_weight_kg}
-              max={maxPayloadKg}
-              className={cn("h-2", compact ? "w-20 sm:w-28" : "w-28 sm:w-40")}
-              indicatorClassName={indicatorClass}
-              aria-label="Payload utilization"
-            />
-            <span
-              data-testid="payload-percent-readout"
-              className="font-mono font-bold text-primary tabular-nums"
-            >
-              {payloadPercent}%
-            </span>
-          </div>
-
-          <div className={cn("flex items-center gap-2 text-muted-foreground", compact ? "shrink-0" : "flex-wrap gap-3")}>
-            <span data-testid="slots-loaded-readout" className="shrink-0 font-mono font-semibold text-foreground tabular-nums">
-              {compact ? `${occupiedCount}/${totalSlots}` : `${occupiedCount} / ${totalSlots} Slots Loaded (${slotPercent}%)`}
-            </span>
-            {!compact && (
-              <>
-                <span className="shrink-0 text-border">|</span>
-                <span className="flex shrink-0 items-center gap-1">
-                  <span>In Hold:</span>
-                  {destinationBreakdown.length > 0 ? (
-                    onClickDestination ? (
-                      destinationBreakdown.map(([icao, count]) => (
-                        <button
-                          key={icao}
-                          type="button"
-                          onClick={() => onClickDestination(icao)}
-                          className={cn(
-                            "rounded-full border px-2 py-0.5 font-mono text-[10px] font-bold transition-colors",
-                            activeDestinationFilter === icao
-                              ? "border-primary bg-primary text-primary-foreground"
-                              : "border-border bg-card text-foreground hover:border-primary/40",
-                          )}
-                        >
-                          {icao} ({count})
-                        </button>
-                      ))
-                    ) : (
-                      <strong className="font-mono text-foreground">
-                        {destinationBreakdown.map(([icao, count]) => `${icao} (${count})`).join(" · ")}
-                      </strong>
-                    )
-                  ) : (
-                    <strong className="font-mono text-foreground">Empty</strong>
-                  )}
+          {compact ? (
+            <>
+              {/* Left: Aircraft identity (moved down from top global header) */}
+              <div className="flex shrink-0 items-center gap-1.5">
+                <span className="font-mono text-xs font-extrabold tracking-tight text-foreground">
+                  {deck.fleet.registration}
                 </span>
-              </>
-            )}
-          </div>
+                <Badge variant="outline" className="hidden px-1.5 py-0 font-mono text-[9.5px] sm:inline-flex">
+                  {deck.fleet.type_icao}
+                </Badge>
+                <Badge
+                  variant={deck.fleet.mode === "LIVE" ? "airborne" : "burgundy"}
+                  className="hidden px-1.5 py-0 font-mono text-[9.5px] font-bold md:inline-flex"
+                >
+                  {deck.fleet.mode}
+                </Badge>
+                <StatusPill
+                  status={compactStatusPill.status}
+                  label={compactStatusPill.label}
+                  className="hidden py-0.5 text-[9.5px] xl:inline-flex"
+                />
+              </div>
 
-          {(onAutoPack || onClearDeck || onViewModeChange || compact) && (
-            <div className="flex shrink-0 items-center gap-1.5">
-              {(onViewModeChange || compact) && (
+              {/* Center: Payload kg + progress bar + % */}
+              <div className="flex shrink-0 items-center gap-2">
+                <strong
+                  data-testid="payload-kg-readout"
+                  className="font-mono text-[11.5px] font-bold text-foreground tabular-nums"
+                >
+                  {deck.total_weight_kg.toLocaleString("en-US")} / {maxPayloadKg.toLocaleString("en-US")} kg
+                </strong>
+                <Progress
+                  value={deck.total_weight_kg}
+                  max={maxPayloadKg}
+                  className="h-2 w-20 sm:w-28"
+                  indicatorClassName={indicatorClass}
+                  aria-label="Payload utilization"
+                />
+                <span
+                  data-testid="payload-percent-readout"
+                  className="font-mono text-[11.5px] font-bold text-primary tabular-nums"
+                >
+                  {payloadPercent}%
+                </span>
+              </div>
+
+              {/* Right: Slot count shifted next to view switcher & Clear */}
+              <div className="flex shrink-0 items-center gap-2">
+                <span
+                  data-testid="slots-loaded-readout"
+                  className="font-mono text-[11.5px] font-bold text-foreground tabular-nums"
+                >
+                  {occupiedCount}/{totalSlots}
+                </span>
                 <div
                   role="group"
                   aria-label="Deck view mode"
@@ -831,36 +822,155 @@ export default function B77FDeckMap({
                     </button>
                   ))}
                 </div>
-              )}
+                {onClearDeck && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    aria-label="Clear Deck"
+                    disabled={busy || deck.loaded_pallets.length === 0}
+                    onClick={onClearDeck}
+                    className="h-7 gap-1 px-2 text-xs text-red-600 hover:border-red-300 hover:bg-red-50 hover:text-red-700 dark:text-red-400 dark:hover:bg-red-950/40"
+                  >
+                    <RiDeleteBinLine className="h-3.5 w-3.5" />
+                    <span>Clear</span>
+                  </Button>
+                )}
+              </div>
+            </>
+          ) : (
+            <>
+              <div className="flex shrink-0 items-center gap-2">
+                <span className="font-medium text-muted-foreground">
+                  Payload Utilized:{" "}
+                  <strong
+                    data-testid="payload-kg-readout"
+                    className="font-mono font-bold text-foreground tabular-nums"
+                  >
+                    {deck.total_weight_kg.toLocaleString("en-US")} / {maxPayloadKg.toLocaleString("en-US")} kg
+                  </strong>{" "}
+                  <span
+                    data-testid="payload-lbs-readout"
+                    className="font-mono text-[11px] text-muted-foreground"
+                  >
+                    ({deck.total_weight_lbs.toLocaleString("en-US")} lbs)
+                  </span>
+                </span>
+                <Progress
+                  value={deck.total_weight_kg}
+                  max={maxPayloadKg}
+                  className="h-2 w-28 sm:w-40"
+                  indicatorClassName={indicatorClass}
+                  aria-label="Payload utilization"
+                />
+                <span
+                  data-testid="payload-percent-readout"
+                  className="font-mono font-bold text-primary tabular-nums"
+                >
+                  {payloadPercent}%
+                </span>
+              </div>
 
-              {onAutoPack && (
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  disabled={busy || autoPackDisabled}
-                  onClick={onAutoPack}
-                  className="h-7 gap-1.5 text-xs"
-                >
-                  <RiMagicLine className="h-3.5 w-3.5" />
-                  <span>{autoPackLabel ?? "Auto-Pack"}</span>
-                </Button>
+              <div className="flex flex-wrap items-center gap-3 text-muted-foreground">
+                <span data-testid="slots-loaded-readout" className="shrink-0 font-mono font-semibold text-foreground tabular-nums">
+                  {occupiedCount} / {totalSlots} Slots Loaded ({slotPercent}%)
+                </span>
+                <span className="shrink-0 text-border">|</span>
+                <span className="flex shrink-0 items-center gap-1">
+                  <span>In Hold:</span>
+                  {destinationBreakdown.length > 0 ? (
+                    onClickDestination ? (
+                      destinationBreakdown.map(([icao, count]) => (
+                        <button
+                          key={icao}
+                          type="button"
+                          onClick={() => onClickDestination(icao)}
+                          className={cn(
+                            "rounded-full border px-2 py-0.5 font-mono text-[10px] font-bold transition-colors",
+                            activeDestinationFilter === icao
+                              ? "border-primary bg-primary text-primary-foreground"
+                              : "border-border bg-card text-foreground hover:border-primary/40",
+                          )}
+                        >
+                          {icao} ({count})
+                        </button>
+                      ))
+                    ) : (
+                      <strong className="font-mono text-foreground">
+                        {destinationBreakdown.map(([icao, count]) => `${icao} (${count})`).join(" · ")}
+                      </strong>
+                    )
+                  ) : (
+                    <strong className="font-mono text-foreground">Empty</strong>
+                  )}
+                </span>
+              </div>
+
+              {(onAutoPack || onClearDeck || onViewModeChange) && (
+                <div className="flex shrink-0 items-center gap-1.5">
+                  {onViewModeChange && (
+                    <div
+                      role="group"
+                      aria-label="Deck view mode"
+                      className="inline-flex h-7 items-center rounded-md border border-border bg-card p-0.5"
+                    >
+                      {(
+                        [
+                          { id: "compact", label: "Split", icon: RiLayoutTopLine },
+                          { id: "enlarged", label: "Zoom", icon: RiZoomInLine },
+                          { id: "preview", label: "Preview", icon: RiLayoutColumnLine },
+                        ] as const
+                      ).map(({ id, label, icon: Icon }) => (
+                        <button
+                          key={id}
+                          type="button"
+                          aria-pressed={viewMode === id}
+                          title={`${label} view`}
+                          onClick={() => setViewMode(id)}
+                          className={cn(
+                            "inline-flex h-6 items-center gap-1 rounded px-1.5 text-[10.5px] font-semibold transition-colors",
+                            viewMode === id
+                              ? "bg-primary text-primary-foreground"
+                              : "text-muted-foreground hover:text-foreground",
+                          )}
+                        >
+                          <Icon className="h-3.5 w-3.5" aria-hidden="true" />
+                          <span className="hidden xl:inline">{label}</span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+
+                  {onAutoPack && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={busy || autoPackDisabled}
+                      onClick={onAutoPack}
+                      className="h-7 gap-1.5 text-xs"
+                    >
+                      <RiMagicLine className="h-3.5 w-3.5" />
+                      <span>{autoPackLabel ?? "Auto-Pack"}</span>
+                    </Button>
+                  )}
+                  {onClearDeck && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      aria-label="Clear Deck"
+                      disabled={busy || deck.loaded_pallets.length === 0}
+                      onClick={onClearDeck}
+                      className="h-7 gap-1 px-2 text-xs text-red-600 hover:border-red-300 hover:bg-red-50 hover:text-red-700 dark:text-red-400 dark:hover:bg-red-950/40"
+                    >
+                      <RiDeleteBinLine className="h-3.5 w-3.5" />
+                      <span>Clear Deck</span>
+                    </Button>
+                  )}
+                </div>
               )}
-              {onClearDeck && (
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  aria-label="Clear Deck"
-                  disabled={busy || deck.loaded_pallets.length === 0}
-                  onClick={onClearDeck}
-                  className="h-7 gap-1 px-2 text-xs text-red-600 hover:border-red-300 hover:bg-red-50 hover:text-red-700 dark:text-red-400 dark:hover:bg-red-950/40"
-                >
-                  <RiDeleteBinLine className="h-3.5 w-3.5" />
-                  <span>{compact ? "Clear" : "Clear Deck"}</span>
-                </Button>
-              )}
-            </div>
+            </>
           )}
         </div>
 
@@ -1011,6 +1121,7 @@ export default function B77FDeckMap({
                           onDragEndPallet={() => {
                             setInternalDrag(null);
                             setHoveredSlot(null);
+                            onDragEndLoadedPallet?.();
                           }}
                           onHoverSlot={setHoveredSlot}
                           onDropSlot={handleDropSlot}
@@ -1045,6 +1156,7 @@ export default function B77FDeckMap({
                       onDragEndPallet={() => {
                         setInternalDrag(null);
                         setHoveredSlot(null);
+                        onDragEndLoadedPallet?.();
                       }}
                       onHoverSlot={setHoveredSlot}
                       onDropSlot={handleDropSlot}
@@ -1113,6 +1225,7 @@ export default function B77FDeckMap({
                             onDragEndPallet={() => {
                               setInternalDrag(null);
                               setHoveredSlot(null);
+                              onDragEndLoadedPallet?.();
                             }}
                             onHoverSlot={setHoveredSlot}
                             onDropSlot={handleDropSlot}
@@ -1166,6 +1279,7 @@ export default function B77FDeckMap({
                             onDragEndPallet={() => {
                               setInternalDrag(null);
                               setHoveredSlot(null);
+                              onDragEndLoadedPallet?.();
                             }}
                             onHoverSlot={setHoveredSlot}
                             onDropSlot={handleDropSlot}

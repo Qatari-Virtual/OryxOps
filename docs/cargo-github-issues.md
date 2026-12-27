@@ -580,3 +580,97 @@ Remove direct hex color classes (`#6A0C2C`, `#7A133C`, `#520822`, tier colors) f
 - [ ] Zero `#...` hex literals remain in `B77FDeckMap.tsx`, `CargoDispatch.tsx`, and `WarehouseBayGrid.tsx`.
 - [ ] Light and dark themes render cleanly with Qatar Al-Annabi tokens.
 ```
+
+---
+
+## Part E — Dispatch Re-Layout, Flipped `LOAD | UNLOAD` & Pilot Ribbons (`C4.9–C4.10`, `C5.5`)
+
+### `TASK-C4.9`: Dispatch Bar Re-Layout, `[flag] City · ICAO` Badge & Flipped `LOAD | UNLOAD` View
+```markdown
+TASK-C4.9: Dispatch Bar Re-Layout, [flag] City · ICAO Badge & Flipped LOAD | UNLOAD View
+
+## Overview & Operational Context
+Free the global top header for a primary `LOAD | UNLOAD` toggle, relocate aircraft identity and payload telemetry cleanly onto the deck bar, highlight the current airport inside the cargo toolbar, and provide a physically intuitive vertically flipped `UNLOAD` view (delivery/drop area top, toolbar middle, plane bottom).
+
+## Specifications & Requirements
+- **Top Header (`CargoDispatch.tsx`):** Replace `A7-BFB B77F VIRTUAL CLAIMED OTHH` in `#layout-header-slot` with a `LOAD | UNLOAD` segmented toggle beside `← Fleet` (keeping `Release`, refresh, `Loadsheet`, and `Dispatch (N)` on the right).
+- **Deck Telemetry Bar (`B77FDeckMap.tsx`):** Remove the small plane icon; left = `A7-BFB · B77F · VIRTUAL · CLAIMED`, center = `kg` + progress bar + `%`, right = `33/37` + `Split | Zoom | Preview · Clear`.
+- **Middle Toolbar (`WarehouseBayGrid.tsx`):** Add a prominent highlighted `[flag] City · ICAO` badge (using `getCargoFlagUrl` + `getCargoAirportMeta(icao).city`) beside `Reserved` / `Available` and `Auto-Pack`.
+- **Flipped `UNLOAD` Layout:** Place the airport unloading/delivery area at the top (empty/partial drop slots + delivered pallets), toolbar in the middle (`[flag] City · ICAO`, `Deliver (N)` / `Return (N)`, `Auto-Unload`), and the B77F deck at the bottom so pilots drag cargo upward off the plane.
+- **Brand & Theme:** Pure OryxOps obsidian/light tokens (`--background`, `--card`, `--muted`, `--border`, `--primary`). Zero Unicode emojis; `@remixicon/react` only.
+
+## Dependencies
+- `TASK-C4.8` (complete, commit `6bccb14`)
+
+## Files Affected
+- `frontend/src/pages/cargo/CargoDispatch.tsx`
+- `frontend/src/components/cargo/B77FDeckMap.tsx`
+- `frontend/src/components/cargo/WarehouseBayGrid.tsx`
+- Associated Vitest suites
+
+## Acceptance Criteria (AC)
+- [ ] `LOAD | UNLOAD` sits cleanly in the global header without wrapping or overlapping on `1280px+`.
+- [ ] `UNLOAD` flips the vertical stack so the plane renders at the bottom and drop area renders at the top.
+- [ ] `[flag] City · ICAO` renders cleanly in the middle toolbar with graceful fallback when flag image fails.
+- [ ] `npm test` and `npx tsc --noEmit` pass with zero errors.
+```
+
+### `TASK-C4.10`: Pilot Callsign & Avatar Enrichment for `HELD` / `DELIVERED` Ribbons
+```markdown
+TASK-C4.10: Pilot Callsign & Avatar Enrichment for HELD / DELIVERED Ribbons
+
+## Overview & Operational Context
+Currently `CargoPalletOut` only returns `reserved_by_pilot_id: int | None` (no callsign, avatar URL, or delivered-by pilot fields). Add a batched lookup so pallet cards can display a compact `HELD` or `DELIVERED` ribbon showing the pilot's avatar (with initials/icon fallback).
+
+## Specifications & Requirements
+- **Backend (`schemas/cargo.py`, `cargo_service.py`):** Add optional fields on `CargoPalletOut`:
+  - `reserved_by_callsign: str | None = None`
+  - `reserved_by_avatar_url: str | None = None`
+  - `delivered_by_pilot_id: int | None = None`
+  - `delivered_by_callsign: str | None = None`
+  - `delivered_by_avatar_url: str | None = None`
+- Batch-resolve pilot records in a single query per response (no N+1). Source `delivered_by_pilot_id` from the latest `DELIVERED` event in `cargo_v2_pallet_events`.
+- **Frontend (`types/cargo.ts`, `WarehouseBayGrid.tsx`):** Render a subtle compact ribbon/strip on `HELD` and `DELIVERED` cards showing the 20px circular pilot avatar (initials/icon fallback if missing) + callsign without obscuring the crate artwork.
+- **Brand & Theme:** Zero Unicode emojis; `@remixicon/react` only.
+
+## Dependencies
+- `TASK-C4.8`
+
+## Files Affected
+- `backend/app/schemas/cargo.py`
+- `backend/app/services/cargo_service.py`
+- `frontend/src/types/cargo.ts`
+- `frontend/src/components/cargo/WarehouseBayGrid.tsx`
+
+## Acceptance Criteria (AC)
+- [ ] Responses include callsign/avatar fields with zero N+1 queries.
+- [ ] Cards degrade gracefully to initials/icon when a pilot has no avatar URL.
+- [ ] `pytest` + `npm test` + `npx tsc --noEmit` pass with zero errors.
+```
+
+### `TASK-C5.5`: Arrival `UNLOAD` Staging & Delivery Confirmation Flow
+```markdown
+TASK-C5.5: Arrival UNLOAD Staging & Delivery Confirmation Flow
+
+## Overview & Operational Context
+In the backend, unloading before takeoff (`POST /fleet/{id}/unload-to-warehouse`) simply returns cargo to the origin warehouse, whereas real delivery (`DELIVERED` / `DROPPED_OPEN` / `CARRIED_OVER` + `landing_fpm` check) happens in `POST /manifests/{id}/complete`. Separate both states clearly in the flipped `UNLOAD` view so pilots can drag cargo off safely and confirm delivery intentionally.
+
+## Specifications & Requirements
+- **While `CLAIMED` / `LOADING` (at origin):** `UNLOAD` shows `Return (N)` / `Unload All` calling `unload-to-warehouse` (never labeled `Deliver`).
+- **While `IN_FLIGHT` / `AWAITING_PIREP` (on arrival):** Auto-default the header toggle to `UNLOAD`, stage unloaded/dropped pallets and `carry_over_pallet_ids` locally, provide `Auto-Unload` for matching-destination cargo, and commit via a single `Confirm Delivery (N)` action calling `POST /manifests/{id}/complete`.
+- **Safety:** Dragging a pallet off before clicking `Confirm Delivery` is reversible and does not trigger premature `DELIVERED` transitions or clear the fleet claim.
+- **Brand & Theme:** Pure OryxOps tokens, zero Unicode emojis, `@remixicon/react` only.
+
+## Dependencies
+- `TASK-C4.9`, `TASK-C5.2`
+
+## Files Affected
+- `frontend/src/pages/cargo/CargoDispatch.tsx`
+- `frontend/src/pages/cargo/CargoFlightCenter.tsx`
+- `backend/app/services/cargo_service.py` (if exposing staged arrival summary / delivered-by feed)
+
+## Acceptance Criteria (AC)
+- [ ] Pre-takeoff `UNLOAD` returns cargo to origin warehouse without marking pallets `DELIVERED`.
+- [ ] Arrival `UNLOAD` stages deliveries, short drops, and carry-overs before calling `complete_manifest`.
+- [ ] `pytest` + `npm test` + `npx tsc --noEmit` pass with zero errors.
+```

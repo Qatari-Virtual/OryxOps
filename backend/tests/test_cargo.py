@@ -390,6 +390,43 @@ class TestCargoRouteAndLifecycleGuards(unittest.TestCase):
         self.assertEqual([h["icao"] for h in out["hub_stops"]], ["EDDF"])
         self.assertEqual([o["icao"] for o in out["out_of_range"]], ["KLAX"])
 
+    def test_enrich_pallets_with_pilots_batches_reserved_and_delivered(self):
+        from unittest.mock import AsyncMock
+        from app.services.cargo_service import enrich_pallets_with_pilots
+
+        class _Res:
+            def __init__(self, items):
+                self._items = items
+            def all(self):
+                return list(self._items)
+            def scalars(self):
+                return self
+
+        p1 = {"pallet_id": "HELD-1", "status": "RESERVED", "reserved_by_pilot_id": 5, "delivered_by_pilot_id": None}
+        p2 = {"pallet_id": "DEL-1", "status": "DELIVERED", "reserved_by_pilot_id": None, "delivered_by_pilot_id": None}
+        p3 = {"pallet_id": "OPEN-1", "status": "OPEN", "reserved_by_pilot_id": None, "delivered_by_pilot_id": None}
+
+        cargo_db = AsyncMock()
+        # Latest event wins when sorted desc
+        cargo_db.execute = AsyncMock(return_value=_Res([("DEL-1", 9), ("DEL-1", 3)]))
+
+        main_db = AsyncMock()
+        pilots = [
+            SimpleNamespace(id=5, callsign="QRV005", name="Manager Five", ifc="https://community.infiniteflight.com/u/TestUserFive/summary"),
+            SimpleNamespace(id=9, callsign="QRV009", name="Captain Nine", ifc=None),
+        ]
+        main_db.execute = AsyncMock(return_value=_Res(pilots))
+
+        out = asyncio.run(enrich_pallets_with_pilots(cargo_db, main_db, [p1, p2, p3]))
+        self.assertEqual(cargo_db.execute.await_count, 1)
+        self.assertEqual(main_db.execute.await_count, 1)
+        self.assertEqual(out[0]["reserved_by_callsign"], "QRV005")
+        self.assertIn("testuserfive", out[0]["reserved_by_avatar"])
+        self.assertEqual(out[1]["delivered_by_pilot_id"], 9)
+        self.assertEqual(out[1]["delivered_by_callsign"], "QRV009")
+        self.assertIn("dicebear.com", out[1]["delivered_by_avatar"])
+        self.assertIsNone(out[2].get("reserved_by_callsign"))
+
 
 if __name__ == "__main__":
     unittest.main()

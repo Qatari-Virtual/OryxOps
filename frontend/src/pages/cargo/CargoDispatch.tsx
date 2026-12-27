@@ -7,11 +7,11 @@ import {
   RiBox3Line,
   RiCheckLine,
   RiCloseLine,
+  RiDownloadLine,
   RiFileList3Line,
   RiFlightLandLine,
   RiFlightTakeoffLine,
-  RiMapPin2Line,
-  RiPlaneLine,
+  RiMagicLine,
   RiRefreshLine,
   RiTimeLine,
   RiUploadLine,
@@ -19,7 +19,10 @@ import {
 import B77FDeckMap, { type DeckViewMode } from "@/components/cargo/B77FDeckMap";
 import ManifestNotocSheet from "@/components/cargo/ManifestNotocSheet";
 import PalletInspector from "@/components/cargo/PalletInspector";
-import WarehouseBayGrid from "@/components/cargo/WarehouseBayGrid";
+import WarehouseBayGrid, {
+  AirportLocationBadge,
+  PilotRibbon,
+} from "@/components/cargo/WarehouseBayGrid";
 import { HoldToConfirmButton } from "@/components/kokonut/hold-to-confirm";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -32,7 +35,6 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet";
 import { Skeleton } from "@/components/ui/skeleton";
-import { StatusPill, type FlightStatus } from "@/components/ui/status-pill";
 import {
   formatExpiryCountdown,
   getBatchOwnershipCounts,
@@ -55,10 +57,13 @@ import {
   useUnloadCargoToWarehouseMutation,
 } from "@/store/api/cargoApi";
 import { useAppSelector } from "@/store/hooks";
-import type { CargoFleetOut, CargoPalletOut } from "@/types/cargo";
+import type { CargoPalletOut } from "@/types/cargo";
 
 const WAREHOUSE_PAGE_SIZE = 100;
 const MAX_WAREHOUSE_PAGES = 5;
+const MAX_LOAD_REQUEST_ITEMS = 37;
+
+type DispatchOpMode = "load" | "unload";
 
 function formatDispatchError(error: unknown, fallback: string): string {
   const err = error as {
@@ -92,17 +97,6 @@ function formatClaimCountdown(iso: string | null, status: string): string {
   return `${hours}h ${String(mins).padStart(2, "0")}m`;
 }
 
-function fleetStatusPill(fleet: CargoFleetOut): {
-  status: FlightStatus;
-  label: string;
-} {
-  if (fleet.live_status?.is_stopped) return { status: "stopped", label: "STOPPED" };
-  if (fleet.status === "IN_FLIGHT") return { status: "airborne", label: "IN FLIGHT" };
-  if (fleet.status === "CLAIMED") return { status: "tod", label: "CLAIMED" };
-  if (fleet.status === "MAINTENANCE") return { status: "stopped", label: "MAINT" };
-  return { status: "parked", label: "READY" };
-}
-
 function DispatchSkeleton() {
   return (
     <div className="space-y-3 px-4 py-4 sm:px-5">
@@ -115,6 +109,73 @@ function DispatchSkeleton() {
         <Skeleton className="h-64 rounded-xl" />
       </div>
     </div>
+  );
+}
+
+function DeliveredMiniCard({
+  pallet,
+  onSelect,
+}: {
+  pallet: CargoPalletOut;
+  onSelect: (p: CargoPalletOut) => void;
+}) {
+  const [imgErr, setImgErr] = React.useState(false);
+  const [flagErr, setFlagErr] = React.useState(false);
+  const flagUrl = getCargoFlagUrl(pallet.destination_icao);
+
+  return (
+    <Card
+      role="button"
+      tabIndex={0}
+      onClick={() => onSelect(pallet)}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          onSelect(pallet);
+        }
+      }}
+      className="group cursor-pointer overflow-hidden border border-border bg-card transition-colors hover:border-emerald-500/50"
+    >
+      <div className="relative flex h-[92px] w-full items-center justify-center overflow-hidden p-1">
+        {!imgErr ? (
+          <img
+            src={getCargoAssetUrl(pallet.image_id)}
+            alt={pallet.display_name}
+            className="h-full w-full object-contain drop-shadow-sm transition-transform duration-150 group-hover:scale-[1.04]"
+            onError={() => setImgErr(true)}
+          />
+        ) : (
+          <RiBox3Line size={28} className="text-muted-foreground" aria-hidden="true" />
+        )}
+        <PilotRibbon
+          label="DELIVERED"
+          callsign={pallet.delivered_by_callsign}
+          avatarUrl={pallet.delivered_by_avatar}
+          tone="emerald"
+        />
+      </div>
+      <div className="space-y-0.5 px-2.5 pt-1 pb-2">
+        <div className="flex items-center justify-between gap-1.5">
+          <span className="truncate font-mono text-[9.5px] font-bold text-muted-foreground uppercase">
+            {pallet.tier_name}
+          </span>
+          <span className="inline-flex shrink-0 items-center gap-1 rounded border border-emerald-500/35 bg-emerald-500/10 px-1.5 py-0.5 font-mono text-[10px] font-extrabold leading-none text-foreground">
+            {flagUrl && !flagErr && (
+              <img
+                src={flagUrl}
+                alt={pallet.destination_icao}
+                className="h-2.5 w-3.5 rounded-[2px] object-cover"
+                onError={() => setFlagErr(true)}
+              />
+            )}
+            <span>{pallet.destination_icao}</span>
+          </span>
+        </div>
+        <p className="truncate text-[12px] font-semibold text-foreground" title={pallet.display_name}>
+          {pallet.display_name}
+        </p>
+      </div>
+    </Card>
   );
 }
 
@@ -159,6 +220,19 @@ export default function CargoDispatch() {
     { skip: !currentAirportIcao },
   );
 
+  const {
+    data: deliveredData,
+    refetch: refetchDelivered,
+  } = useListWarehousePalletsQuery(
+    {
+      current_icao: currentAirportIcao,
+      status: "DELIVERED",
+      page: 1,
+      page_size: 30,
+    },
+    { skip: !currentAirportIcao },
+  );
+
   const [triggerListWarehousePage] = useLazyListWarehousePalletsQuery();
 
   const [extraPagesState, setExtraPagesState] = React.useState<{
@@ -172,7 +246,6 @@ export default function CargoDispatch() {
     return `${currentAirportIcao}:${warehouseData.total}:${warehouseData.items.map((p) => p.pallet_id).join(",")}`;
   }, [currentAirportIcao, warehouseData]);
 
-  // Automatically fetch pages 2..N when an airport warehouse exceeds 100 pallets (e.g. OTHH HUB)
   React.useEffect(() => {
     if (!warehouseData || !currentAirportIcao) return;
     if (warehouseData.total <= warehouseData.items.length) return;
@@ -230,6 +303,7 @@ export default function CargoDispatch() {
     return merged;
   }, [warehouseData?.items, extraPagesState, page1Key]);
 
+  const deliveredPallets = deliveredData?.items ?? [];
   const isLoadingMorePages =
     extraPagesState.key === page1Key && extraPagesState.loading;
 
@@ -247,16 +321,18 @@ export default function CargoDispatch() {
   const [unloadCargoToWarehouse, { isLoading: isUnloading }] =
     useUnloadCargoToWarehouseMutation();
 
+  const [opMode, setOpMode] = React.useState<DispatchOpMode>("load");
   const [selectedPalletId, setSelectedPalletId] = React.useState<string | null>(null);
   const [inspectedBatch, setInspectedBatch] = React.useState<WarehouseBatch | null>(null);
   const [deckViewMode, setDeckViewMode] = React.useState<DeckViewMode>("compact");
   const [activeDragPallet, setActiveDragPallet] = React.useState<CargoPalletOut | null>(null);
+  const [unloadDropActive, setUnloadDropActive] = React.useState(false);
   const [errorBanner, setErrorBanner] = React.useState<string | null>(null);
   const [statusNotice, setStatusNotice] = React.useState<string | null>(null);
 
   const allVisiblePallets = React.useMemo(
-    () => [...(deck?.loaded_pallets ?? []), ...warehousePallets],
-    [deck?.loaded_pallets, warehousePallets],
+    () => [...(deck?.loaded_pallets ?? []), ...warehousePallets, ...deliveredPallets],
+    [deck?.loaded_pallets, warehousePallets, deliveredPallets],
   );
 
   const selectedPallet = React.useMemo(
@@ -264,7 +340,6 @@ export default function CargoDispatch() {
     [allVisiblePallets, selectedPalletId],
   );
 
-  // Keep inspected batch pallets synchronized after load/unload mutations
   const activeBatchPallets = React.useMemo(() => {
     if (!inspectedBatch) return [];
     const ids = new Set(inspectedBatch.pallets.map((p) => p.pallet_id));
@@ -316,14 +391,33 @@ export default function CargoDispatch() {
     if (palletIds.length === 0) return;
     setErrorBanner(null);
     setStatusNotice(null);
+
+    // Respect backend `max_length=37` limit and remaining free deck slots
+    const totalSlots =
+      (deck?.main_deck_slots.length ?? 27) + (deck?.lower_deck_slots.length ?? 10);
+    const usedSlots = (deck?.loaded_pallets ?? []).reduce(
+      (sum, p) => sum + Math.max(1, p.slots_required || 1),
+      0,
+    );
+    const freeSlots = Math.max(0, totalSlots - usedSlots);
+    const limit = Math.min(MAX_LOAD_REQUEST_ITEMS, freeSlots > 0 ? freeSlots : MAX_LOAD_REQUEST_ITEMS);
+    const cappedIds = palletIds.slice(0, limit);
+
+    if (freeSlots === 0 && deck && deck.loaded_pallets.length > 0) {
+      setErrorBanner("No free deck slots remaining. Unload cargo before packing more.");
+      return;
+    }
+
     try {
       await loadCargoOntoDeck({
         fleetId,
-        items: palletIds.map((pallet_id) => ({ pallet_id })),
+        items: cappedIds.map((pallet_id) => ({ pallet_id })),
         auto_pack: true,
       }).unwrap();
+      const extraNote =
+        palletIds.length > cappedIds.length ? ` (capped to ${cappedIds.length} available slots)` : "";
       setStatusNotice(
-        `Loaded ${palletIds.length} ${palletIds.length === 1 ? "pallet" : "pallets"} onto deck.`,
+        `Loaded ${cappedIds.length} ${cappedIds.length === 1 ? "pallet" : "pallets"} onto deck${extraNote}.`,
       );
     } catch (err) {
       setErrorBanner(formatDispatchError(err, "Could not load the selected pallets."));
@@ -360,13 +454,38 @@ export default function CargoDispatch() {
       setStatusNotice(
         palletIds.length === 1
           ? `Returned ${palletIds[0]} to ${currentAirportIcao}.`
-          : `Cleared ${palletIds.length} pallets back to ${currentAirportIcao}.`,
+          : `Returned ${palletIds.length} pallets to ${currentAirportIcao}.`,
       );
     } catch (err) {
       setErrorBanner(
         formatDispatchError(err, "Could not unload selected cargo back to warehouse."),
       );
     }
+  };
+
+  const handleDropToUnloadZone = (e: React.DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    setUnloadDropActive(false);
+    let palletId = activeDragPallet?.pallet_id ?? null;
+    if (!palletId) {
+      try {
+        const rawJson = e.dataTransfer.getData("application/json");
+        if (rawJson) {
+          const parsed = JSON.parse(rawJson) as { palletId?: string };
+          if (parsed.palletId) palletId = parsed.palletId;
+        } else {
+          palletId = e.dataTransfer.getData("text/plain") || null;
+        }
+      } catch {
+        // Ignore synthetic event errors
+      }
+    }
+    if (!palletId) return;
+    if (isInFlight) {
+      if (deck?.manifest) navigate(`/cargo/flights/${deck.manifest.id}`);
+      return;
+    }
+    void handleUnloadToWarehouse([palletId]);
   };
 
   const handleClaim = async () => {
@@ -428,11 +547,10 @@ export default function CargoDispatch() {
   }
 
   const { fleet, manifest } = deck;
-  const pill = fleetStatusPill(fleet);
   const claimCountdown = formatClaimCountdown(fleet.claim_expires_at, fleet.status);
   const loadedCount = deck.loaded_pallets.length;
 
-  // Compact single-line header bar — portaled into Layout's top header when available
+  // Global top header bar: clean LOAD | UNLOAD toggle + actions (zero aircraft clutter / clipping)
   const headerBarContent = (
     <div className="flex w-full min-w-0 items-center justify-between gap-2 whitespace-nowrap">
       <div className="flex min-w-0 flex-1 items-center gap-2 overflow-hidden">
@@ -449,30 +567,46 @@ export default function CargoDispatch() {
 
         <div className="h-4 w-px shrink-0 bg-border" />
 
-        <RiPlaneLine className="hidden h-4 w-4 shrink-0 text-primary sm:block" aria-hidden="true" />
-        <span className="shrink-0 font-mono text-sm font-extrabold tracking-tight text-foreground">
-          {fleet.registration}
-        </span>
-        <Badge variant="outline" className="hidden shrink-0 font-mono text-[10px] md:inline-flex">
-          {fleet.type_icao}
-        </Badge>
-        <Badge
-          variant={fleet.mode === "LIVE" ? "airborne" : "burgundy"}
-          className="hidden shrink-0 font-mono text-[10px] font-bold sm:inline-flex"
+        {/* Primary LOAD | UNLOAD toggle */}
+        <div
+          role="group"
+          aria-label="Cargo operation mode"
+          className="inline-flex h-8 shrink-0 items-center rounded-lg border border-border bg-muted/60 p-0.5"
         >
-          {fleet.mode}
-        </Badge>
-        <StatusPill status={pill.status} label={pill.label} className="hidden shrink-0 xl:inline-flex" />
-
-        <span className="hidden shrink-0 items-center gap-1 rounded-md border border-border bg-muted/50 px-2 py-0.5 font-mono text-[11px] font-bold text-foreground md:inline-flex">
-          <RiMapPin2Line className="h-3 w-3 text-primary" aria-hidden="true" />
-          {fleet.current_icao}
-        </span>
+          <button
+            type="button"
+            aria-pressed={opMode === "load"}
+            onClick={() => setOpMode("load")}
+            className={cn(
+              "inline-flex h-7 items-center gap-1.5 rounded-md px-3 text-xs font-extrabold tracking-wide uppercase transition-colors",
+              opMode === "load"
+                ? "bg-primary text-primary-foreground shadow-xs"
+                : "text-muted-foreground hover:text-foreground",
+            )}
+          >
+            <RiUploadLine className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>Load</span>
+          </button>
+          <button
+            type="button"
+            aria-pressed={opMode === "unload"}
+            onClick={() => setOpMode("unload")}
+            className={cn(
+              "inline-flex h-7 items-center gap-1.5 rounded-md px-3 text-xs font-extrabold tracking-wide uppercase transition-colors",
+              opMode === "unload"
+                ? "bg-primary text-primary-foreground shadow-xs"
+                : "text-muted-foreground hover:text-foreground",
+            )}
+          >
+            <RiDownloadLine className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>Unload</span>
+          </button>
+        </div>
 
         <span
           title={`Claim status: ${claimCountdown}`}
           className={cn(
-            "hidden shrink-0 items-center gap-1 font-mono text-[11px] 2xl:inline-flex",
+            "hidden shrink-0 items-center gap-1 font-mono text-[11px] xl:inline-flex",
             claimCountdown === "Expired" ? "text-destructive" : "text-muted-foreground",
           )}
         >
@@ -516,6 +650,7 @@ export default function CargoDispatch() {
           onClick={() => {
             void refetchDeck();
             void refetchWarehouse();
+            void refetchDelivered();
           }}
           disabled={warehouseFetching || deckBusy}
           className="h-8 w-8 px-0"
@@ -551,6 +686,35 @@ export default function CargoDispatch() {
     </div>
   );
 
+  const deckElement = (
+    <B77FDeckMap
+      compact
+      viewMode={deckViewMode}
+      onViewModeChange={setDeckViewMode}
+      deck={deck}
+      selectedPalletId={selectedPalletId}
+      activeDragPallet={activeDragPallet}
+      onSelectPallet={(pallet) => {
+        setInspectedBatch(null);
+        setSelectedPalletId(pallet.pallet_id);
+      }}
+      onLoadPallet={(palletId, slotCode) => {
+        if (!isInFlight) void handleLoadSingle(palletId, slotCode);
+      }}
+      onMoveSlot={(palletId, toSlotCode) => {
+        if (!isInFlight) void handleMoveSlot(palletId, toSlotCode);
+      }}
+      onDragStartLoadedPallet={(pallet) => setActiveDragPallet(pallet)}
+      onDragEndLoadedPallet={() => setActiveDragPallet(null)}
+      onClearDeck={
+        isInFlight
+          ? undefined
+          : () => void handleUnloadToWarehouse(deck.loaded_pallets.map((p) => p.pallet_id))
+      }
+      busy={deckBusy}
+    />
+  );
+
   const inspectorFooter =
     selectedPallet?.status === "IN_PLANE" && !isInFlight ? (
       <Button
@@ -573,7 +737,6 @@ export default function CargoDispatch() {
         deckViewMode !== "preview" && "lg:h-[calc(100vh-3.5rem)] lg:overflow-hidden",
       )}
     >
-      {/* Global header portal when inside Layout, inline fallback in isolated views/tests */}
       {headerSlot
         ? createPortal(headerBarContent, headerSlot)
         : (
@@ -582,134 +745,214 @@ export default function CargoDispatch() {
           </header>
         )}
 
-      {/* Pinned Top Section: Alerts + In-Flight Banner + Aircraft Load Bay */}
-      <div className="shrink-0 space-y-2.5">
-        {errorBanner && (
-          <div
-            role="alert"
-            className="flex items-center justify-between gap-3 rounded-xl border border-destructive/40 bg-destructive/10 px-3.5 py-2 text-xs text-destructive"
-          >
-            <div className="flex items-center gap-2">
-              <RiAlertLine className="h-4 w-4 shrink-0" aria-hidden="true" />
-              <span>{errorBanner}</span>
-            </div>
-            <button
-              type="button"
-              onClick={() => setErrorBanner(null)}
-              aria-label="Dismiss error"
-              className="rounded p-0.5 hover:bg-destructive/15"
+      {/* Alerts / Active In-Flight Notice */}
+      {(errorBanner || statusNotice || (isInFlight && manifest)) && (
+        <div className="shrink-0 space-y-2">
+          {errorBanner && (
+            <div
+              role="alert"
+              className="flex items-center justify-between gap-3 rounded-xl border border-destructive/40 bg-destructive/10 px-3.5 py-2 text-xs text-destructive"
             >
-              <RiCloseLine className="h-4 w-4" />
-            </button>
-          </div>
-        )}
-
-        {statusNotice && (
-          <div className="flex items-center justify-between gap-2 rounded-lg border border-border bg-muted/40 px-3 py-1.5 text-xs text-muted-foreground">
-            <span>{statusNotice}</span>
-            <button
-              type="button"
-              onClick={() => setStatusNotice(null)}
-              aria-label="Dismiss notice"
-              className="rounded p-0.5 hover:text-foreground"
-            >
-              <RiCloseLine className="h-3.5 w-3.5" />
-            </button>
-          </div>
-        )}
-
-        {isInFlight && manifest && (
-          <Card className="border-primary/40 bg-card">
-            <CardContent className="flex flex-col gap-2.5 p-3 sm:flex-row sm:items-center sm:justify-between">
               <div className="flex items-center gap-2">
-                <RiFlightLandLine className="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
-                <p className="text-xs font-bold uppercase tracking-wide text-foreground">
-                  Active Flight ({manifest.origin_icao} &rarr; {manifest.destination_icao})
-                </p>
-                <Badge variant="airborne" className="font-mono text-[10px]">
-                  {manifest.status}
-                </Badge>
+                <RiAlertLine className="h-4 w-4 shrink-0" aria-hidden="true" />
+                <span>{errorBanner}</span>
               </div>
-              <Button
+              <button
                 type="button"
-                size="sm"
-                onClick={() => navigate(`/cargo/flights/${manifest.id}`)}
-                className="h-8 shrink-0 gap-1.5 text-xs"
+                onClick={() => setErrorBanner(null)}
+                aria-label="Dismiss error"
+                className="rounded p-0.5 hover:bg-destructive/15"
               >
-                <RiFlightTakeoffLine className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Open Dispatch Center</span>
-              </Button>
-            </CardContent>
-          </Card>
-        )}
+                <RiCloseLine className="h-4 w-4" />
+              </button>
+            </div>
+          )}
 
-        {/* Single pinned Aircraft Load Bay (Split / Zoom / Vertical Preview) */}
-        <B77FDeckMap
-          compact
-          viewMode={deckViewMode}
-          onViewModeChange={setDeckViewMode}
-          deck={deck}
-          selectedPalletId={selectedPalletId}
-          activeDragPallet={activeDragPallet}
-          onSelectPallet={(pallet) => {
-            setInspectedBatch(null);
-            setSelectedPalletId(pallet.pallet_id);
-          }}
-          onLoadPallet={(palletId, slotCode) => {
-            if (!isInFlight) void handleLoadSingle(palletId, slotCode);
-          }}
-          onMoveSlot={(palletId, toSlotCode) => {
-            if (!isInFlight) void handleMoveSlot(palletId, toSlotCode);
-          }}
-          onClearDeck={
-            isInFlight
-              ? undefined
-              : () => void handleUnloadToWarehouse(deck.loaded_pallets.map((p) => p.pallet_id))
-          }
-          busy={deckBusy}
-        />
-      </div>
+          {statusNotice && (
+            <div className="flex items-center justify-between gap-2 rounded-lg border border-border bg-muted/40 px-3 py-1.5 text-xs text-muted-foreground">
+              <span>{statusNotice}</span>
+              <button
+                type="button"
+                onClick={() => setStatusNotice(null)}
+                aria-label="Dismiss notice"
+                className="rounded p-0.5 hover:text-foreground"
+              >
+                <RiCloseLine className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          )}
 
-      {/* Independently Scrollable Cargo Grid underneath the pinned Aircraft Deck (hidden in plane-only Preview) */}
-      {deckViewMode !== "preview" && (
-      <div className="min-h-0 flex-1 overflow-y-auto pr-0.5">
-        {isInFlight ? (
-          <Card className="p-6 text-center">
-            <RiBox3Line
-              size={28}
-              className="mx-auto mb-2 text-muted-foreground"
-              aria-hidden="true"
-            />
-            <p className="text-sm font-semibold text-foreground">
-              Loading locked while aircraft is {fleet.status}
-            </p>
-            <p className="mt-1 text-xs text-muted-foreground">
-              Complete the active leg in the Flight Dispatch Center to resume loading.
-            </p>
-          </Card>
-        ) : (
-          <WarehouseBayGrid
-            pallets={warehousePallets}
-            airportIcao={currentAirportIcao}
-            currentPilotId={currentPilotId}
-            selectedPalletId={selectedPalletId}
-            onSelectBatch={handleSelectBatch}
-            onSelectPallet={(pallet) => {
-              setInspectedBatch(null);
-              setSelectedPalletId(pallet.pallet_id);
-            }}
-            onAutoPack={(ids) => void handleAutoPackIds(ids)}
-            onDragStartPallet={(pallet) => setActiveDragPallet(pallet)}
-            onDragEndPallet={() => setActiveDragPallet(null)}
-            busy={deckBusy}
-            totalAvailableCount={warehouseData?.total}
-            isLoadingMore={isLoadingMorePages}
-          />
-        )}
-      </div>
+          {isInFlight && manifest && (
+            <Card className="border-primary/40 bg-card">
+              <CardContent className="flex flex-col gap-2.5 p-3 sm:flex-row sm:items-center sm:justify-between">
+                <div className="flex items-center gap-2">
+                  <RiFlightLandLine className="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
+                  <p className="text-xs font-bold uppercase tracking-wide text-foreground">
+                    Active Flight ({manifest.origin_icao} &rarr; {manifest.destination_icao})
+                  </p>
+                  <Badge variant="airborne" className="font-mono text-[10px]">
+                    {manifest.status}
+                  </Badge>
+                </div>
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={() => navigate(`/cargo/flights/${manifest.id}`)}
+                  className="h-8 shrink-0 gap-1.5 text-xs"
+                >
+                  <RiFlightTakeoffLine className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Open Dispatch Center</span>
+                </Button>
+              </CardContent>
+            </Card>
+          )}
+        </div>
       )}
 
-      {/* On-demand Details Sheet (Batch summary without individual pallet clutter, or loaded slot Inspector) */}
+      {opMode === "load" ? (
+        <>
+          {/* LOAD MODE: Plane Top → Warehouse Grid Bottom */}
+          <div className="shrink-0">{deckElement}</div>
+
+          {deckViewMode !== "preview" && (
+            <div className="min-h-0 flex-1 overflow-y-auto pr-0.5">
+              {isInFlight ? (
+                <Card className="p-6 text-center">
+                  <RiBox3Line
+                    size={28}
+                    className="mx-auto mb-2 text-muted-foreground"
+                    aria-hidden="true"
+                  />
+                  <p className="text-sm font-semibold text-foreground">
+                    Loading locked while aircraft is {fleet.status}
+                  </p>
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    Switch to Unload or complete the active leg in the Flight Dispatch Center.
+                  </p>
+                </Card>
+              ) : (
+                <WarehouseBayGrid
+                  pallets={warehousePallets}
+                  airportIcao={currentAirportIcao}
+                  currentPilotId={currentPilotId}
+                  selectedPalletId={selectedPalletId}
+                  onSelectBatch={handleSelectBatch}
+                  onSelectPallet={(pallet) => {
+                    setInspectedBatch(null);
+                    setSelectedPalletId(pallet.pallet_id);
+                  }}
+                  onAutoPack={(ids) => void handleAutoPackIds(ids)}
+                  onDragStartPallet={(pallet) => setActiveDragPallet(pallet)}
+                  onDragEndPallet={() => setActiveDragPallet(null)}
+                  busy={deckBusy}
+                  totalAvailableCount={warehouseData?.total}
+                  isLoadingMore={isLoadingMorePages}
+                />
+              )}
+            </div>
+          )}
+        </>
+      ) : (
+        <>
+          {/* UNLOAD MODE (Flipped): Drop Zone & Delivered Pallets Top → Toolbar Middle → Plane Bottom */}
+          {deckViewMode !== "preview" && (
+            <div className="min-h-0 flex-1 space-y-2.5 overflow-y-auto pr-0.5">
+              {/* Top Empty/Partial Unload Drop Zone */}
+              <div
+                data-testid="unload-drop-zone"
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  if (!unloadDropActive) setUnloadDropActive(true);
+                }}
+                onDragLeave={() => setUnloadDropActive(false)}
+                onDrop={handleDropToUnloadZone}
+                className={cn(
+                  "flex min-h-[104px] flex-col items-center justify-center gap-1.5 rounded-xl border-2 border-dashed p-4 text-center transition-colors",
+                  unloadDropActive
+                    ? "border-primary bg-primary/10 text-primary"
+                    : "border-border bg-muted/20 text-muted-foreground",
+                )}
+              >
+                <RiDownloadLine className="h-6 w-6" aria-hidden="true" />
+                <p className="text-xs font-bold text-foreground">
+                  {isInFlight
+                    ? `Drag onboard cargo here or complete delivery at ${manifest?.destination_icao ?? currentAirportIcao}`
+                    : loadedCount > 0
+                      ? `Drop onboard pallets here to return to ${currentAirportIcao}`
+                      : `No pallets currently loaded on ${fleet.registration}`}
+                </p>
+                <p className="text-[11px] text-muted-foreground">
+                  {isInFlight
+                    ? "Delivered pallets and landing checks finalize inside the Flight Dispatch Center."
+                    : "Pre-takeoff unload returns cargo to the warehouse (OPEN or RESERVED)."}
+                </p>
+              </div>
+
+              {/* Delivered Pallets at This Airport (with pilot avatar ribbons) */}
+              {deliveredPallets.length > 0 && (
+                <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6">
+                  {deliveredPallets.map((pallet) => (
+                    <DeliveredMiniCard
+                      key={pallet.pallet_id}
+                      pallet={pallet}
+                      onSelect={(p) => {
+                        setInspectedBatch(null);
+                        setSelectedPalletId(p.pallet_id);
+                      }}
+                    />
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Middle Unload Toolbar */}
+          <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-card px-2.5 py-1.5">
+            <div className="flex flex-wrap items-center gap-2">
+              <AirportLocationBadge icao={currentAirportIcao} />
+              <Badge variant="airborne" className="font-mono text-[11px] font-bold">
+                Deliver ({deliveredPallets.length})
+              </Badge>
+              <Badge variant="outline" className="font-mono text-[11px] font-semibold">
+                Onboard ({loadedCount})
+              </Badge>
+            </div>
+
+            <div className="flex items-center gap-1.5">
+              {isInFlight && manifest ? (
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={() => navigate(`/cargo/flights/${manifest.id}`)}
+                  className="h-7 gap-1.5 px-2.5 text-[11.5px]"
+                >
+                  <RiFlightLandLine className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Confirm Arrival</span>
+                </Button>
+              ) : (
+                <Button
+                  type="button"
+                  size="sm"
+                  disabled={deckBusy || loadedCount === 0}
+                  loading={isUnloading}
+                  onClick={() =>
+                    void handleUnloadToWarehouse(deck.loaded_pallets.map((p) => p.pallet_id))
+                  }
+                  className="h-7 gap-1.5 px-2.5 text-[11.5px]"
+                >
+                  <RiMagicLine className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Auto-Unload</span>
+                </Button>
+              )}
+            </div>
+          </div>
+
+          {/* Bottom Pinned Plane Structure */}
+          <div className="shrink-0">{deckElement}</div>
+        </>
+      )}
+
+      {/* On-demand Details Sheet (Batch summary without individual pallet clutter, or loaded/delivered slot Inspector) */}
       <Sheet
         open={Boolean(selectedPallet || inspectedBatch)}
         onOpenChange={(open) => {
@@ -872,7 +1115,7 @@ export default function CargoDispatch() {
         </SheetContent>
       </Sheet>
 
-      {/* Loadsheet & NOTOC Slide-Over Preview Sheet (depart lives in /cargo/flights/:manifestId) */}
+      {/* Loadsheet & NOTOC Slide-Over Preview Sheet */}
       <ManifestNotocSheet
         open={manifestSheetOpen}
         onOpenChange={setManifestSheetOpen}

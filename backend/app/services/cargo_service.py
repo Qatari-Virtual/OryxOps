@@ -104,6 +104,11 @@ def serialize_pallet(pallet: CargoPallet) -> dict[str, Any]:
         "is_dangerous_goods": pallet.is_dangerous_goods,
         "status": pallet.status,
         "reserved_by_pilot_id": pallet.reserved_by_pilot_id,
+        "reserved_by_callsign": None,
+        "reserved_by_avatar": None,
+        "delivered_by_pilot_id": None,
+        "delivered_by_callsign": None,
+        "delivered_by_avatar": None,
         "reserved_expires_at": pallet.reserved_expires_at,
         "current_manifest_id": pallet.current_manifest_id,
         "expires_at": pallet.expires_at,
@@ -111,6 +116,68 @@ def serialize_pallet(pallet: CargoPallet) -> dict[str, Any]:
         "created_at": pallet.created_at,
         "updated_at": pallet.updated_at,
     }
+
+
+async def enrich_pallets_with_pilots(
+    cargo_db: AsyncSession,
+    main_db: AsyncSession | None,
+    serialized: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """Batch-attach callsign & avatar (reusing `get_pilot_avatar`) for held/delivered pallets."""
+    if not serialized:
+        return serialized
+
+    delivered_ids = [
+        p["pallet_id"] for p in serialized if p.get("status") == "DELIVERED"
+    ]
+    delivered_actor_by_pallet: dict[str, int] = {}
+    if delivered_ids:
+        ev_res = await cargo_db.execute(
+            select(CargoPalletEvent.pallet_id, CargoPalletEvent.actor_pilot_id)
+            .where(
+                CargoPalletEvent.pallet_id.in_(delivered_ids),
+                CargoPalletEvent.event_type == "DELIVERED",
+                CargoPalletEvent.actor_pilot_id.isnot(None),
+            )
+            .order_by(CargoPalletEvent.id.desc())
+        )
+        for pid, actor_id in ev_res.all():
+            if pid not in delivered_actor_by_pallet and actor_id is not None:
+                delivered_actor_by_pallet[pid] = int(actor_id)
+
+    pilot_ids: set[int] = set()
+    for p in serialized:
+        if p.get("reserved_by_pilot_id") is not None:
+            pilot_ids.add(int(p["reserved_by_pilot_id"]))
+        actor_id = delivered_actor_by_pallet.get(p["pallet_id"])
+        if actor_id is not None:
+            p["delivered_by_pilot_id"] = actor_id
+            pilot_ids.add(actor_id)
+
+    pilot_meta: dict[int, tuple[str | None, str | None]] = {}
+    if main_db is not None and pilot_ids:
+        from app.models.live_models import Pilot
+        from app.services.pilot_utils import get_pilot_avatar
+
+        p_res = await main_db.execute(
+            select(Pilot).where(Pilot.id.in_(list(pilot_ids)))
+        )
+        for row in p_res.scalars().all():
+            pilot_meta[int(row.id)] = (row.callsign, get_pilot_avatar(row))
+
+    for p in serialized:
+        rid = p.get("reserved_by_pilot_id")
+        if rid is not None and int(rid) in pilot_meta:
+            callsign, avatar = pilot_meta[int(rid)]
+            p["reserved_by_callsign"] = callsign
+            p["reserved_by_avatar"] = avatar
+        did = p.get("delivered_by_pilot_id")
+        if did is not None and int(did) in pilot_meta:
+            callsign, avatar = pilot_meta[int(did)]
+            p["delivered_by_callsign"] = callsign
+            p["delivered_by_avatar"] = avatar
+
+    return serialized
 
 
 async def _get_active_manifest_for_fleet(

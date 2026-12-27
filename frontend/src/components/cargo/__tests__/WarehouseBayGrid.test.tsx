@@ -222,4 +222,31 @@ describe("WarehouseBayGrid (Minimal Repo-Native Cards)", () => {
     render(<WarehouseBayGrid pallets={[]} airportIcao="OTHH" currentPilotId={42} />);
     expect(screen.getByText(/No cargo waiting at OTHH/i)).toBeInTheDocument();
   });
+
+  it("displays highlighted airport badge and HELD pilot avatar ribbon", () => {
+    const heldPallet = makePallet({
+      pallet_id: "HELD-QRV005",
+      status: "RESERVED",
+      reserved_by_pilot_id: 1064,
+      reserved_by_callsign: "QRV005",
+      reserved_by_avatar: "https://example.com/qrv005.png",
+    });
+
+    render(
+      <WarehouseBayGrid
+        pallets={[heldPallet]}
+        airportIcao="OTHH"
+        currentPilotId={42}
+      />,
+    );
+
+    expect(screen.getByTestId("toolbar-airport-badge")).toHaveTextContent("Doha");
+    expect(screen.getByTestId("toolbar-airport-badge")).toHaveTextContent("OTHH");
+    const ribbon = screen.getByTestId("pilot-ribbon-held");
+    expect(ribbon).toHaveTextContent("HELD · QRV005");
+    expect(within(ribbon).getByRole("img", { name: "QRV005" })).toHaveAttribute(
+      "src",
+      "https://example.com/qrv005.png",
+    );
+  });
 });

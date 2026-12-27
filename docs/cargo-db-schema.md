@@ -113,7 +113,7 @@ The **12 Qatar Airways Cargo product tiers**. Drives Pallet ID generation (`Qrli
 | `id_prefix` | `VARCHAR(24)` | NO | — | **UNIQUE** | Unique slug & Pallet ID prefix (e.g., `Qrlive`, `Qrfresh`). |
 | `name` | `VARCHAR(64)` | NO | — | — | Display name (e.g., `QR Live`, `QR Fresh`). |
 | `next_seq` | `INT UNSIGNED` | NO | `1000001` | — | Next 7-digit counter for pallet IDs (`Qrlive1000001`, `Qrlive1000002`, …). |
-| `asset_key` | `VARCHAR(64)` | NO | — | — | Key looked up in `backend/app/assets/cargo/` JSON mapping for image(s). |
+| `asset_key` | `VARCHAR(64)` | NO | — | — | Tier default image stem inside `backend/app/assets/cargo/` (direct folder scan — no JSON mapping file). |
 | `deck_rule` | `ENUM('ANY', 'MAIN_ONLY')` | NO | `'ANY'` | — | `MAIN_ONLY` for horses, aerospace, energy, cars. |
 | `slots_required` | `TINYINT UNSIGNED` | NO | `1` | — | Slots consumed per pallet (default `1`; future-proofs 2–4 slot oversized cargo). |
 | `min_weight_kg` | `SMALLINT UNSIGNED` | NO | — | — | Minimum generated pallet weight in kg. |
@@ -139,7 +139,7 @@ The **12 Qatar Airways Cargo product tiers**. Drives Pallet ID generation (`Qrli
 
 ## Table 5: `cargo_v2_pallets`
 
-Single shared pool of **all** pallets (both active and recently finished). A cleanup command deletes `DELIVERED` or `EXPIRED` rows **3 months after `created_at`** (no separate archive table needed).
+Single shared pool of **all** pallets (both active and recently finished). A cleanup command deletes `DELIVERED` or `EXPIRED` rows **3 months after `COALESCE(delivered_at, updated_at)`** (no separate archive table needed).
 
 | Column | Type | Null | Default | Key / Constraint | Description |
 | :--- | :--- | :--- | :--- | :--- | :--- |

@@ -114,7 +114,7 @@
 
 ## Low / Docs & Code Hygiene
 
-- [ ] **16. Documentation drift**
+- [x] **16. Documentation drift** *(FIXED: updated `cargo-development-plan.md` to 34 assets + `C4.3–C4.8` / `C5.1–C5.5` / `C6.1–C6.2`, updated `cargo-db-schema.md` `asset_key` & retention note, updated `cargo-system-plan.md`, and logged `C4.9–C4.10` + `C5.5` in `cargo-github-issues.md`)*
   - `docs/cargo-development-plan.md` line 18 says *"7 `.webp` files live"* — there are **24** files in `backend/app/assets/cargo/`. Status table also omits `C4.3–C4.7` (already implemented).
   - `docs/cargo-db-schema.md` line 117 still mentions *"JSON mapping for image(s)"* on `asset_key`, and line 141 still says *"3 months after `created_at`"* (actual logic uses `COALESCE(delivered_at, updated_at)`).
   - `docs/cargo-system-plan.md` §4 has duplicate letter headings (`C. Manifest / Leg Statuses` and `C. Unified schedule_id`).

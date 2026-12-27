@@ -356,18 +356,21 @@ describe("CargoDispatch (TASK-C4.7)", () => {
 
     renderCargoDispatch("1");
 
-    // 1. Slim single-line bar & minimal Reserved tab render (no duplicate reg/mode in deck)
+    // 1. Global top bar has LOAD | UNLOAD toggle; deck bar holds aircraft identity; middle toolbar holds airport badge
     const topBar = await screen.findByRole("banner");
-    expect(within(topBar).getByText("A7-BFA")).toBeInTheDocument();
-    expect(within(topBar).getByText("B77F")).toBeInTheDocument();
-    expect(within(topBar).getByText("LIVE")).toBeInTheDocument();
-    expect(within(topBar).getByText("OTHH")).toBeInTheDocument();
+    expect(within(topBar).getByRole("button", { name: /^Load$/i })).toHaveAttribute("aria-pressed", "true");
+    expect(within(topBar).getByRole("button", { name: /^Unload$/i })).toHaveAttribute("aria-pressed", "false");
     expect(within(topBar).getByRole("button", { name: /Loadsheet/i })).toBeInTheDocument();
     expect(within(topBar).getByRole("button", { name: /^Release$/i })).toBeInTheDocument();
+    expect(screen.getByText("A7-BFA")).toBeInTheDocument();
+    expect(screen.getByText("B77F")).toBeInTheDocument();
+    expect(screen.getByText("LIVE")).toBeInTheDocument();
+    expect(screen.getByTestId("toolbar-airport-badge")).toHaveTextContent("OTHH");
     expect(await screen.findByRole("heading", { name: /Equine Air Stall/i })).toBeInTheDocument();
 
     // 2. Load Qrlive1000001 from batch card (Reserved tab)
-    fireEvent.click(screen.getByRole("button", { name: /^Load$/i }));
+    const equineCard = (await screen.findByRole("heading", { name: /Equine Air Stall/i })).closest("[data-testid^='staging-batch-']") as HTMLElement;
+    fireEvent.click(within(equineCard).getByRole("button", { name: /^Load$/i }));
     await waitFor(() => {
       expect(screen.getByTestId("deck-slot-MD-01")).toHaveAttribute(
         "aria-label",
@@ -511,9 +514,9 @@ describe("CargoDispatch (TASK-C4.7)", () => {
     });
 
     renderCargoDispatch("1");
-    await screen.findByRole("heading", { name: /Equine Air Stall/i }, { timeout: 3000 });
+    const equineCard = (await screen.findByRole("heading", { name: /Equine Air Stall/i }, { timeout: 3000 })).closest("[data-testid^='staging-batch-']") as HTMLElement;
 
-    fireEvent.click(screen.getByRole("button", { name: /^Load$/i }));
+    fireEvent.click(within(equineCard).getByRole("button", { name: /^Load$/i }));
 
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent(
@@ -594,5 +597,63 @@ describe("CargoDispatch (TASK-C4.7)", () => {
       expect(released).toBe(true);
       expect(screen.getByTestId("cargo-fleet-route")).toBeInTheDocument();
     });
+  });
+
+  it("caps Auto-Pack requests to <= 37 items and renders flipped UNLOAD view with DELIVERED pilot ribbon", async () => {
+    const state = makeInitialState();
+    let capturedLoadCount = 0;
+
+    // 77 open pallets at OTHH + 1 delivered pallet with pilot avatar/callsign
+    const manyOpen: CargoPalletOut[] = Array.from({ length: 77 }, (_, i) => ({
+      ...state.getPallets()[1],
+      pallet_id: `Qropen${String(100000 + i)}`,
+      status: "OPEN",
+      reserved_by_pilot_id: null,
+    }));
+    const delivered: CargoPalletOut = {
+      ...state.getPallets()[0],
+      pallet_id: "Qrdel100001",
+      display_name: "Delivered Vaccines",
+      status: "DELIVERED",
+      current_icao: "OTHH",
+      delivered_by_pilot_id: 9,
+      delivered_by_callsign: "QRV009",
+      delivered_by_avatar: "https://example.com/qrv009.png",
+    };
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = getRequestUrl(input);
+      const method = getRequestMethod(input, init);
+      const body = await getRequestBody(input, init);
+      if (url.endsWith("/api/cargo/fleet/1/deck") && method === "GET") {
+        return jsonResponse(state.getDeck());
+      }
+      if (url.includes("/api/cargo/warehouse") && method === "GET") {
+        const parsed = new URL(url, "http://localhost");
+        if (parsed.searchParams.get("status") === "DELIVERED") {
+          return jsonResponse({ items: [delivered], total: 1, page: 1, page_size: 30 });
+        }
+        return jsonResponse({ items: manyOpen, total: 77, page: 1, page_size: 100 });
+      }
+      if (url.endsWith("/api/cargo/fleet/1/load") && method === "POST") {
+        capturedLoadCount = ((body.items as unknown[]) ?? []).length;
+        return jsonResponse(state.getDeck());
+      }
+      return jsonResponse({}, 404);
+    });
+
+    renderCargoDispatch("1");
+    await screen.findByText(/Available \(77\)/i);
+
+    fireEvent.click(screen.getByRole("button", { name: /Auto-Pack/i }));
+    await waitFor(() => {
+      expect(capturedLoadCount).toBe(37);
+    });
+
+    // Switch to flipped UNLOAD mode
+    fireEvent.click(screen.getByRole("button", { name: /^Unload$/i }));
+    expect(await screen.findByTestId("unload-drop-zone")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Auto-Unload/i })).toBeInTheDocument();
+    expect(screen.getByTestId("pilot-ribbon-delivered")).toHaveTextContent("DELIVERED · QRV009");
   });
 });

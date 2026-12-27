@@ -227,6 +227,11 @@ class CargoPalletOut(BaseModel):
     is_dangerous_goods: bool
     status: PalletStatus
     reserved_by_pilot_id: int | None = None
+    reserved_by_callsign: str | None = None
+    reserved_by_avatar: str | None = None
+    delivered_by_pilot_id: int | None = None
+    delivered_by_callsign: str | None = None
+    delivered_by_avatar: str | None = None
     reserved_expires_at: datetime | None = None
     current_manifest_id: int | None = None
     expires_at: datetime | None = None
