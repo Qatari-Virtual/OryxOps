@@ -466,12 +466,16 @@ export function FlightAssignment({
             />
             {/* Below both airports on phones, between them from md up. */}
             <div className="order-last col-span-2 -mt-2 min-w-0 md:mt-0 md:order-none md:col-span-1 md:pb-2">
-              <Timeline
-                seconds={leg.durationSeconds}
-                progress={statuses[index]?.progress}
-                airborne={statuses[index]?.status === "airborne"}
-                takeoffAt={leg.takeoffAt}
-              />
+              {statuses[index]?.status === "stopped" && leg.durationSeconds !== null ? (
+                <LandingTimeline seconds={leg.durationSeconds} />
+              ) : (
+                <Timeline
+                  seconds={leg.durationSeconds}
+                  progress={statuses[index]?.progress}
+                  airborne={statuses[index]?.status === "airborne"}
+                  takeoffAt={leg.takeoffAt}
+                />
+              )}
             </div>
             <Airport
               code={leg.arrival}

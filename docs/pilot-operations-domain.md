@@ -231,6 +231,10 @@ A pilot's current airframe and route come from the live Infinite Flight crew ass
 
 A detail that cannot be found is `null`; it never fails the request. Flight hours are not shown.
 
+**Stopped:** `legs[].stopped` is true for the flight OryxGate `GET /fleet/stopped` lists for that airframe (the first leg if the flight is not named). It does not depend on `stopped_at_tod`, which is false whenever OryxGate could not read the track. A failed lookup never fails the request.
+
+**When it stopped:** `stopped_since` comes from OryxGate, which takes it from the last point of the flight's recorded track, so it is when the aircraft stopped and not when an AP+ pilot left. A flight still cruising on AP+ is reported flying, not stopped. OryxOps does not adjust either.
+
 **Takeoff time:** `legs[].takeoff_at` (ISO 8601 UTC) comes from OryxGate `GET /pilots/{if_user_id}/flights`: the pilot's active flight that has taken off, matched to the leg by origin and destination. It is `null` otherwise, and a failed lookup never fails the request.
 
 **Takeoff deadline (`TASK-7.2`):** with two legs, `takeoff_deadline_at` (ISO 8601 UTC) is `assigned_since + takeoff_limit_hours` of the open (`unassigned` false) row in `if_ground_takeoff_monitor_state` for one of the legs' schedule IDs, the earliest if both have one. That table is what the takeoff guard enforces. It is `null` for one leg or without such a row.
