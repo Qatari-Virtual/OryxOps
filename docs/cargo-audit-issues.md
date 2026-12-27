@@ -13,7 +13,7 @@
   - **Issue:** `CARGO_ADMIN_AUDIT_WEBHOOK_URL` is committed directly in git. Anyone with repo access can spam or spoof messages into the Cargo Admin audit Discord channel.
   - **Fix:** Move to `Settings` / `.env` (`CARGO_ADMIN_AUDIT_WEBHOOK_URL`) and rotate the exposed webhook in Discord.
 
-- [ ] **2. `CARRIED_OVER` through-cargo gets stuck `IN_PLANE` across multi-stop legs**
+- [x] **2. `CARRIED_OVER` through-cargo gets stuck `IN_PLANE` across multi-stop legs** *(FIXED in `TASK-C5.2`: re-attached in `_get_or_create_loading_manifest` & `depart_manifest`; release guard scoped to latest completed manifest)*
   - **File:** `backend/app/services/cargo_service.py` (lines 296–305, 700–778, 866–868)
   - **Issue:**
     - `complete_manifest` sets `pallet.current_manifest_id = None` for `CARRIED_OVER` pallets while keeping `status = 'IN_PLANE'` and `current_fleet_id = fleet.id`.
@@ -21,7 +21,7 @@
     - `_release_loading_manifest_safely` queries **all historical** `COMPLETED` manifests on `fleet_id` with `unloaded_action == 'CARRIED_OVER'`. A pallet carried over on an earlier leg and later reloaded onto the same tail would never be released on claim cancel.
   - **Fix:** Attach still-onboard `IN_PLANE` pallets to the newly created `LOADING` manifest (creating `CargoManifestItem` rows and setting `current_manifest_id = manifest.id`), and scope the carry-over protection to pallets that arrived on the most recent completed manifest (or track via current manifest item origin).
 
-- [ ] **3. Cargo can be moved or unloaded mid-flight (`IN_FLIGHT` / `AWAITING_PIREP`)**
+- [x] **3. Cargo can be moved or unloaded mid-flight (`IN_FLIGHT` / `AWAITING_PIREP`)** *(FIXED in `TASK-C5.2`: `_require_loading_state` + `with_for_update()` on `load_pallets`, `move_pallet_slot`, `unload_to_warehouse`)*
   - **File:** `backend/app/services/cargo_service.py` (lines 429–445, 560–697)
   - **Issue:**
     - `move_pallet_slot` and `unload_to_warehouse` never check `fleet.status == "CLAIMED"` (or active manifest `status == "LOADING"`) and do not lock `CargoFleet` with `with_for_update()`.
@@ -29,7 +29,7 @@
     - `load_pallets` does not explicitly reject `RETIRED` or `MAINTENANCE` aircraft.
   - **Fix:** Lock `CargoFleet` with `with_for_update()` and require `fleet.mode != "RETIRED"`, `fleet.status == "CLAIMED"`, and active manifest `status == "LOADING"` in `load_pallets`, `move_pallet_slot`, and `unload_to_warehouse`.
 
-- [ ] **4. Force-release leaves `IN_FLIGHT` manifests and pallets orphaned**
+- [x] **4. Force-release leaves `IN_FLIGHT` manifests and pallets orphaned** *(FIXED in `TASK-C5.2`: `release_fleet(force=True)` calls `_release_loading_manifest_safely(..., include_in_flight=True)`)*
   - **Files:** `backend/app/services/cargo_service.py` (lines 357–380), `frontend/src/components/cargo/admin/AdminFleetTab.tsx` (lines 383–387)
   - **Issue:** `AdminFleetTab` offers **Force Release** on `IN_FLIGHT` frames. `_release_loading_manifest_safely` ignores manifests not in `LOADING`, yet `release_fleet` still resets `fleet.status = "READY"` and clears the claim. The aircraft becomes `READY` while retaining an `IN_FLIGHT` manifest and `IN_PLANE` pallets, blocking the next pilot with `409 Aircraft has an active manifest in status 'IN_FLIGHT'`.
   - **Fix:** Either cancel the active `IN_FLIGHT`/`AWAITING_PIREP` manifest and return non-carried-over pallets to warehouse on force-release, or block force-release while `IN_FLIGHT` and provide a separate **Abort Flight** admin action.

@@ -10,6 +10,7 @@ from typing import Any
 
 from fastapi import HTTPException, status
 from sqlalchemy import and_, delete, func, or_, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.cargo_models import (
@@ -23,7 +24,12 @@ from app.models.cargo_models import (
     CargoProductTier,
     CargoSetting,
 )
-from app.services.cargo_generator import ACTIVE_PALLET_STATUSES, load_settings_map
+from app.services.cargo_generator import (
+    ACTIVE_PALLET_STATUSES,
+    haversine_nm,
+    load_airport_coords,
+    load_settings_map,
+)
 from app.services.cargo_packing import (
     PackingValidationError,
     build_occupied_slots,
@@ -122,6 +128,61 @@ async def _get_active_manifest_for_fleet(
     return res.scalar_one_or_none()
 
 
+def _validate_route_selection(
+    *,
+    origin_icao: str,
+    destination_icao: str,
+    max_range_nm: int,
+    active_airports: dict[str, CargoAirport],
+    coords: dict[str, tuple[float, float]],
+) -> int | None:
+    """Validate destination differs from origin, is active, and is within range."""
+    origin = origin_icao.strip().upper()
+    dest = destination_icao.strip().upper()
+    if dest == origin:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Destination must differ from origin ({origin})",
+        )
+    if dest not in active_airports:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Destination airport '{dest}' is not active in cargo_v2_airports",
+        )
+    distance_nm: int | None = None
+    if origin in coords and dest in coords:
+        olat, olon = coords[origin]
+        dlat, dlon = coords[dest]
+        distance_nm = round(haversine_nm(olat, olon, dlat, dlon))
+        if max_range_nm > 0 and distance_nm > max_range_nm:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=(
+                    f"Route {origin} -> {dest} is {distance_nm:,} nm, "
+                    f"exceeding max range {max_range_nm:,} nm"
+                ),
+            )
+    return distance_nm
+
+
+async def _require_loading_state(db: AsyncSession, fleet: CargoFleet) -> CargoManifest | None:
+    """Ensure fleet is CLAIMED (not RETIRED/MAINTENANCE/IN_FLIGHT) and manifest is LOADING."""
+    if fleet.mode == "RETIRED":
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Aircraft is retired")
+    if fleet.status != "CLAIMED":
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"Cannot modify cargo while aircraft status is '{fleet.status}'",
+        )
+    manifest = await _get_active_manifest_for_fleet(db, fleet.id)
+    if manifest is not None and manifest.status != "LOADING":
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"Cannot modify cargo while manifest status is '{manifest.status}'",
+        )
+    return manifest
+
+
 async def _get_or_create_loading_manifest(
     db: AsyncSession, fleet: CargoFleet, pilot_id: int
 ) -> CargoManifest:
@@ -151,6 +212,35 @@ async def _get_or_create_loading_manifest(
     )
     db.add(manifest)
     await db.flush()
+
+    # Re-attach any CARRIED_OVER pallets already sitting IN_PLANE on this aircraft
+    existing_onboard = list(
+        (
+            await db.execute(
+                select(CargoPallet).where(
+                    CargoPallet.current_fleet_id == fleet.id,
+                    CargoPallet.status == "IN_PLANE",
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    for p in existing_onboard:
+        p.current_manifest_id = manifest.id
+        if p.current_slot_code:
+            db.add(
+                CargoManifestItem(
+                    manifest_id=manifest.id,
+                    pallet_id=p.pallet_id,
+                    slot_code=p.current_slot_code,
+                    slots_required=p.slots_required,
+                    unloaded_action="ONBOARD",
+                    landing_check="PENDING" if p.product.max_landing_fpm else "NOT_SET",
+                )
+            )
+    if existing_onboard:
+        await db.flush()
     return manifest
 
 
@@ -286,32 +376,47 @@ async def claim_fleet(
 
 
 async def _release_loading_manifest_safely(
-    db: AsyncSession, fleet: CargoFleet, actor_pilot_id: int | None, reason: str
+    db: AsyncSession,
+    fleet: CargoFleet,
+    actor_pilot_id: int | None,
+    reason: str,
+    *,
+    include_in_flight: bool = False,
 ) -> None:
-    """Release a LOADING manifest while preserving CARRIED_OVER through-cargo from previous legs."""
+    """Release an active manifest while preserving CARRIED_OVER cargo from the latest completed leg."""
     manifest = await _get_active_manifest_for_fleet(db, fleet.id)
-    if manifest is None or manifest.status != "LOADING":
+    if manifest is None:
+        return
+    if manifest.status != "LOADING" and not include_in_flight:
         return
 
-    # Find pallet IDs that arrived on this aircraft as CARRIED_OVER on a previous completed manifest
-    carried_res = await db.execute(
-        select(CargoManifestItem.pallet_id)
-        .join(CargoManifest, CargoManifest.id == CargoManifestItem.manifest_id)
-        .where(
-            CargoManifest.fleet_id == fleet.id,
-            CargoManifest.status == "COMPLETED",
-            CargoManifestItem.unloaded_action == "CARRIED_OVER",
+    # Only protect pallets marked CARRIED_OVER on the MOST RECENT completed manifest for this fleet
+    last_completed_id = (
+        await db.execute(
+            select(CargoManifest.id)
+            .where(
+                CargoManifest.fleet_id == fleet.id,
+                CargoManifest.status == "COMPLETED",
+            )
+            .order_by(CargoManifest.id.desc())
+            .limit(1)
         )
-    )
-    carried_over_ids = {row[0] for row in carried_res.all()}
+    ).scalar_one_or_none()
+
+    carried_over_ids: set[str] = set()
+    if last_completed_id is not None:
+        carried_res = await db.execute(
+            select(CargoManifestItem.pallet_id).where(
+                CargoManifestItem.manifest_id == last_completed_id,
+                CargoManifestItem.unloaded_action == "CARRIED_OVER",
+            )
+        )
+        carried_over_ids = {row[0] for row in carried_res.all()}
 
     items_res = await db.execute(
         select(CargoManifestItem).where(CargoManifestItem.manifest_id == manifest.id)
     )
     for item in items_res.scalars().all():
-        if item.pallet_id in carried_over_ids:
-            # Keep through-cargo safely aboard the aircraft
-            continue
         pallet = (
             await db.execute(
                 select(CargoPallet)
@@ -319,8 +424,17 @@ async def _release_loading_manifest_safely(
                 .with_for_update()
             )
         ).scalar_one_or_none()
-        if pallet is None or pallet.status != "IN_PLANE":
+
+        if item.pallet_id in carried_over_ids and pallet is not None and pallet.status == "IN_PLANE":
+            # Keep through-cargo safely aboard the aircraft and detach from the cancelled manifest
+            pallet.current_manifest_id = None
+            await db.delete(item)
             continue
+
+        if pallet is None or pallet.status != "IN_PLANE":
+            await db.delete(item)
+            continue
+
         old_loc = (
             _event_slot_loc(fleet.registration, pallet.current_slot_code)
             if pallet.current_slot_code
@@ -375,7 +489,9 @@ async def release_fleet(
     if fleet.status == "IN_FLIGHT" and not force:
         raise HTTPException(status_code=409, detail="Cannot release an aircraft while IN_FLIGHT")
 
-    await _release_loading_manifest_safely(db, fleet, actor_pilot_id, reason)
+    await _release_loading_manifest_safely(
+        db, fleet, actor_pilot_id, reason, include_in_flight=force
+    )
     fleet.status = "READY"
     fleet.claimed_by_pilot_id = None
     fleet.claimed_by_copilot_id = None
@@ -445,6 +561,7 @@ async def load_pallets(
     if pilot_id not in (fleet.claimed_by_pilot_id, fleet.claimed_by_copilot_id):
         raise HTTPException(status_code=403, detail="Claim this aircraft before loading cargo")
 
+    await _require_loading_state(db, fleet)
     manifest = await _get_or_create_loading_manifest(db, fleet, pilot_id)
     main_slots, lower_slots = generate_deck_slots(
         fleet.profile.main_deck_slots, fleet.profile.lower_deck_slots
@@ -562,12 +679,16 @@ async def move_pallet_slot(
     db: AsyncSession, fleet_id: int, pilot_id: int, pallet_id: str, to_slot_code: str
 ) -> dict[str, Any]:
     fleet = (
-        await db.execute(select(CargoFleet).where(CargoFleet.id == fleet_id))
+        await db.execute(
+            select(CargoFleet).where(CargoFleet.id == fleet_id).with_for_update()
+        )
     ).scalar_one_or_none()
     if fleet is None:
         raise HTTPException(status_code=404, detail="Aircraft not found")
     if pilot_id not in (fleet.claimed_by_pilot_id, fleet.claimed_by_copilot_id):
         raise HTTPException(status_code=403, detail="You do not hold this aircraft claim")
+
+    await _require_loading_state(db, fleet)
 
     pallet = (
         await db.execute(
@@ -648,12 +769,17 @@ async def unload_to_warehouse(
     db: AsyncSession, fleet_id: int, pilot_id: int, pallet_ids: list[str]
 ) -> dict[str, Any]:
     fleet = (
-        await db.execute(select(CargoFleet).where(CargoFleet.id == fleet_id))
+        await db.execute(
+            select(CargoFleet).where(CargoFleet.id == fleet_id).with_for_update()
+        )
     ).scalar_one_or_none()
     if fleet is None:
         raise HTTPException(status_code=404, detail="Aircraft not found")
     if pilot_id not in (fleet.claimed_by_pilot_id, fleet.claimed_by_copilot_id):
         raise HTTPException(status_code=403, detail="You do not hold this aircraft claim")
+
+    await _require_loading_state(db, fleet)
+    touched_manifest_ids: set[int] = set()
 
     for pid in pallet_ids:
         pallet = (
@@ -676,6 +802,7 @@ async def unload_to_warehouse(
         pallet.current_manifest_id = None
 
         if old_manifest_id:
+            touched_manifest_ids.add(old_manifest_id)
             await db.execute(
                 delete(CargoManifestItem).where(
                     CargoManifestItem.manifest_id == old_manifest_id,
@@ -693,6 +820,30 @@ async def unload_to_warehouse(
                 note="Removed during loading",
             )
         )
+
+    # Cancel any LOADING manifest that is now completely empty
+    for mid in touched_manifest_ids:
+        remaining = (
+            await db.execute(
+                select(func.count(CargoManifestItem.id)).where(
+                    CargoManifestItem.manifest_id == mid
+                )
+            )
+        ).scalar_one()
+        if remaining == 0:
+            empty_m = (
+                await db.execute(
+                    select(CargoManifest).where(
+                        CargoManifest.id == mid,
+                        CargoManifest.status == "LOADING",
+                    )
+                )
+            ).scalar_one_or_none()
+            if empty_m is not None:
+                empty_m.status = "CANCELLED"
+                empty_m.total_pallets = 0
+                empty_m.total_weight_kg = 0
+                empty_m.has_notoc = False
 
     await db.commit()
     return await get_fleet_deck(db, fleet.id)
@@ -745,12 +896,60 @@ async def depart_manifest(
     if not pallets:
         raise HTTPException(status_code=400, detail="Cannot depart with 0 loaded pallets")
 
+    active_airports = {
+        ap.icao: ap
+        for ap in (
+            await db.execute(select(CargoAirport).where(CargoAirport.is_active.is_(True)))
+        )
+        .scalars()
+        .all()
+    }
+    coords = load_airport_coords()
+    dest = destination_icao.strip().upper()
+    _validate_route_selection(
+        origin_icao=manifest.origin_icao,
+        destination_icao=dest,
+        max_range_nm=fleet.profile.max_range_nm if fleet.profile else 0,
+        active_airports=active_airports,
+        coords=coords,
+    )
+
+    # Ensure every IN_PLANE pallet on this aircraft has a manifest item row on this leg
+    existing_item_ids = {
+        row[0]
+        for row in (
+            await db.execute(
+                select(CargoManifestItem.pallet_id).where(
+                    CargoManifestItem.manifest_id == manifest.id
+                )
+            )
+        ).all()
+    }
+    for p in pallets:
+        if p.pallet_id not in existing_item_ids and p.current_slot_code:
+            db.add(
+                CargoManifestItem(
+                    manifest_id=manifest.id,
+                    pallet_id=p.pallet_id,
+                    slot_code=p.current_slot_code,
+                    slots_required=p.slots_required,
+                    unloaded_action="ONBOARD",
+                    landing_check="PENDING" if p.product.max_landing_fpm else "NOT_SET",
+                )
+            )
+        p.current_manifest_id = manifest.id
+
     # Freeze snapshots so historical stats survive 3-month pallet cleanup
     now = datetime.utcnow()
-    manifest.destination_icao = destination_icao.upper()
+    manifest.destination_icao = dest
     if schedule_id:
         manifest.schedule_id = schedule_id
-    manifest.arrival_pilot_id = arrival_pilot_id if (manifest.mode == "LIVE" and arrival_pilot_id) else pilot_id
+    if manifest.mode == "LIVE":
+        manifest.arrival_pilot_id = (
+            arrival_pilot_id or fleet.claimed_by_copilot_id or pilot_id
+        )
+    else:
+        manifest.arrival_pilot_id = pilot_id
     manifest.total_pallets = len(pallets)
     manifest.total_weight_kg = sum(p.weight_kg for p in pallets)
     manifest.has_notoc = any(
@@ -774,9 +973,160 @@ async def depart_manifest(
             )
         )
 
-    await db.commit()
+    try:
+        await db.commit()
+    except IntegrityError as exc:
+        await db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"schedule_id '{schedule_id or manifest.schedule_id}' is already in use",
+        ) from exc
     await db.refresh(manifest)
     return manifest
+
+
+async def get_manifest_route_options(
+    db: AsyncSession, manifest_id: int
+) -> dict[str, Any]:
+    """Return smart destination recommendations, hub stops, and out-of-range markers."""
+    manifest = (
+        await db.execute(select(CargoManifest).where(CargoManifest.id == manifest_id))
+    ).scalar_one_or_none()
+    if manifest is None:
+        raise HTTPException(status_code=404, detail="Manifest not found")
+
+    fleet = (
+        await db.execute(select(CargoFleet).where(CargoFleet.id == manifest.fleet_id))
+    ).scalar_one()
+    max_range_nm = fleet.profile.max_range_nm if fleet.profile else 4970
+    origin = manifest.origin_icao.upper()
+
+    airports = {
+        ap.icao.upper(): ap
+        for ap in (
+            await db.execute(select(CargoAirport).where(CargoAirport.is_active.is_(True)))
+        )
+        .scalars()
+        .all()
+    }
+    coords = load_airport_coords()
+
+    pallets = list(
+        (
+            await db.execute(
+                select(CargoPallet).where(
+                    CargoPallet.current_fleet_id == fleet.id,
+                    CargoPallet.status == "IN_PLANE",
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+
+    def _dist(dest_icao: str) -> int | None:
+        if origin in coords and dest_icao in coords:
+            olat, olon = coords[origin]
+            dlat, dlon = coords[dest_icao]
+            return round(haversine_nm(olat, olon, dlat, dlon))
+        return None
+
+    grouped: dict[str, dict[str, Any]] = {}
+    for p in pallets:
+        dest = p.destination_icao.upper()
+        if dest == origin:
+            continue
+        entry = grouped.setdefault(
+            dest,
+            {
+                "pallet_count": 0,
+                "total_weight_kg": 0,
+                "has_q_prime": False,
+                "earliest_expiry": None,
+            },
+        )
+        entry["pallet_count"] += 1
+        entry["total_weight_kg"] += p.weight_kg
+        if p.is_q_prime:
+            entry["has_q_prime"] = True
+        if p.expires_at and (
+            entry["earliest_expiry"] is None or p.expires_at < entry["earliest_expiry"]
+        ):
+            entry["earliest_expiry"] = p.expires_at
+
+    recommended: list[dict[str, Any]] = []
+    out_of_range: list[dict[str, Any]] = []
+    for dest, stats in grouped.items():
+        ap = airports.get(dest)
+        dist = _dist(dest)
+        in_range = ap is not None and (dist is None or dist <= max_range_nm)
+        reason: str | None = None
+        if ap is None:
+            reason = f"Airport {dest} is not active in cargo_v2_airports"
+        elif dist is not None and dist > max_range_nm:
+            reason = f"Out of range ({dist:,} nm > {max_range_nm:,} nm max)"
+
+        item = {
+            "icao": dest,
+            "tier": ap.tier if ap else "SPOKE",
+            "pallet_count": stats["pallet_count"],
+            "total_weight_kg": stats["total_weight_kg"],
+            "distance_nm": dist,
+            "max_range_nm": max_range_nm,
+            "in_range": in_range,
+            "has_q_prime": stats["has_q_prime"],
+            "earliest_expiry": stats["earliest_expiry"],
+            "reason": reason,
+        }
+        if in_range:
+            recommended.append(item)
+        else:
+            out_of_range.append(item)
+
+    recommended.sort(
+        key=lambda x: (
+            -int(x["has_q_prime"]),
+            -x["pallet_count"],
+            -x["total_weight_kg"],
+            x["distance_nm"] or 0,
+        )
+    )
+    out_of_range.sort(key=lambda x: (-(x["pallet_count"]), x["distance_nm"] or 0))
+
+    recommended_icaos = {r["icao"] for r in recommended}
+    hub_stops: list[dict[str, Any]] = []
+    for icao, ap in airports.items():
+        if icao == origin or icao in recommended_icaos:
+            continue
+        if ap.tier not in ("HUB", "MAJOR"):
+            continue
+        dist = _dist(icao)
+        if dist is not None and dist > max_range_nm:
+            continue
+        hub_stops.append(
+            {
+                "icao": icao,
+                "tier": ap.tier,
+                "pallet_count": 0,
+                "total_weight_kg": 0,
+                "distance_nm": dist,
+                "max_range_nm": max_range_nm,
+                "in_range": True,
+                "has_q_prime": False,
+                "earliest_expiry": None,
+                "reason": None,
+            }
+        )
+    hub_stops.sort(key=lambda x: (0 if x["tier"] == "HUB" else 1, x["distance_nm"] or 99999))
+
+    return {
+        "manifest_id": manifest.id,
+        "origin_icao": origin,
+        "max_range_nm": max_range_nm,
+        "recommended": recommended,
+        "hub_stops": hub_stops,
+        "out_of_range": out_of_range,
+    }
 
 
 async def complete_manifest(

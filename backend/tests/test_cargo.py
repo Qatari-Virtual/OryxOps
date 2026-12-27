@@ -255,5 +255,141 @@ class TestCargoAdminAccess(unittest.TestCase):
         self.assertIs(asyncio.run(get_current_cargo_admin(pilot=pilot, db=db)), pilot)
 
 
+class TestCargoRouteAndLifecycleGuards(unittest.TestCase):
+    def test_validate_route_selection_blocks_same_origin_inactive_and_out_of_range(self):
+        from app.services.cargo_service import _validate_route_selection
+
+        airports = {
+            "OTHH": SimpleNamespace(icao="OTHH", tier="HUB"),
+            "EGLL": SimpleNamespace(icao="EGLL", tier="MAJOR"),
+            "KLAX": SimpleNamespace(icao="KLAX", tier="MAJOR"),
+        }
+        coords = {
+            "OTHH": (25.2731, 51.6081),
+            "EGLL": (51.4700, -0.4543),
+            "KLAX": (33.9416, -118.4085),
+        }
+
+        with self.assertRaises(HTTPException) as same_ctx:
+            _validate_route_selection(
+                origin_icao="OTHH",
+                destination_icao="OTHH",
+                max_range_nm=4970,
+                active_airports=airports,
+                coords=coords,
+            )
+        self.assertEqual(same_ctx.exception.status_code, 400)
+
+        with self.assertRaises(HTTPException) as inactive_ctx:
+            _validate_route_selection(
+                origin_icao="OTHH",
+                destination_icao="ZZZZ",
+                max_range_nm=4970,
+                active_airports=airports,
+                coords=coords,
+            )
+        self.assertEqual(inactive_ctx.exception.status_code, 400)
+
+        with self.assertRaises(HTTPException) as range_ctx:
+            _validate_route_selection(
+                origin_icao="OTHH",
+                destination_icao="KLAX",
+                max_range_nm=4970,
+                active_airports=airports,
+                coords=coords,
+            )
+        self.assertEqual(range_ctx.exception.status_code, 400)
+
+        dist = _validate_route_selection(
+            origin_icao="OTHH",
+            destination_icao="EGLL",
+            max_range_nm=4970,
+            active_airports=airports,
+            coords=coords,
+        )
+        self.assertIsNotNone(dist)
+        self.assertTrue(2700 < dist < 2900)
+
+    def test_require_loading_state_blocks_in_flight_maintenance_and_retired(self):
+        from unittest.mock import AsyncMock, patch
+        from app.services.cargo_service import _require_loading_state
+
+        db = AsyncMock()
+        for mode, st in (("RETIRED", "READY"), ("VIRTUAL", "IN_FLIGHT"), ("VIRTUAL", "MAINTENANCE"), ("VIRTUAL", "READY")):
+            fleet = SimpleNamespace(id=1, mode=mode, status=st)
+            with self.assertRaises(HTTPException) as ctx:
+                asyncio.run(_require_loading_state(db, fleet))
+            self.assertEqual(ctx.exception.status_code, 409)
+
+        claimed = SimpleNamespace(id=1, mode="VIRTUAL", status="CLAIMED")
+        with patch("app.services.cargo_service._get_active_manifest_for_fleet", new=AsyncMock(return_value=SimpleNamespace(status="IN_FLIGHT"))):
+            with self.assertRaises(HTTPException) as ctx:
+                asyncio.run(_require_loading_state(db, claimed))
+            self.assertEqual(ctx.exception.status_code, 409)
+
+        with patch("app.services.cargo_service._get_active_manifest_for_fleet", new=AsyncMock(return_value=SimpleNamespace(status="LOADING"))):
+            res = asyncio.run(_require_loading_state(db, claimed))
+            self.assertEqual(res.status, "LOADING")
+
+    def test_complete_request_bounds_landing_fpm(self):
+        from pydantic import ValidationError
+        from app.schemas.cargo import CargoCompleteRequest
+
+        with self.assertRaises(ValidationError):
+            CargoCompleteRequest(arrival_icao="EGLL", landing_fpm=70000)
+        with self.assertRaises(ValidationError):
+            CargoCompleteRequest(arrival_icao="EGLL", landing_fpm=-70000)
+        ok = CargoCompleteRequest(arrival_icao="EGLL", landing_fpm=-180)
+        self.assertEqual(ok.landing_fpm, -180)
+
+    def test_get_manifest_route_options_groups_correctly(self):
+        from unittest.mock import AsyncMock, patch
+        from app.services.cargo_service import get_manifest_route_options
+
+        manifest = SimpleNamespace(id=10, fleet_id=1, origin_icao="OTHH")
+        fleet = SimpleNamespace(id=1, profile=SimpleNamespace(max_range_nm=4970))
+        airports = [
+            SimpleNamespace(icao="OTHH", tier="HUB"),
+            SimpleNamespace(icao="EGLL", tier="MAJOR"),
+            SimpleNamespace(icao="EDDF", tier="MAJOR"),
+            SimpleNamespace(icao="KLAX", tier="MAJOR"),
+        ]
+        pallets = [
+            SimpleNamespace(destination_icao="EGLL", weight_kg=2000, is_q_prime=True, expires_at=None),
+            SimpleNamespace(destination_icao="EGLL", weight_kg=1500, is_q_prime=False, expires_at=None),
+            SimpleNamespace(destination_icao="KLAX", weight_kg=3000, is_q_prime=False, expires_at=None),
+        ]
+
+        class _Res:
+            def __init__(self, items):
+                self._items = items
+            def scalar_one_or_none(self):
+                return self._items[0] if self._items else None
+            def scalar_one(self):
+                return self._items[0]
+            def scalars(self):
+                return self
+            def all(self):
+                return list(self._items)
+
+        db = AsyncMock()
+        db.execute = AsyncMock(side_effect=[_Res([manifest]), _Res([fleet]), _Res(airports), _Res(pallets)])
+        coords = {
+            "OTHH": (25.2731, 51.6081),
+            "EGLL": (51.4700, -0.4543),
+            "EDDF": (50.0379, 8.5622),
+            "KLAX": (33.9416, -118.4085),
+        }
+        with patch("app.services.cargo_service.load_airport_coords", return_value=coords):
+            out = asyncio.run(get_manifest_route_options(db, 10))
+
+        self.assertEqual([r["icao"] for r in out["recommended"]], ["EGLL"])
+        self.assertEqual(out["recommended"][0]["pallet_count"], 2)
+        self.assertEqual(out["recommended"][0]["total_weight_kg"], 3500)
+        self.assertTrue(out["recommended"][0]["has_q_prime"])
+        self.assertEqual([h["icao"] for h in out["hub_stops"]], ["EDDF"])
+        self.assertEqual([o["icao"] for o in out["out_of_range"]], ["KLAX"])
+
+
 if __name__ == "__main__":
     unittest.main()

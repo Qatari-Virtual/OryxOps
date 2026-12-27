@@ -38,6 +38,7 @@ from app.schemas.cargo import (
     CargoLoadRequest,
     CargoManifestDetailOut,
     CargoManifestOut,
+    CargoManifestRouteOptionsOut,
     CargoMoveSlotRequest,
     CargoPalletAdminUpdate,
     CargoPalletEventOut,
@@ -273,6 +274,15 @@ async def unload_cargo_to_warehouse(
     db: AsyncSession = Depends(get_cargo_db),
 ):
     return await cargo_service.unload_to_warehouse(db, fleet_id, pilot.id, body.pallet_ids)
+
+
+@router.get("/manifests/{manifest_id}/route-options", response_model=CargoManifestRouteOptionsOut)
+async def get_cargo_manifest_route_options(
+    manifest_id: int,
+    pilot=Depends(get_current_pilot),
+    db: AsyncSession = Depends(get_cargo_db),
+):
+    return await cargo_service.get_manifest_route_options(db, manifest_id)
 
 
 @router.post("/manifests/{manifest_id}/depart", response_model=CargoManifestOut)
