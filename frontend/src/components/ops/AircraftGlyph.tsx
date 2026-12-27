@@ -11,7 +11,7 @@ export function aircraftKind(icao: string | null): AircraftKind {
 }
 
 /** Pixel size on the map. */
-export const KIND_SIZE: Record<AircraftKind, number> = { private: 14, narrow: 17, wide: 21, tri: 22, quad: 25 };
+export const KIND_SIZE: Record<AircraftKind, number> = { private: 17, narrow: 21, wide: 25, tri: 27, quad: 30 };
 
 /** An engine pod, ahead of the wing so that it can be counted. */
 const pod = (x: number, y: number, width: number, length: number) => {

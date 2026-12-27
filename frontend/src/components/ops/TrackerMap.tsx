@@ -12,6 +12,19 @@ const isDark = () => document.documentElement.classList.contains("dark");
 const css = (name: string, fallback: string) =>
   getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback;
 
+/** CARTO's dark style has land almost black and the sea lighter, which reads the wrong way round. */
+function paintDarkBasemap(map: maplibregl.Map) {
+  const land = css("--map-land", "#262c36");
+  const sea = css("--map-sea", "#070b12");
+  for (const layer of map.getStyle().layers) {
+    if (layer.type === "background") map.setPaintProperty(layer.id, "background-color", land);
+    if (layer.type !== "fill") continue;
+    const source = layer["source-layer"];
+    if (source === "landuse") map.setPaintProperty(layer.id, "fill-color", land);
+    if (layer.id === "water") map.setPaintProperty(layer.id, "fill-color", sea);
+  }
+}
+
 export interface Pin {
   id: string;
   position: Point;
@@ -114,6 +127,8 @@ export function TrackerMap({
       style: STYLE(dark),
       center: [45, 28],
       zoom: 2,
+      // One world: lines and labels would otherwise repeat to the left and right.
+      renderWorldCopies: false,
       dragRotate: false,
       pitchWithRotate: false,
       touchPitch: false,
@@ -126,6 +141,7 @@ export function TrackerMap({
       for (const layer of created.getStyle().layers) {
         if (layer.type === "line") created.setLayoutProperty(layer.id, "visibility", "none");
       }
+      if (dark) paintDarkBasemap(created);
       setBasemap((count) => count + 1);
     });
     const theme = new MutationObserver(() => {
@@ -149,17 +165,37 @@ export function TrackerMap({
     if (!map || !basemap) return;
     const data = {
       type: "FeatureCollection" as const,
-      features: lines.map((line) => ({
+      features: lines.filter((line) => line.kind !== "flown").map((line) => ({
         type: "Feature" as const,
         properties: { kind: line.kind, color: css(`--state-${line.state}`, "#8d7b83"), opacity: opacity(line.registration) },
         geometry: { type: "LineString" as const, coordinates: line.points },
       })),
     };
+    const trails = {
+      type: "FeatureCollection" as const,
+      features: lines
+        .filter((line) => line.kind === "flown")
+        .map((line) => ({ type: "Feature" as const, properties: {}, geometry: { type: "LineString" as const, coordinates: line.points } })),
+    };
     const source = map.getSource("paths") as maplibregl.GeoJSONSource | undefined;
     if (source) {
       source.setData(data);
+      (map.getSource("trails") as maplibregl.GeoJSONSource).setData(trails);
       return;
     }
+    // One gradient along each whole trail: pieces would show dots where they overlap.
+    const color = css("--state-flying", "#d64570");
+    map.addSource("trails", { type: "geojson", data: trails, lineMetrics: true });
+    map.addLayer({
+      id: "flown",
+      type: "line",
+      source: "trails",
+      layout: { "line-cap": "round", "line-join": "round" },
+      paint: {
+        "line-width": 2.5,
+        "line-gradient": ["interpolate", ["linear"], ["line-progress"], 0, `${color}00`, 1, `${color}d9`],
+      },
+    });
     map.addSource("paths", { type: "geojson", data });
     const add = (kind: Line["kind"], width: number, share: number, paint: object = {}) =>
       map.addLayer({
@@ -175,6 +211,7 @@ export function TrackerMap({
           ...paint,
         },
       });
+    add("track", 2.5, 1);
     add("ahead", 1.5, 0.8);
     add("queued", 1.5, 0.5, { "line-dasharray": [0, 3] });
   }, [map, basemap, lines, opacity]);
