@@ -843,7 +843,7 @@ textarea {
   }
 }
 
-/* Fleet Tracker (TASK-7.16): burgundy, gold and ivory */
+/* Fleet Tracker (TASK-7.16): burgundy, gold and green */
 :root {
   --state-flying: #6a0c2c;
   --state-stopped: #c2410c;
@@ -854,11 +854,13 @@ textarea {
 }
 
 .dark {
-  --state-flying: #e4577e;
-  --state-stopped: #f97316;
-  --state-waiting: #d4af37;
-  --state-available: #e9dcc3;
-  --state-parked: #8d7b83;
+  --state-flying: #d64570;
+  --state-stopped: #ea580c;
+  --state-waiting: #bd9430;
+  --state-available: #3d9a72;
+  --state-parked: #7c6b74;
+  --map-land: #262c36;
+  --map-sea: #070b12;
   --tracker-gold: #c5a059;
 }
 
@@ -883,18 +885,48 @@ textarea {
   height: 10px;
 }
 
-/* only aircraft in the air are drawn as aircraft, casting a shadow */
+/* on the ground or stopped: the aircraft, without a shadow, with a sign for its state */
+.tracker-pin--stopped,
+.tracker-pin--waiting,
+.tracker-pin--available,
+.tracker-pin--parked {
+  position: relative;
+  width: 31px;
+  height: 31px;
+  background: transparent;
+  color: var(--pin);
+}
+
+.tracker-pin > svg[data-kind] {
+  width: auto;
+  height: auto;
+  filter: drop-shadow(0 0 1px var(--background)) drop-shadow(0 0 1px var(--background));
+}
+
+.tracker-pin .tracker-pin-sign {
+  position: absolute;
+  top: -3px;
+  right: -4px;
+  width: 19px;
+  height: 19px;
+  filter: drop-shadow(0 0 1px var(--background)) drop-shadow(0 0 1px var(--background))
+    drop-shadow(0 0 1px var(--background));
+}
+
+/* a bare arrow and plus need a little weight to match the solid signs */
+.tracker-pin--waiting .tracker-pin-sign,
+.tracker-pin--available .tracker-pin-sign {
+  stroke: currentColor;
+  stroke-width: 0.75px;
+}
+
+/* in the air: full size, casting a shadow */
 .tracker-pin--flying {
-  width: 26px;
-  height: 26px;
+  width: 31px;
+  height: 31px;
   background: transparent;
   color: var(--pin);
   filter: drop-shadow(0 4px 2px rgb(0 0 0 / 0.4));
-}
-
-.tracker-pin--flying svg {
-  width: auto;
-  height: auto;
 }
 
 .tracker-pin.tracker-hub {
@@ -918,11 +950,11 @@ textarea {
 }
 
 .tracker-pin--group {
-  width: 19px;
-  height: 19px;
+  width: 24px;
+  height: 24px;
   background: var(--card);
   color: var(--foreground);
-  font-size: 0.625rem;
+  font-size: 0.75rem;
   font-weight: 800;
   font-variant-numeric: tabular-nums;
 }
