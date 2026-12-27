@@ -42,8 +42,10 @@ const FLEET = [
     aircraft_name: "Airbus A320",
     state: "stopped",
     stopped_at_tod: false,
-    stopped_for: "1.2h ago",
+    stopped_since: new Date(Date.now() - 7.9 * 3_600_000).toISOString(),
+    stopped_for: "7.9h ago",
     last_pilot: "Hamza",
+    last_pilot_avatar_url: "https://example.test/hamza.png",
     trips: [{ flights_ahead: 0, legs: [leg("QR9", DUBAI, DOHA)] }],
   }),
   plane("A7-BEB", { trips: [vienna, dubai] }),
@@ -133,8 +135,9 @@ describe("Available Fleet", () => {
     expect(ala.queryByRole("tab")).not.toBeInTheDocument();
 
     const ahf = within(await panel("A7-AHF"));
-    expect(ahf.getByText("Stopped at TOD · 1.2h ago")).toBeInTheDocument();
-    expect(ahf.getByText("Last pilot Hamza")).toBeInTheDocument();
+    expect(ahf.getByText("Stopped 7h ago")).toBeInTheDocument();
+    expect(ahf.getByText("Hamza").parentElement).toHaveTextContent("Last pilotHamza");
+    expect(ahf.getByText("Hamza").parentElement?.querySelector("img")).toHaveAttribute("src", "https://example.test/hamza.png");
     // The time left after the top of descent, not the whole route time.
     expect(ahf.queryByText("Landing only")).not.toBeInTheDocument();
     expect(ahf.getByText("30m to land")).toBeInTheDocument();

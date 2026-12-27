@@ -2,6 +2,7 @@ import * as React from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { RiAlertLine, RiArrowRightLine } from "@remixicon/react";
 
+import { PilotAvatar } from "@/components/ops/PilotAvatar";
 import { ShimmerInput } from "@/components/kokonut/shimmer-input";
 import { Airport } from "@/components/ops/Airport";
 import { LandingTimeline, aircraftPhoto, formatDuration } from "@/components/ops/FlightAssignment";
@@ -72,6 +73,13 @@ function claimError(error: unknown, takeover: boolean): string {
 }
 
 /** The piece of the bracket beside one row: its stub, and its part of the line down the group. */
+/** How long an aircraft has been stopped, in whole hours. */
+function stoppedLabel(since: string | null, now: number): string {
+  if (!since) return "Stopped";
+  const hours = Math.floor((now - Date.parse(since)) / 3_600_000);
+  return `Stopped ${hours < 1 ? "<1" : hours}h ago`;
+}
+
 function spine(index: number, count: number): string {
   const stub = "sm:after:absolute sm:after:left-full sm:after:top-1/2 sm:after:w-4 sm:after:border-t-2 sm:after:border-primary/40";
   if (count === 1) return "";
@@ -153,6 +161,7 @@ function AircraftPanel({ item, target }: { item: OpenAircraft; target: boolean }
   const [takeOver, takeOverState] = useTakeOverFlightMutation();
   const state = item.isStopped ? takeOverState : claimState;
   const [picked, setPicked] = React.useState("");
+  const [now] = React.useState(Date.now);
   const photo = aircraftPhoto(item.aircraftIcao, item.liveryName, item.aircraftName);
   // A refresh can remove the picked trip.
   const trip = item.trips.find((option) => tripId(option) === picked) ?? item.trips[0];
@@ -182,13 +191,15 @@ function AircraftPanel({ item, target }: { item: OpenAircraft; target: boolean }
             {item.isStopped && (
               <p className="mt-1.5 flex items-center gap-1 text-sm font-semibold text-amber-600 dark:text-amber-400">
                 <RiAlertLine className="size-4" aria-hidden="true" />
-                {["Stopped at TOD", item.stoppedFor]
-                  .filter(Boolean)
-                  .join(" · ")}
+                {stoppedLabel(item.stoppedSince, now)}
               </p>
             )}
             {item.lastPilot && (
-              <p className="mt-0.5 text-sm text-muted-foreground">Last pilot {item.lastPilot}</p>
+              <p className="mt-1 flex items-center gap-1.5 text-sm text-muted-foreground">
+                Last pilot
+                <PilotAvatar url={item.lastPilotAvatarUrl} className="size-5" />
+                <span className="min-w-0 truncate">{item.lastPilot}</span>
+              </p>
             )}
             {trip.flightsAhead > 0 && (
               <p className="mt-1 text-sm font-semibold text-muted-foreground">

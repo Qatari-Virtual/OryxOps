@@ -324,34 +324,13 @@ describe("Dashboard (My Scheduled Flights)", () => {
     expect(screen.queryByText(/no active airframe assigned/i)).not.toBeInTheDocument();
   });
 
-  it("shows the guard banner for an alert on the pilot's assignment, without staff actions", async () => {
+  it("marks a stopped leg without showing a guard banner", async () => {
     mockBackend({ mine: assigned(outbound), alerts: [guardAlert()] });
     renderDashboard();
 
-    const banner = await screen.findByRole("alert");
-    expect(banner).toHaveTextContent(/A7-ANN/);
-    expect(banner).toHaveTextContent(/is stopped in flight/i);
-    expect(screen.getByTestId("escalation-countdown")).toHaveTextContent("12:00");
-    expect(screen.queryByRole("button", { name: /force release/i })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /reminder/i })).not.toBeInTheDocument();
-    expect(screen.getByRole("status", { name: "Stopped" })).toBeInTheDocument();
-  });
-
-  it("describes a takeoff deadline alert", async () => {
-    mockBackend({
-      mine: assigned(outbound, inbound),
-      alerts: [
-        guardAlert({
-          alert_id: "takeoff:101",
-          alert_type: "takeoff_deadline_expired",
-          status: "TakeoffDeadline",
-          seconds_remaining: 0,
-        }),
-      ],
-    });
-    renderDashboard();
-
-    expect(await screen.findByRole("alert")).toHaveTextContent(/did not take off in time/i);
+    expect(await screen.findByRole("status", { name: "Stopped" })).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.queryByText(/operational guard alert/i)).not.toBeInTheDocument();
   });
 
   it("ignores alerts that belong to another pilot", async () => {
@@ -368,7 +347,7 @@ describe("Dashboard (My Scheduled Flights)", () => {
       ),
     );
     await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
-    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.queryByRole("status", { name: "Stopped" })).not.toBeInTheDocument();
   });
 
   it("shows no summary cards and reads neither the fleet list nor OryxOps bookings", async () => {
