@@ -377,9 +377,14 @@ export default function AdminTiersAndTemplatesTab() {
 
     if (
       templateForm.slots_required.trim() !== "" &&
-      (slotsOverride === null || slotsOverride < 1 || slotsOverride > 10)
+      (slotsOverride === null ||
+        slotsOverride < 1 ||
+        slotsOverride > 10 ||
+        (slotsOverride > 1 && slotsOverride % 2 !== 0))
     ) {
-      setModalError("Slots override must be between 1 and 10, or blank to inherit.");
+      setModalError(
+        "Slots override must be 1 (standard) or an even number (2, 4, 6, 8, 10), or blank to inherit.",
+      );
       return;
     }
     if (
@@ -1051,7 +1056,9 @@ export default function AdminTiersAndTemplatesTab() {
                   id="tpl-slots"
                   mono
                   type="number"
-                  placeholder="Inherit"
+                  min={1}
+                  max={10}
+                  placeholder="Inherit (1 or even: 2, 4, 6, 8, 10)"
                   value={templateForm.slots_required}
                   onChange={(e) =>
                     setTemplateForm((f) => ({
@@ -1060,6 +1067,10 @@ export default function AdminTiersAndTemplatesTab() {
                     }))
                   }
                 />
+                <p className="text-[11px] text-muted-foreground">
+                  Must be <span className="font-mono">1</span> (standard) or an even number (
+                  <span className="font-mono">2, 4, 6, 8, 10</span>).
+                </p>
               </div>
 
               <div className="space-y-1.5">

@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 AirportTier = Literal["HUB", "MAJOR", "SPOKE"]
 DeckRule = Literal["ANY", "MAIN_ONLY"]
@@ -11,6 +11,14 @@ PalletStatus = Literal["OPEN", "RESERVED", "IN_PLANE", "DELIVERED", "EXPIRED"]
 ManifestStatus = Literal["LOADING", "IN_FLIGHT", "AWAITING_PIREP", "COMPLETED", "CANCELLED"]
 UnloadedAction = Literal["ONBOARD", "DELIVERED", "DROPPED_OPEN", "CARRIED_OVER"]
 LandingCheck = Literal["PENDING", "PASS", "FAIL", "NOT_SET"]
+
+
+def _check_even_slots(value: int | None) -> int | None:
+    if value is None:
+        return None
+    if value < 1 or (value > 1 and value % 2 != 0):
+        raise ValueError("slots_required must be 1 (standard) or an even number (2, 4, 6, 8, 10)")
+    return value
 
 
 # ---------------------------------------------------------------------------
@@ -141,6 +149,11 @@ class CargoProductTierUpdate(BaseModel):
     spawn_weight: int | None = Field(None, ge=0, le=1000)
     is_active: bool | None = None
 
+    @field_validator("slots_required")
+    @classmethod
+    def validate_even_slots(cls, v: int | None) -> int | None:
+        return _check_even_slots(v)
+
 
 class CargoPalletTemplateOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
@@ -168,6 +181,11 @@ class CargoPalletTemplateCreate(BaseModel):
     export_icaos: list[str] | None = None
     is_active: bool = True
 
+    @field_validator("slots_required")
+    @classmethod
+    def validate_even_slots(cls, v: int | None) -> int | None:
+        return _check_even_slots(v)
+
 
 class CargoPalletTemplateUpdate(BaseModel):
     display_name: str | None = Field(None, min_length=1, max_length=100)
@@ -178,6 +196,11 @@ class CargoPalletTemplateUpdate(BaseModel):
     max_weight_kg: int | None = Field(None, ge=50, le=50000)
     export_icaos: list[str] | None = None
     is_active: bool | None = None
+
+    @field_validator("slots_required")
+    @classmethod
+    def validate_even_slots(cls, v: int | None) -> int | None:
+        return _check_even_slots(v)
 
 
 # ---------------------------------------------------------------------------

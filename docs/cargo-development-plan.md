@@ -29,6 +29,9 @@
 | Admin DB Control Panel (`TASK-C3.1–C3.7`, `/cargo/admin`) | `frontend/src/pages/cargo/CargoAdmin.tsx` + `components/cargo/admin/*` | Complete (incl. visual image picker!) |
 | Pilot Ready Fleet Board (`TASK-C4.1`, `/cargo`) | `frontend/src/pages/cargo/CargoFleet.tsx` | Complete |
 | Global Warehouse List & Map (`TASK-C4.2`, `/cargo/warehouse`) | `frontend/src/pages/cargo/CargoWarehouse.tsx` + `components/cargo/warehouse/*` | Complete |
+| **`C4.3–C4.7`** | **Deck Map, Bay Grid, Inspector, Manifest Sheet, Dispatch Page** | `components/cargo/*`, `pages/cargo/CargoDispatch.tsx` | Complete |
+| **`C5.1–C5.4`** | **Route Options, Manifest Hardening, Dispatch Center (`/cargo/flights/:manifestId`), My Active Flights** | See `docs/cargo-github-issues.md` | Planned |
+| **`C6.1–C6.2`** | **Oversized Even-Slot Rule & Merged UI + CSS Token Cleanup** | See `docs/cargo-github-issues.md` | In Progress |
 
 ---
 

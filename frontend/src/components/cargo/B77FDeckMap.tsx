@@ -44,17 +44,17 @@ const DEFAULT_LOWER_SLOTS = Array.from(
 
 const TIER_STYLES: Record<string, string> = {
   Qrgeneral:
-    "bg-[#DCE8F5] border-[#7BA3CC] text-[#2B547E] dark:bg-blue-950/60 dark:border-blue-500/50 dark:text-blue-200",
+    "bg-[var(--cargo-tier-general-bg)] border-[var(--cargo-tier-general-border)] text-[var(--cargo-tier-general-fg)] dark:bg-blue-950/60 dark:border-blue-500/50 dark:text-blue-200",
   Qrpharma:
-    "bg-[#D6F2E4] border-[#68B88E] text-[#1D6F47] dark:bg-emerald-950/60 dark:border-emerald-500/50 dark:text-emerald-200",
+    "bg-[var(--cargo-tier-pharma-bg)] border-[var(--cargo-tier-pharma-border)] text-[var(--cargo-tier-pharma-fg)] dark:bg-emerald-950/60 dark:border-emerald-500/50 dark:text-emerald-200",
   Qrdrive:
-    "bg-[#EAE0F8] border-[#9E7FD1] text-[#55308C] dark:bg-purple-950/60 dark:border-purple-500/50 dark:text-purple-200",
+    "bg-[var(--cargo-tier-drive-bg)] border-[var(--cargo-tier-drive-border)] text-[var(--cargo-tier-drive-fg)] dark:bg-purple-950/60 dark:border-purple-500/50 dark:text-purple-200",
   Qrfresh:
-    "bg-[#D4F0F2] border-[#5CB8C2] text-[#1A6B73] dark:bg-cyan-950/60 dark:border-cyan-500/50 dark:text-cyan-200",
+    "bg-[var(--cargo-tier-fresh-bg)] border-[var(--cargo-tier-fresh-border)] text-[var(--cargo-tier-fresh-fg)] dark:bg-cyan-950/60 dark:border-cyan-500/50 dark:text-cyan-200",
   Qrlive:
-    "bg-[#FEF0C7] border-[#E5A93B] text-[#925A0A] dark:bg-amber-950/60 dark:border-amber-500/50 dark:text-amber-200",
+    "bg-[var(--cargo-tier-live-bg)] border-[var(--cargo-tier-live-border)] text-[var(--cargo-tier-live-fg)] dark:bg-amber-950/60 dark:border-amber-500/50 dark:text-amber-200",
   Qraerospace:
-    "bg-[#DBEAFE] border-[#60A5FA] text-[#1E40AF] dark:bg-indigo-950/60 dark:border-indigo-500/50 dark:text-indigo-200",
+    "bg-[var(--cargo-tier-aerospace-bg)] border-[var(--cargo-tier-aerospace-border)] text-[var(--cargo-tier-aerospace-fg)] dark:bg-indigo-950/60 dark:border-indigo-500/50 dark:text-indigo-200",
   Qrcourier:
     "bg-sky-50 border-sky-300 text-sky-900 dark:bg-sky-950/60 dark:border-sky-500/50 dark:text-sky-200",
   Qrmail:
@@ -95,8 +95,11 @@ function buildSlotOccupancy(
   deck: CargoDeckOut,
   mainSlots: string[],
   lowerSlots: string[],
-): Map<string, { pallet: CargoPalletOut; isAnchor: boolean }> {
-  const map = new Map<string, { pallet: CargoPalletOut; isAnchor: boolean }>();
+): Map<string, { pallet: CargoPalletOut; isAnchor: boolean; span: number; footprint: string[] }> {
+  const map = new Map<
+    string,
+    { pallet: CargoPalletOut; isAnchor: boolean; span: number; footprint: string[] }
+  >();
   for (const pallet of deck.loaded_pallets) {
     const startCode = pallet.current_slot_code;
     if (!startCode) continue;
@@ -104,25 +107,48 @@ function buildSlotOccupancy(
     const startIdx = deckList.indexOf(startCode);
     const span = Math.max(1, pallet.slots_required || 1);
     if (startIdx === -1) {
-      map.set(startCode, { pallet, isAnchor: true });
+      map.set(startCode, { pallet, isAnchor: true, span: 1, footprint: [startCode] });
       continue;
     }
-    for (let offset = 0; offset < span && startIdx + offset < deckList.length; offset++) {
-      const code = deckList[startIdx + offset];
-      map.set(code, { pallet, isAnchor: offset === 0 });
-    }
+    const footprint = deckList.slice(startIdx, Math.min(deckList.length, startIdx + span));
+    footprint.forEach((code, offset) => {
+      map.set(code, { pallet, isAnchor: offset === 0, span, footprint });
+    });
   }
   return map;
 }
 
+function getOversizedMainRect(
+  startCode: string,
+  span: number,
+  gridSlots: string[],
+): { colStart: number; colSpan: number; rowStart: number; rowSpan: number } | null {
+  const startIdx = gridSlots.indexOf(startCode);
+  if (startIdx === -1 || span < 2 || span % 2 !== 0) return null;
+  // Clean paired rectangle on the 13x2 main deck grid: starts on top row (even index)
+  if (startIdx % 2 === 0 && startIdx + span <= gridSlots.length) {
+    return {
+      colStart: Math.floor(startIdx / 2) + 1,
+      colSpan: span / 2,
+      rowStart: 1,
+      rowSpan: 2,
+    };
+  }
+  return null;
+}
+
 interface DeckSlotButtonProps {
   slotCode: string;
-  occupant: { pallet: CargoPalletOut; isAnchor: boolean } | undefined;
+  occupant:
+    | { pallet: CargoPalletOut; isAnchor: boolean; span: number; footprint: string[] }
+    | undefined;
   isSelected: boolean;
   isHovered: boolean;
   blockedReason: string | null;
   hasActiveDrag: boolean;
   compact?: boolean;
+  mergedLabel?: string;
+  style?: React.CSSProperties;
   onSelect?: (pallet: CargoPalletOut) => void;
   onDragStartPallet: (e: React.DragEvent, pallet: CargoPalletOut, slotCode: string) => void;
   onDragEndPallet: () => void;
@@ -138,6 +164,8 @@ function DeckSlotButton({
   blockedReason,
   hasActiveDrag,
   compact = false,
+  mergedLabel,
+  style,
   onSelect,
   onDragStartPallet,
   onDragEndPallet,
@@ -152,8 +180,10 @@ function DeckSlotButton({
   const buttonNode = (
     <button
       type="button"
+      style={style}
       data-testid={`deck-slot-${slotCode}`}
       data-slot-code={slotCode}
+      data-slot-span={mergedLabel && occupant ? String(occupant.span) : "1"}
       data-blocked={isBlocked ? "true" : "false"}
       aria-disabled={isBlocked || undefined}
       aria-label={
@@ -184,7 +214,7 @@ function DeckSlotButton({
       }}
       onDrop={(e) => onDropSlot(e, slotCode)}
       className={cn(
-        "relative flex h-full w-full flex-col items-center justify-center rounded text-center transition-all select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6A0C2C]",
+        "relative flex h-full w-full flex-col items-center justify-center rounded text-center transition-all select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
         compact ? "min-h-[34px] px-1" : "min-h-0 px-0.5",
         pallet
           ? cn(
@@ -212,7 +242,7 @@ function DeckSlotButton({
           compact ? "text-[11px]" : "text-[11px]",
         )}
       >
-        {label}
+        {mergedLabel ?? label}
       </span>
       {pallet && (
         <span
@@ -222,6 +252,11 @@ function DeckSlotButton({
           )}
         >
           {compact ? pallet.tier_name.replace(/^QR\s+/i, "") : pallet.tier_name}
+        </span>
+      )}
+      {pallet && mergedLabel && (
+        <span className="mt-0.5 rounded bg-foreground/10 px-1 py-0 font-mono text-[8px] font-bold">
+          {occupant?.span} slots
         </span>
       )}
     </button>
@@ -326,6 +361,21 @@ export default function B77FDeckMap({
         ? "Dangerous Goods (CAO) require the Main Deck"
         : "MAIN_ONLY cargo cannot be loaded in the Lower Deck Belly Hold";
     }
+    const span = Math.max(1, draggingPallet.slots_required || 1);
+    const deckList = slotCode.startsWith("MD-") ? mainSlots : lowerSlots;
+    const startIdx = deckList.indexOf(slotCode);
+    if (startIdx === -1) return "Unknown slot";
+    if (startIdx + span > deckList.length) {
+      return `Needs ${span} contiguous slots; does not fit starting at ${slotCode}`;
+    }
+    const targetFootprint = deckList.slice(startIdx, startIdx + span);
+    const collision = targetFootprint.find((code) => {
+      const occ = slotOccupancy.get(code);
+      return occ && occ.pallet.pallet_id !== draggingPallet.pallet_id;
+    });
+    if (collision) {
+      return `Blocked by occupied slot ${collision}`;
+    }
     if (!internalDrag && deck.total_weight_kg + draggingPallet.weight_kg > maxPayloadKg) {
       return `Exceeds max payload (${maxPayloadKg.toLocaleString("en-US")} kg)`;
     }
@@ -408,7 +458,7 @@ export default function B77FDeckMap({
       ? "bg-red-600"
       : payloadPercent >= 85
         ? "bg-amber-500"
-        : "bg-[#7A133C]";
+        : "bg-[var(--cargo-progress)]";
 
   return (
     <TooltipProvider delayDuration={150}>
@@ -420,7 +470,7 @@ export default function B77FDeckMap({
       >
         <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 border-b border-border/70 px-5 py-3">
           <div className="flex items-center gap-2.5">
-            <RiPlaneLine className="h-4 w-4 text-[#6A0C2C] dark:text-rose-400" />
+            <RiPlaneLine className="h-4 w-4 text-primary" />
             <CardTitle className="text-[15px] font-bold tracking-tight">
               Aircraft Load Bay — {aircraftTitle} ({deck.fleet.registration})
             </CardTitle>
@@ -463,7 +513,7 @@ export default function B77FDeckMap({
             />
             <span
               data-testid="payload-percent-readout"
-              className="font-mono font-bold text-[#7A133C] dark:text-rose-400"
+              className="font-mono font-bold text-[var(--cargo-progress)]"
             >
               {payloadPercent}%
             </span>
@@ -554,50 +604,74 @@ export default function B77FDeckMap({
                     gridTemplateRows: "repeat(2, minmax(0, 1fr))",
                   }}
                 >
-                  {topRowSlots.map((slotCode) => {
-                    const occupant = slotOccupancy.get(slotCode);
+                  {(() => {
+                    const gridSlots = mainSlots.slice(0, 26);
+                    const hiddenSlots = new Set<string>();
+                    const mergedRects = new Map<
+                      string,
+                      { colStart: number; colSpan: number; rowStart: number; rowSpan: number }
+                    >();
+                    for (const slotCode of gridSlots) {
+                      const occ = slotOccupancy.get(slotCode);
+                      if (occ?.isAnchor && occ.span >= 2) {
+                        const rect = getOversizedMainRect(slotCode, occ.span, gridSlots);
+                        if (rect) {
+                          mergedRects.set(slotCode, rect);
+                          occ.footprint.slice(1).forEach((s) => hiddenSlots.add(s));
+                        }
+                      }
+                    }
+
+                    const renderMainSlot = (slotCode: string, defaultRow: number, colIdx: number) => {
+                      if (hiddenSlots.has(slotCode)) return null;
+                      const occupant = slotOccupancy.get(slotCode);
+                      const rect = mergedRects.get(slotCode);
+                      const gridStyle: React.CSSProperties = rect
+                        ? {
+                            gridColumn: `${rect.colStart} / span ${rect.colSpan}`,
+                            gridRow: `${rect.rowStart} / span ${rect.rowSpan}`,
+                          }
+                        : {
+                            gridColumn: `${colIdx + 1} / span 1`,
+                            gridRow: `${defaultRow} / span 1`,
+                          };
+                      const mergedLabel =
+                        rect && occupant
+                          ? `${formatSlotNumber(occupant.footprint[0])}–${formatSlotNumber(
+                              occupant.footprint[occupant.footprint.length - 1],
+                            )}`
+                          : undefined;
+
+                      return (
+                        <DeckSlotButton
+                          key={slotCode}
+                          slotCode={slotCode}
+                          occupant={occupant}
+                          style={gridStyle}
+                          mergedLabel={mergedLabel}
+                          isSelected={Boolean(occupant && occupant.pallet.pallet_id === selectedPalletId)}
+                          isHovered={hoveredSlot === slotCode}
+                          blockedReason={getBlockedReason(slotCode)}
+                          hasActiveDrag={Boolean(draggingPallet)}
+                          onSelect={onSelectPallet}
+                          onDragStartPallet={handleDragStartPallet}
+                          onDragEndPallet={() => {
+                            setInternalDrag(null);
+                            setHoveredSlot(null);
+                          }}
+                          onHoverSlot={setHoveredSlot}
+                          onDropSlot={handleDropSlot}
+                        />
+                      );
+                    };
+
                     return (
-                      <DeckSlotButton
-                        key={slotCode}
-                        slotCode={slotCode}
-                        occupant={occupant}
-                        isSelected={Boolean(occupant && occupant.pallet.pallet_id === selectedPalletId)}
-                        isHovered={hoveredSlot === slotCode}
-                        blockedReason={getBlockedReason(slotCode)}
-                        hasActiveDrag={Boolean(draggingPallet)}
-                        onSelect={onSelectPallet}
-                        onDragStartPallet={handleDragStartPallet}
-                        onDragEndPallet={() => {
-                          setInternalDrag(null);
-                          setHoveredSlot(null);
-                        }}
-                        onHoverSlot={setHoveredSlot}
-                        onDropSlot={handleDropSlot}
-                      />
+                      <>
+                        {topRowSlots.map((slotCode, colIdx) => renderMainSlot(slotCode, 1, colIdx))}
+                        {bottomRowSlots.map((slotCode, colIdx) => renderMainSlot(slotCode, 2, colIdx))}
+                      </>
                     );
-                  })}
-                  {bottomRowSlots.map((slotCode) => {
-                    const occupant = slotOccupancy.get(slotCode);
-                    return (
-                      <DeckSlotButton
-                        key={slotCode}
-                        slotCode={slotCode}
-                        occupant={occupant}
-                        isSelected={Boolean(occupant && occupant.pallet.pallet_id === selectedPalletId)}
-                        isHovered={hoveredSlot === slotCode}
-                        blockedReason={getBlockedReason(slotCode)}
-                        hasActiveDrag={Boolean(draggingPallet)}
-                        onSelect={onSelectPallet}
-                        onDragStartPallet={handleDragStartPallet}
-                        onDragEndPallet={() => {
-                          setInternalDrag(null);
-                          setHoveredSlot(null);
-                        }}
-                        onHoverSlot={setHoveredSlot}
-                        onDropSlot={handleDropSlot}
-                      />
-                    );
-                  })}
+                  })()}
                 </div>
 
                 {tailSlotCode && (
@@ -633,29 +707,47 @@ export default function B77FDeckMap({
               <div className="flex flex-wrap items-center gap-3">
                 <div className="flex flex-1 items-center gap-1.5 rounded-lg border border-border bg-muted/60 p-1.5">
                   <div className="grid flex-[6] grid-cols-6 gap-1.5">
-                    {lowerFwdSlots.map((slotCode) => {
-                      const occupant = slotOccupancy.get(slotCode);
-                      return (
-                        <DeckSlotButton
-                          key={slotCode}
-                          slotCode={slotCode}
-                          occupant={occupant}
-                          compact
-                          isSelected={Boolean(occupant && occupant.pallet.pallet_id === selectedPalletId)}
-                          isHovered={hoveredSlot === slotCode}
-                          blockedReason={getBlockedReason(slotCode)}
-                          hasActiveDrag={Boolean(draggingPallet)}
-                          onSelect={onSelectPallet}
-                          onDragStartPallet={handleDragStartPallet}
-                          onDragEndPallet={() => {
-                            setInternalDrag(null);
-                            setHoveredSlot(null);
-                          }}
-                          onHoverSlot={setHoveredSlot}
-                          onDropSlot={handleDropSlot}
-                        />
-                      );
-                    })}
+                    {(() => {
+                      const hidden = new Set<string>();
+                      return lowerFwdSlots.map((slotCode) => {
+                        if (hidden.has(slotCode)) return null;
+                        const occupant = slotOccupancy.get(slotCode);
+                        let spanCount = 1;
+                        let mergedLabel: string | undefined;
+                        if (occupant?.isAnchor && occupant.span >= 2) {
+                          const fits = occupant.footprint.filter((s) => lowerFwdSlots.includes(s));
+                          if (fits.length >= 2) {
+                            spanCount = fits.length;
+                            fits.slice(1).forEach((s) => hidden.add(s));
+                            mergedLabel = `${formatSlotNumber(fits[0])}–${formatSlotNumber(
+                              fits[fits.length - 1],
+                            )}`;
+                          }
+                        }
+                        return (
+                          <DeckSlotButton
+                            key={slotCode}
+                            slotCode={slotCode}
+                            occupant={occupant}
+                            compact
+                            mergedLabel={mergedLabel}
+                            style={spanCount > 1 ? { gridColumn: `span ${spanCount} / span ${spanCount}` } : undefined}
+                            isSelected={Boolean(occupant && occupant.pallet.pallet_id === selectedPalletId)}
+                            isHovered={hoveredSlot === slotCode}
+                            blockedReason={getBlockedReason(slotCode)}
+                            hasActiveDrag={Boolean(draggingPallet)}
+                            onSelect={onSelectPallet}
+                            onDragStartPallet={handleDragStartPallet}
+                            onDragEndPallet={() => {
+                              setInternalDrag(null);
+                              setHoveredSlot(null);
+                            }}
+                            onHoverSlot={setHoveredSlot}
+                            onDropSlot={handleDropSlot}
+                          />
+                        );
+                      });
+                    })()}
                   </div>
 
                   <div
@@ -666,29 +758,47 @@ export default function B77FDeckMap({
                   </div>
 
                   <div className="grid flex-[4] grid-cols-4 gap-1.5">
-                    {lowerAftSlots.map((slotCode) => {
-                      const occupant = slotOccupancy.get(slotCode);
-                      return (
-                        <DeckSlotButton
-                          key={slotCode}
-                          slotCode={slotCode}
-                          occupant={occupant}
-                          compact
-                          isSelected={Boolean(occupant && occupant.pallet.pallet_id === selectedPalletId)}
-                          isHovered={hoveredSlot === slotCode}
-                          blockedReason={getBlockedReason(slotCode)}
-                          hasActiveDrag={Boolean(draggingPallet)}
-                          onSelect={onSelectPallet}
-                          onDragStartPallet={handleDragStartPallet}
-                          onDragEndPallet={() => {
-                            setInternalDrag(null);
-                            setHoveredSlot(null);
-                          }}
-                          onHoverSlot={setHoveredSlot}
-                          onDropSlot={handleDropSlot}
-                        />
-                      );
-                    })}
+                    {(() => {
+                      const hidden = new Set<string>();
+                      return lowerAftSlots.map((slotCode) => {
+                        if (hidden.has(slotCode)) return null;
+                        const occupant = slotOccupancy.get(slotCode);
+                        let spanCount = 1;
+                        let mergedLabel: string | undefined;
+                        if (occupant?.isAnchor && occupant.span >= 2) {
+                          const fits = occupant.footprint.filter((s) => lowerAftSlots.includes(s));
+                          if (fits.length >= 2) {
+                            spanCount = fits.length;
+                            fits.slice(1).forEach((s) => hidden.add(s));
+                            mergedLabel = `${formatSlotNumber(fits[0])}–${formatSlotNumber(
+                              fits[fits.length - 1],
+                            )}`;
+                          }
+                        }
+                        return (
+                          <DeckSlotButton
+                            key={slotCode}
+                            slotCode={slotCode}
+                            occupant={occupant}
+                            compact
+                            mergedLabel={mergedLabel}
+                            style={spanCount > 1 ? { gridColumn: `span ${spanCount} / span ${spanCount}` } : undefined}
+                            isSelected={Boolean(occupant && occupant.pallet.pallet_id === selectedPalletId)}
+                            isHovered={hoveredSlot === slotCode}
+                            blockedReason={getBlockedReason(slotCode)}
+                            hasActiveDrag={Boolean(draggingPallet)}
+                            onSelect={onSelectPallet}
+                            onDragStartPallet={handleDragStartPallet}
+                            onDragEndPallet={() => {
+                              setInternalDrag(null);
+                              setHoveredSlot(null);
+                            }}
+                            onHoverSlot={setHoveredSlot}
+                            onDropSlot={handleDropSlot}
+                          />
+                        );
+                      });
+                    })()}
                   </div>
                 </div>
 

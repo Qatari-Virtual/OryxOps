@@ -26,6 +26,7 @@ from app.models.cargo_models import (
 from app.services.cargo_generator import ACTIVE_PALLET_STATUSES, load_settings_map
 from app.services.cargo_packing import (
     PackingValidationError,
+    build_occupied_slots,
     effective_deck_rule,
     generate_deck_slots,
     kg_to_lbs,
@@ -461,7 +462,7 @@ async def load_pallets(
         .scalars()
         .all()
     )
-    occupied: set[str] = {p.current_slot_code for p in onboard if p.current_slot_code}
+    occupied = build_occupied_slots(onboard, main_slots, lower_slots)
     current_weight = sum(p.weight_kg for p in onboard)
 
     for pallet_id, requested_slot in items:
@@ -592,7 +593,7 @@ async def move_pallet_slot(
         .scalars()
         .all()
     )
-    occupied = {p.current_slot_code for p in others if p.current_slot_code}
+    occupied = build_occupied_slots(others, main_slots, lower_slots)
     eff_rule = effective_deck_rule(
         pallet.product.deck_rule,
         pallet.template.deck_rule if pallet.template else None,

@@ -134,8 +134,17 @@ Every flight leg is **1 manifest** with its own `schedule_id`, and every pallet 
 - **Frozen Manifest Snapshots:** `total_pallets`, `total_weight_kg`, and `has_notoc` are frozen on `cargo_v2_manifests` when a leg departs/completes so historical pilot tonnage and leg stats **never zero out** when old pallets are deleted.
 - **Single-Table Retention:** Finished (`DELIVERED` or `EXPIRED`) pallets stay in `cargo_v2_pallets` for **3 months from `COALESCE(delivered_at, updated_at)`** (NOT `created_at`, so a non-expiring `QR General` pallet isn't purged days after delivery). `ON DELETE CASCADE` on `cargo_v2_manifest_items.pallet_id` and `cargo_v2_pallet_events.pallet_id` automatically purges matching child rows.
 - **Backend Guard Reminders:**
-  - When `slots_required > 1` is eventually enabled, `cargo_packing.py` must check adjacent occupied slots (since `UNIQUE(manifest_id, slot_code)` only blocks the first slot).
+  - **Oversized Even-Slot Rule:** `slots_required` must be `1` (standard pallet) OR a positive **even** number (`2, 4, 6, 8, 10`) — **odd numbers > 1 (e.g., `3, 5, 7`) are rejected** at DB (`CHECK` constraint), Pydantic API, and Admin UI layers so oversized cargo always aligns cleanly as paired rectangles on the B77F grid.
+  - Both `load_pallets` and `move_pallet_slot` must expand every onboard pallet's full `slots_required` footprint when checking slot collisions (never anchor-only).
+  - Deck mutations (`load`, `move-slot`, `unload-to-warehouse`) require `fleet.mode != 'RETIRED'`, `fleet.status == 'CLAIMED'`, and active manifest `status == 'LOADING'`.
   - When the `6h`/`12h` claim auto-release timer fires on a `LOADING` manifest, only return newly loaded pallets to `OPEN`/`RESERVED` — **do not** dump `CARRIED_OVER` through-cargo from a previous chain leg.
+
+### F. Post-Load Dispatch Center & Smart Route Selection (Next Stage)
+Instead of departing via a blank destination box inside the deck sheet (which allowed `OTHH → OTHH`), post-load flow moves to a dedicated **Flight Dispatch Center** page (`/cargo/flights/:manifestId`):
+1. **Load Deck (`/cargo/dispatch/:fleetId`)** → pilot loads pallets onto `MD-01..27` / `LD-01..10`, clicks **Proceed to Dispatch**.
+2. **Smart Route Selector (`GET /api/cargo/manifests/{id}/route-options`)** → aggregates loaded pallets by `destination_icao` (count, kg, urgency), calculates great-circle distance (`haversine_nm`), flags out-of-range routes (`> max_range_nm`), and blocks `destination_icao == origin_icao`.
+3. **Dispatch Center (`/cargo/flights/:manifestId`)** → shows route arc map, delivery vs through-cargo preview (`DELIVER` vs `CARRY OVER` / `DROP OPEN`), full loadsheet/NOTOC, SimBrief payload copy, crew panel (`LIVE` split-leg co-pilot support), **Confirm Dispatch & Depart**, and **Complete Leg / Unload** once `IN_FLIGHT`.
+4. **My Active Cargo Flights** shortcut on `/cargo` links directly back to active `LOADING` / `IN_FLIGHT` manifests.
 
 ---
 

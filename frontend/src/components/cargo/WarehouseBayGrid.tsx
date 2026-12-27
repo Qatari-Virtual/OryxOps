@@ -28,12 +28,12 @@ export interface WarehouseBayGridProps {
 }
 
 const TIER_TEXT_COLOR: Record<string, string> = {
-  Qrgeneral: "text-[#2B547E] dark:text-blue-300",
-  Qrpharma: "text-[#1D6F47] dark:text-emerald-300",
-  Qrdrive: "text-[#55308C] dark:text-purple-300",
-  Qrfresh: "text-[#1A6B73] dark:text-cyan-300",
-  Qrlive: "text-[#B45309] dark:text-amber-300",
-  Qraerospace: "text-[#1E40AF] dark:text-indigo-300",
+  Qrgeneral: "text-[var(--cargo-tier-general-fg)]",
+  Qrpharma: "text-[var(--cargo-tier-pharma-fg)]",
+  Qrdrive: "text-[var(--cargo-tier-drive-fg)]",
+  Qrfresh: "text-[var(--cargo-tier-fresh-fg)]",
+  Qrlive: "text-[var(--cargo-tier-live-fg)]",
+  Qraerospace: "text-[var(--cargo-tier-aerospace-fg)]",
   Qrcourier: "text-sky-700 dark:text-sky-300",
   Qrmail: "text-slate-700 dark:text-slate-300",
   Qrmasterpiece: "text-rose-700 dark:text-rose-300",
@@ -101,7 +101,7 @@ function WarehouseBayCard({
             checked={isChecked}
             onChange={() => onToggleCheck(pallet.pallet_id)}
             aria-label={`Select ${pallet.pallet_id} for Auto-Pack`}
-            className="h-3.5 w-3.5 rounded border-slate-300 accent-[#6A0C2C] dark:border-slate-600"
+            className="h-3.5 w-3.5 rounded border-slate-300 accent-primary dark:border-slate-600"
           />
         </label>
       </div>
@@ -121,11 +121,11 @@ function WarehouseBayCard({
         onDragStart={handleDragStart}
         onDragEnd={() => onDragEndPallet?.()}
         className={cn(
-          "group relative flex min-h-[178px] cursor-pointer flex-col justify-between rounded-lg border bg-card p-2.5 text-left transition-all hover:-translate-y-0.5 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6A0C2C]",
+          "group relative flex min-h-[178px] cursor-pointer flex-col justify-between rounded-lg border bg-card p-2.5 text-left transition-all hover:-translate-y-0.5 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
           isSelected
             ? "border-2 border-dashed border-blue-600 bg-blue-50/40 ring-2 ring-blue-500/20 dark:border-blue-400 dark:bg-blue-950/30"
             : isChecked
-              ? "border-[#6A0C2C]/60 ring-1 ring-[#6A0C2C]/25 dark:border-rose-400/60"
+              ? "border-primary/60 ring-1 ring-primary/25 dark:border-rose-400/60"
               : "border-border",
         )}
       >
@@ -284,7 +284,7 @@ export default function WarehouseBayGrid({
     <Card className={cn("flex flex-col border border-border bg-card shadow-sm", className)}>
       <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 border-b border-border/70 px-4 py-3">
         <div className="flex items-center gap-2">
-          <RiStackLine className="h-4 w-4 text-[#6A0C2C] dark:text-rose-400" aria-hidden="true" />
+          <RiStackLine className="h-4 w-4 text-primary" aria-hidden="true" />
           <CardTitle className="text-sm font-bold tracking-wide uppercase">
             {airportIcao
               ? `${airportIcao} Warehouse — Staging Area`
@@ -315,7 +315,7 @@ export default function WarehouseBayGrid({
             size="sm"
             disabled={busy || orderedSelectedIds.length === 0 || !onAutoPack}
             onClick={handleAutoPackSelected}
-            className="h-7 gap-1.5 bg-[#6A0C2C] text-xs text-white hover:bg-[#520822]"
+            className="h-7 gap-1.5 bg-brand text-xs text-white hover:bg-brand-dark"
           >
             <RiMagicLine className="h-3.5 w-3.5" />
             <span>
@@ -328,7 +328,7 @@ export default function WarehouseBayGrid({
 
       <CardContent className="p-4">
         {/* Architectural Warehouse Staging Floor */}
-        <div className="relative overflow-hidden rounded-xl border-2 border-slate-300 bg-[#D6DCE2]/80 p-3.5 shadow-inner dark:border-slate-700 dark:bg-[#1B2332]">
+        <div className="relative overflow-hidden rounded-xl border-2 border-slate-300 bg-[var(--cargo-bay-floor)] p-3.5 shadow-inner dark:border-slate-700">
           {pallets.length === 0 ? (
             <div className="flex min-h-[190px] flex-col items-center justify-center gap-2 text-center">
               <RiBox3Line className="h-8 w-8 text-muted-foreground/70" aria-hidden="true" />
