@@ -225,6 +225,11 @@ export interface CargoPalletOut {
   is_dangerous_goods: boolean;
   status: PalletStatus;
   reserved_by_pilot_id: number | null;
+  reserved_by_callsign?: string | null;
+  reserved_by_avatar?: string | null;
+  delivered_by_pilot_id?: number | null;
+  delivered_by_callsign?: string | null;
+  delivered_by_avatar?: string | null;
   reserved_expires_at: string | null;
   current_manifest_id: number | null;
   expires_at: string | null;
@@ -267,7 +272,7 @@ export interface CargoWarehouseQuery {
   deck_rule?: DeckRule;
   is_q_prime?: boolean;
   is_dangerous_goods?: boolean;
-  status?: "OPEN" | "RESERVED" | "ALL_WAREHOUSE";
+  status?: "OPEN" | "RESERVED" | "DELIVERED" | "ALL_WAREHOUSE";
   reserved_by_me?: boolean;
   search?: string;
   page?: number;

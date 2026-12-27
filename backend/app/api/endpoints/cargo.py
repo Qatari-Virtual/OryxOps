@@ -4,6 +4,7 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.cargo_database import get_cargo_db
+from app.core.database import get_db
 from app.core.dependencies import (
     get_current_cargo_admin,
     get_current_pilot,
@@ -98,13 +99,14 @@ async def list_warehouse_pallets(
     deck_rule: str | None = None,
     is_q_prime: bool | None = None,
     is_dangerous_goods: bool | None = None,
-    status: str | None = Query(None, description="OPEN, RESERVED, or ALL_WAREHOUSE"),
+    status: str | None = Query(None, description="OPEN, RESERVED, DELIVERED, or ALL_WAREHOUSE"),
     reserved_by_me: bool = False,
     search: str | None = None,
     page: int = Query(1, ge=1),
     page_size: int = Query(30, ge=1, le=100),
     pilot=Depends(get_current_pilot),
     db: AsyncSession = Depends(get_cargo_db),
+    main_db: AsyncSession = Depends(get_db),
 ):
     query = select(CargoPallet)
 
@@ -112,6 +114,8 @@ async def list_warehouse_pallets(
         query = query.where(CargoPallet.status == "OPEN")
     elif status == "RESERVED":
         query = query.where(CargoPallet.status == "RESERVED")
+    elif status == "DELIVERED":
+        query = query.where(CargoPallet.status == "DELIVERED")
     else:
         query = query.where(CargoPallet.status.in_(("OPEN", "RESERVED")))
 
@@ -151,8 +155,11 @@ async def list_warehouse_pallets(
     total = len(serialized)
     start = (page - 1) * page_size
     end = start + page_size
+    page_items = await cargo_service.enrich_pallets_with_pilots(
+        db, main_db, serialized[start:end]
+    )
     return {
-        "items": serialized[start:end],
+        "items": page_items,
         "total": total,
         "page": page,
         "page_size": page_size,
@@ -237,8 +244,14 @@ async def get_cargo_deck(
     fleet_id: int,
     pilot=Depends(get_current_pilot),
     db: AsyncSession = Depends(get_cargo_db),
+    main_db: AsyncSession = Depends(get_db),
 ):
-    return await cargo_service.get_fleet_deck(db, fleet_id)
+    deck = await cargo_service.get_fleet_deck(db, fleet_id)
+    if deck.get("loaded_pallets"):
+        deck["loaded_pallets"] = await cargo_service.enrich_pallets_with_pilots(
+            db, main_db, deck["loaded_pallets"]
+        )
+    return deck
 
 
 @router.post("/fleet/{fleet_id}/load", response_model=CargoDeckOut)

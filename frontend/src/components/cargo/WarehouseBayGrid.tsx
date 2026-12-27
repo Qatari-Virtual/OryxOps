@@ -7,7 +7,9 @@ import {
   RiCloseLine,
   RiFlashlightLine,
   RiMagicLine,
+  RiMapPin2Line,
   RiSubtractLine,
+  RiUserLine,
 } from "@remixicon/react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -21,7 +23,7 @@ import {
   isPalletReservedByPilot,
   type WarehouseBatch,
 } from "@/lib/cargoBatches";
-import { getCargoFlagUrl } from "@/lib/cargoAirports";
+import { getCargoAirportMeta, getCargoFlagUrl } from "@/lib/cargoAirports";
 import { cn } from "@/lib/utils";
 import { getCargoAssetUrl } from "@/store/api/cargoApi";
 import type { CargoPalletOut } from "@/types/cargo";
@@ -214,6 +216,79 @@ interface MinimalPalletCardProps {
   onDragEndPallet?: () => void;
 }
 
+export function AirportLocationBadge({ icao }: { icao?: string }) {
+  const [flagErr, setFlagErr] = React.useState(false);
+  React.useEffect(() => {
+    setFlagErr(false);
+  }, [icao]);
+  if (!icao) return null;
+  const meta = getCargoAirportMeta(icao);
+  const flagUrl = getCargoFlagUrl(icao);
+  return (
+    <span
+      data-testid="toolbar-airport-badge"
+      className="inline-flex h-7 shrink-0 items-center gap-1.5 rounded-lg border border-primary/40 bg-primary/10 px-2.5 text-xs font-extrabold text-foreground shadow-xs"
+    >
+      {flagUrl && !flagErr ? (
+        <img
+          src={flagUrl}
+          alt={icao}
+          className="h-3.5 w-5 rounded-[2px] object-cover ring-1 ring-black/15"
+          onError={() => setFlagErr(true)}
+        />
+      ) : (
+        <RiMapPin2Line className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
+      )}
+      {meta?.city && <span className="hidden sm:inline">{meta.city}</span>}
+      <span className="font-mono text-primary">{icao}</span>
+    </span>
+  );
+}
+
+export function PilotRibbon({
+  label,
+  callsign,
+  avatarUrl,
+  tone,
+}: {
+  label: "HELD" | "DELIVERED";
+  callsign?: string | null;
+  avatarUrl?: string | null;
+  tone: "amber" | "emerald";
+}) {
+  const [imgErr, setImgErr] = React.useState(false);
+  const toneClass =
+    tone === "emerald"
+      ? "border-emerald-400/50 bg-emerald-700/90 text-white"
+      : "border-amber-400/50 bg-amber-600/90 text-white";
+  return (
+    <div
+      data-testid={`pilot-ribbon-${label.toLowerCase()}`}
+      className={cn(
+        "pointer-events-none absolute inset-x-1.5 bottom-1 z-10 flex items-center justify-center gap-1.5 rounded-md border px-1.5 py-0.5 text-[9.5px] font-bold shadow-sm backdrop-blur-xs",
+        toneClass,
+      )}
+    >
+      {avatarUrl && !imgErr ? (
+        <img
+          src={avatarUrl}
+          alt={callsign ?? label}
+          className="h-4 w-4 shrink-0 rounded-full object-cover ring-1 ring-white/60"
+          onError={() => setImgErr(true)}
+        />
+      ) : (
+        <span className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-white/25">
+          <RiUserLine className="h-2.5 w-2.5" aria-hidden="true" />
+        </span>
+      )}
+      <span className="truncate font-mono uppercase tracking-wide">
+        {label}
+        {callsign ? ` · ${callsign}` : ""}
+      </span>
+    </div>
+  );
+}
+
 function MinimalPalletCard({
   batch,
   currentPilotId,
@@ -236,7 +311,12 @@ function MinimalPalletCard({
     () => getLoadableBatchPallets(batch, currentPilotId),
     [batch, currentPilotId],
   );
-  const maxQty = loadablePallets.length;
+  const isDeliveredBatch = batch.pallets.every((p) => p.status === "DELIVERED");
+  const heldSample = batch.pallets.find(
+    (p) => p.status === "RESERVED" && !isPalletReservedByPilot(p, currentPilotId),
+  );
+  const deliveredSample = isDeliveredBatch ? batch.pallets[0] : null;
+  const maxQty = isDeliveredBatch ? 0 : loadablePallets.length;
   const clampedQty = maxQty > 0 ? Math.min(Math.max(1, qty), maxQty) : 0;
   const nextLoadable = loadablePallets[0] ?? null;
   const flagUrl = getCargoFlagUrl(batch.destinationIcao);
@@ -328,18 +408,41 @@ function MinimalPalletCard({
                   MAIN
                 </Badge>
               )}
-              {ownership.reservedByMe > 0 && (
+              {!isDeliveredBatch && ownership.reservedByMe > 0 && (
                 <Badge variant="airborne" className="px-1.5 py-0 font-mono text-[9px]">
                   {ownership.reservedByMe} Yours
                 </Badge>
               )}
-              {ownership.reservedByOther > 0 && (
+              {!isDeliveredBatch && ownership.reservedByOther > 0 && (
                 <Badge variant="tod" className="px-1.5 py-0 font-mono text-[9px]">
                   {ownership.reservedByOther} Held
                 </Badge>
               )}
             </div>
           )}
+
+          {deliveredSample ? (
+            <PilotRibbon
+              label="DELIVERED"
+              callsign={deliveredSample.delivered_by_callsign}
+              avatarUrl={deliveredSample.delivered_by_avatar}
+              tone="emerald"
+            />
+          ) : heldSample && maxQty === 0 ? (
+            <PilotRibbon
+              label="HELD"
+              callsign={heldSample.reserved_by_callsign}
+              avatarUrl={heldSample.reserved_by_avatar}
+              tone="amber"
+            />
+          ) : heldSample ? (
+            <PilotRibbon
+              label="HELD"
+              callsign={heldSample.reserved_by_callsign}
+              avatarUrl={heldSample.reserved_by_avatar}
+              tone="amber"
+            />
+          ) : null}
 
           {!imgError ? (
             <img
@@ -443,9 +546,13 @@ function MinimalPalletCard({
               </Button>
             )}
           </>
+        ) : isDeliveredBatch ? (
+          <p className="w-full py-0.5 text-center font-mono text-[10.5px] font-semibold text-emerald-600 dark:text-emerald-400">
+            Delivered{deliveredSample?.delivered_by_callsign ? ` by ${deliveredSample.delivered_by_callsign}` : ""}
+          </p>
         ) : (
           <p className="w-full py-0.5 text-center font-mono text-[10.5px] text-muted-foreground">
-            Held by another pilot
+            Held{heldSample?.reserved_by_callsign ? ` by ${heldSample.reserved_by_callsign}` : " by another pilot"}
           </p>
         )}
       </div>
@@ -544,9 +651,10 @@ export default function WarehouseBayGrid({
 
   return (
     <div className={cn("space-y-2 pb-2", className)}>
-      {/* Single ultra-slim bar: Reserved / Available tabs + optional active hold chip + Auto-Pack */}
+      {/* Single ultra-slim bar: [flag] City · ICAO + Reserved / Available tabs + optional active hold chip + Auto-Pack */}
       <div className="sticky top-0 z-10 flex items-center justify-between gap-2 rounded-xl border border-border bg-card/95 px-2 py-1 backdrop-blur-md">
         <div className="flex flex-wrap items-center gap-2">
+          <AirportLocationBadge icao={airportIcao} />
           <Tabs
             value={effectiveTab}
             onValueChange={(value) => setUserTab(value as StagingTab)}
