@@ -6,6 +6,7 @@ import type { CargoFleetOut } from "@/types/cargo";
 
 const mockNavigate = vi.fn();
 const mockClaim = vi.fn();
+const mockGetDeck = vi.fn();
 
 const SAMPLE_FLEET: CargoFleetOut[] = [
   {
@@ -83,6 +84,10 @@ vi.mock("@/store/api/cargoApi", () => ({
     isError: false,
     refetch: vi.fn(),
   }),
+  useGetCargoDeckQuery: (fleetId: number) => mockGetDeck(fleetId) ?? {
+    data: undefined,
+    isLoading: false,
+  },
   useClaimCargoFleetMutation: () => [
     (arg: unknown) => ({ unwrap: () => mockClaim(arg) }),
     { isLoading: false },
@@ -124,6 +129,7 @@ describe("CargoFleet (TASK-C4.1)", () => {
   });
 
   it("shows Open Deck for a frame claimed by the current pilot", () => {
+    mockGetDeck.mockReturnValue(undefined);
     render(
       <MemoryRouter>
         <CargoFleet />
@@ -132,5 +138,57 @@ describe("CargoFleet (TASK-C4.1)", () => {
 
     fireEvent.click(screen.getByRole("button", { name: /open deck/i }));
     expect(mockNavigate).toHaveBeenCalledWith("/cargo/dispatch/2");
+  });
+
+  it("renders My Active Cargo Flights strip with OTHH -> TBD and Dispatch Center link", () => {
+    mockGetDeck.mockImplementation((fleetId: number) =>
+      fleetId === 2
+        ? {
+            data: {
+              fleet: SAMPLE_FLEET[1],
+              manifest: {
+                id: 88,
+                schedule_id: "QR8199",
+                fleet_id: 2,
+                mode: "VIRTUAL",
+                departure_pilot_id: 42,
+                arrival_pilot_id: 42,
+                origin_icao: "OTHH",
+                destination_icao: "OTHH",
+                status: "LOADING",
+                total_pallets: 2,
+                total_weight_kg: 5200,
+                has_notoc: false,
+                landing_fpm: null,
+                departure_pirep_id: null,
+                arrival_pirep_id: null,
+                departed_at: null,
+                arrived_at: null,
+                created_at: "2026-12-27T06:00:00Z",
+                updated_at: "2026-12-27T06:00:00Z",
+              },
+              main_deck_slots: [],
+              lower_deck_slots: [],
+              loaded_pallets: [],
+              total_weight_kg: 5200,
+              total_weight_lbs: 11464,
+              max_payload_kg: 102000,
+              has_notoc: false,
+            },
+            isLoading: false,
+          }
+        : { data: undefined, isLoading: false },
+    );
+
+    render(
+      <MemoryRouter>
+        <CargoFleet />
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByText(/My Active Cargo Flight/i)).toBeInTheDocument();
+    expect(screen.getByText(/OTHH → TBD/i)).toBeInTheDocument();
+    const link = screen.getByRole("link", { name: /Open Dispatch Center/i });
+    expect(link).toHaveAttribute("href", "/cargo/flights/88");
   });
 });

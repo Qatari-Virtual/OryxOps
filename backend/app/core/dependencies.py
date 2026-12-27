@@ -3,6 +3,12 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.access import (
+    CARGO_FULL_ADMIN_CALLSIGNS,
+    is_cargo_full_admin_pilot,
+    is_global_admin_pilot,
+    resolve_access,
+)
 from app.core.database import get_db
 from app.core.security import decode_access_token
 
@@ -40,26 +46,45 @@ async def get_current_pilot(
 
 
 async def is_staff(db: AsyncSession, pilot) -> bool:
-    from app.models.live_models import Permission, StaffRole
-
-    clean_callsign = (getattr(pilot, "callsign", None) or "").strip().upper()
-    if clean_callsign in ["QRV001", "QRV002", "QRV003", "QRV004", "QRV008"]:
+    """Return True if pilot is a global admin, cargo full admin, or has any `staff_roles` row."""
+    if is_global_admin_pilot(pilot) or is_cargo_full_admin_pilot(pilot):
         return True
+    from app.models.live_models import StaffRole
 
-    # Check StaffRole
     role_res = await db.execute(
-        select(StaffRole).where(StaffRole.user_id == pilot.id).limit(1)
+        select(StaffRole.id).where(StaffRole.user_id == pilot.id).limit(1)
+    )
+    return role_res.scalar_one_or_none() is not None
+
+
+def is_cargo_full_admin(pilot) -> bool:
+    return is_cargo_full_admin_pilot(pilot)
+
+
+async def get_current_cargo_admin(
+    pilot=Depends(get_current_pilot),
+    db: AsyncSession = Depends(get_db),
+):
+    if is_cargo_full_admin_pilot(pilot):
+        return pilot
+
+    from app.models.live_models import StaffRole
+
+    role_res = await db.execute(
+        select(StaffRole.id)
+        .where(
+            StaffRole.user_id == pilot.id,
+            StaffRole.level.in_(("Executive", "Manager")),
+        )
+        .limit(1)
     )
     if role_res.scalar_one_or_none() is not None:
-        return True
+        return pilot
 
-    result = await db.execute(
-        select(Permission).where(
-            Permission.userid == pilot.id,
-            Permission.name.in_(["admin", "staff", "manager", "executive", "scheduler"]),
-        ).limit(1)
+    raise HTTPException(
+        status_code=status.HTTP_403_FORBIDDEN,
+        detail="Cargo full admin access required (Executive, Manager, or QRV001–QRV005)",
     )
-    return result.scalar_one_or_none() is not None
 
 
 async def get_current_staff(
@@ -74,32 +99,18 @@ async def get_current_staff(
 
 async def get_current_admin(
     pilot=Depends(get_current_pilot),
+):
+    if is_global_admin_pilot(pilot):
+        return pilot
+
+    raise HTTPException(
+        status_code=status.HTTP_403_FORBIDDEN,
+        detail="Admin access required (QRV001–QRV004)",
+    )
+
+
+async def get_current_access(
+    pilot=Depends(get_current_pilot),
     db: AsyncSession = Depends(get_db),
 ):
-    from app.models.live_models import Permission, StaffRole
-
-    clean_callsign = pilot.callsign.strip().upper() if pilot.callsign else ""
-    if clean_callsign in ["QRV001", "QRV002", "QRV003", "QRV004", "QRV008"]:
-        return pilot
-
-    # Check StaffRole
-    role_res = await db.execute(
-        select(StaffRole).where(
-            StaffRole.user_id == pilot.id,
-            StaffRole.level.in_(["Executive", "Manager", "Staff"]),
-        ).limit(1)
-    )
-    if role_res.scalar_one_or_none() is not None:
-        return pilot
-
-    result = await db.execute(
-        select(Permission).where(
-            Permission.userid == pilot.id,
-            Permission.name.in_(["admin", "staff", "manager", "executive"]),
-        ).limit(1)
-    )
-    if result.scalar_one_or_none() is not None:
-        return pilot
-
-    raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Admin access required")
-
+    return await resolve_access(db, pilot)

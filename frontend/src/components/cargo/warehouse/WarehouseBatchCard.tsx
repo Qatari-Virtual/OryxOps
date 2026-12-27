@@ -118,7 +118,6 @@ export default function WarehouseBatchCard({
   const openIds = openPallets.map((p) => p.pallet_id);
   const canReserveBatch = openIds.length > 0 && remainingCap > 0;
   const expiryLabel = formatExpiryCountdown(batch.earliestExpiry);
-  const awbCode = `${batch.currentIcao}-${batch.destinationIcao}`;
 
   return (
     <Card className="p-4 transition-colors hover:border-primary/40">
@@ -159,9 +158,9 @@ export default function WarehouseBatchCard({
             </div>
 
             <div className="flex flex-wrap items-center gap-2 text-[12.5px] font-medium text-muted-foreground tabular-nums">
-              <span className="inline-flex items-center gap-1 font-semibold text-foreground">
+              <span className="inline-flex items-center gap-1 font-semibold font-mono text-foreground">
                 <RiPlaneLine size={13} aria-hidden="true" />
-                AWB {awbCode} &rarr; {batch.destinationIcao}
+                {batch.currentIcao} &rarr; {batch.destinationIcao}
               </span>
               {batch.originIcao !== batch.currentIcao && (
                 <span>(Origin {batch.originIcao})</span>

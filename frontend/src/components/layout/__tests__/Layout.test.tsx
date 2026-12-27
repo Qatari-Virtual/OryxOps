@@ -4,6 +4,7 @@ import { Provider } from "react-redux";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { configureStore } from "@reduxjs/toolkit";
 import authReducer from "../../../store/slices/authSlice";
+import type { AuthUser } from "../../../types/auth";
 import { CurrencyProvider } from "../../../hooks/useCurrency";
 import Layout from "../Layout";
 
@@ -27,9 +28,9 @@ const STAFF_NAV = [
   ["Guard Console", "/admin/track"],
 ];
 
-const pilot = { callsign: "QRV123", name: "Test Pilot", has_pilot_access: true };
+const pilot: AuthUser = { id: 1, callsign: "QRV123", name: "Test Pilot", has_pilot_access: true };
 
-function renderLayout({ user = pilot as object, path = "/" } = {}) {
+function renderLayout({ user = pilot, path = "/" }: { user?: AuthUser; path?: string } = {}) {
   const store = configureStore({
     reducer: { auth: authReducer },
     preloadedState: { auth: { user, token: "t", loading: false, error: null } },
@@ -78,8 +79,8 @@ describe("Layout desktop navigation", () => {
     }
   });
 
-  it.each([{ is_admin: true }, { is_executive: true }])(
-    "adds the Guard Console for staff (%o)",
+  it.each([{ is_admin: true }, { is_executive: true }, { is_staff: true }])(
+    "adds the Guard Console and Cargo Admin for staff (%o)",
     (role) => {
       renderLayout({ user: { ...pilot, ...role } });
       expect(navEntries(desktopNav())).toEqual(STAFF_NAV);
@@ -87,7 +88,7 @@ describe("Layout desktop navigation", () => {
   );
 
   it("shows no portal routes to users without pilot access", () => {
-    renderLayout({ user: { callsign: "QRV999", has_pilot_access: false } });
+    renderLayout({ user: { id: 9, callsign: "QRV999", name: "Trainee", has_pilot_access: false } });
     expect(navEntries(desktopNav())).toEqual([]);
   });
 

@@ -72,8 +72,9 @@ async def list_bidding_sessions(
     pilot: Pilot = Depends(get_current_pilot),
 ):
     """List all open and past bidding sessions."""
-    staff_res = await db.execute(select(StaffRole).where(StaffRole.user_id == pilot.id))
-    is_staff = staff_res.scalar_one_or_none() is not None
+    from app.core.dependencies import is_staff as check_is_staff
+
+    is_staff = await check_is_staff(db, pilot)
 
     stmt = (
         select(LiveBiddingSession)

@@ -3,6 +3,7 @@ import { useState, useEffect } from "react";
 import { Routes, Route, Navigate, useLocation } from "react-router-dom";
 import { RiLockLine } from "@remixicon/react";
 import { useAppDispatch, useAppSelector } from "./store/hooks";
+import { canAccessCargoAdmin, hasPilotAccess, isAdmin, isStaff } from "./lib/access";
 import { fetchMe, logout } from "./store/slices/authSlice";
 import { fetchAircraftSpecs } from "./store/slices/aircraftSlice";
 
@@ -20,7 +21,9 @@ import LiveTracker from "./pages/LiveTracker";
 import Transfers from "./pages/Transfers";
 import Admin from "./pages/Admin";
 import CargoAdmin from "./pages/cargo/CargoAdmin";
+import CargoDispatch from "./pages/cargo/CargoDispatch";
 import CargoFleet from "./pages/cargo/CargoFleet";
+import CargoFlightCenter from "./pages/cargo/CargoFlightCenter";
 import CargoWarehouse from "./pages/cargo/CargoWarehouse";
 import Login from "./pages/Login";
 import SsoCallback from "./pages/SsoCallback";
@@ -123,8 +126,28 @@ function PilotAccessRoute({ children }: { children: React.ReactNode }) {
   const { user } = useAppSelector((state) => state.auth);
 
   // Rendered in place: "/" is itself guarded, so redirecting there would loop.
-  if (!user?.is_executive && !user?.is_admin && !user?.has_pilot_access) {
+  if (!hasPilotAccess(user)) {
     return <PilotAccessRequired />;
+  }
+
+  return <>{children}</>;
+}
+
+function StaffRoute({ children }: { children: React.ReactNode }) {
+  const { user } = useAppSelector((state) => state.auth);
+
+  if (!isStaff(user)) {
+    return <Navigate to="/" replace />;
+  }
+
+  return <>{children}</>;
+}
+
+function CargoAdminRoute({ children }: { children: React.ReactNode }) {
+  const { user } = useAppSelector((state) => state.auth);
+
+  if (!canAccessCargoAdmin(user)) {
+    return <Navigate to="/" replace />;
   }
 
   return <>{children}</>;
@@ -133,7 +156,7 @@ function PilotAccessRoute({ children }: { children: React.ReactNode }) {
 function AdminRoute({ children }: { children: React.ReactNode }) {
   const { user } = useAppSelector((state) => state.auth);
 
-  if (!user?.is_executive && !user?.is_admin) {
+  if (!isAdmin(user)) {
     return <Navigate to="/" replace />;
   }
 
@@ -175,7 +198,7 @@ export default function App() {
 
           {/* Admin Routes - Requires Admin Permission or Executive Callsign */}
           <Route path="/admin" element={<AdminRoute><Admin /></AdminRoute>} />
-          <Route path="/admin/track" element={<AdminRoute><LiveTracker /></AdminRoute>} />
+          <Route path="/admin/track" element={<StaffRoute><LiveTracker /></StaffRoute>} />
           <Route path="/admin/pilots" element={<AdminRoute><AdminPilots /></AdminRoute>} />
           <Route path="/admin/crew-roster" element={<Navigate to="/admin/pilots" replace />} />
           <Route path="/admin/aircraft" element={<AdminRoute><AdminAircraft /></AdminRoute>} />
@@ -185,7 +208,9 @@ export default function App() {
           <Route path="/admin/fleet" element={<AdminRoute><FleetRegistry /></AdminRoute>} />
           <Route path="/cargo" element={<PilotAccessRoute><CargoFleet /></PilotAccessRoute>} />
           <Route path="/cargo/warehouse" element={<PilotAccessRoute><CargoWarehouse /></PilotAccessRoute>} />
-          <Route path="/cargo/admin" element={<AdminRoute><CargoAdmin /></AdminRoute>} />
+          <Route path="/cargo/dispatch/:fleetId" element={<PilotAccessRoute><CargoDispatch /></PilotAccessRoute>} />
+          <Route path="/cargo/flights/:manifestId" element={<PilotAccessRoute><CargoFlightCenter /></PilotAccessRoute>} />
+          <Route path="/cargo/admin" element={<CargoAdminRoute><CargoAdmin /></CargoAdminRoute>} />
         </Route>
       </Routes>
     </AuthInitializer>

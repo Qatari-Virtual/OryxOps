@@ -15,10 +15,9 @@ async def list_transfers(
     db: AsyncSession = Depends(get_db),
     pilot: Pilot = Depends(get_current_pilot),
 ):
-    from app.models.live_models import StaffRole
+    from app.core.dependencies import is_staff as check_is_staff
 
-    staff_result = await db.execute(select(StaffRole).where(StaffRole.user_id == pilot.id))
-    is_staff = staff_result.scalar_one_or_none() is not None
+    is_staff = await check_is_staff(db, pilot)
 
     query = select(LiveTransfer)
     if not is_staff:

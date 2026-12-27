@@ -16,14 +16,26 @@ const TAB_LABELS = [
   "Manifests",
 ];
 
-function renderCargoAdmin() {
+function renderCargoAdmin(callsign = "QRV002", canManageCargoAdmin = true) {
   const store = configureStore({
     reducer: {
       auth: authReducer,
       [oryxOpsApi.reducerPath]: oryxOpsApi.reducer,
     },
     preloadedState: {
-      auth: { user: null, token: "staff-token", loading: false, error: null },
+      auth: {
+        user: {
+          id: 2,
+          callsign,
+          name: "Test Staff",
+          is_staff: true,
+          is_admin: false,
+          can_manage_cargo_admin: canManageCargoAdmin,
+        },
+        token: "staff-token",
+        loading: false,
+        error: null,
+      },
     },
     middleware: (getDefaultMiddleware) =>
       getDefaultMiddleware().concat(oryxOpsApi.middleware),
@@ -189,5 +201,25 @@ describe("CargoAdmin shell", () => {
     expect(
       await screen.findByText(/no manifests match the current filters/i),
     ).toBeInTheDocument();
+  });
+
+  it("restricts staff without can_manage_cargo_admin to Airports and Tiers & Templates", async () => {
+    renderCargoAdmin("QRV008", false);
+
+    expect(screen.getByRole("tab", { name: "Airports" })).toHaveAttribute(
+      "data-state",
+      "active",
+    );
+    expect(screen.getByRole("tab", { name: "Tiers & Templates" })).toBeInTheDocument();
+
+    for (const hiddenLabel of [
+      "Overview",
+      "Settings",
+      "Fleet",
+      "Pallets & Events",
+      "Manifests",
+    ]) {
+      expect(screen.queryByRole("tab", { name: hiddenLabel })).not.toBeInTheDocument();
+    }
   });
 });
