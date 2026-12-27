@@ -604,3 +604,19 @@ Durations tick in the browser (every 30 s) from the server's timestamps: `45m`, 
 - **WCAG AA Compliance:** All text combinations must exceed 4.5:1 contrast against their card and background canvas.
 - **Keyboard Navigation:** Full keyboard navigation (`Tab`, `Shift+Tab`, `Enter`, `Space`, `Escape`) supported across all interactive elements.
 - **Automated Tests:** Tested via Vitest and `@testing-library/react`.
+
+## Fleet Tracker map (TASK-7.16)
+
+Page `/tracker`, MapLibre GL (the staff page `/admin/track` stays on Leaflet).
+
+- **Full bleed.** The map fills the area under the header. Everything floats on it; no bars or boxed toolbars.
+- **Basemap.** CARTO `dark-matter-nolabels` in dark mode, `positron-nolabels` in light, land and water only (no borders or roads). No rotation or tilt.
+- **Type.** As on the other pilot pages: heavy headings and registrations, airport codes with flags and script city names in the hover card. No monospace.
+- **View switch.** Pills at the top right: `My Flights`, `All Fleet`, `Available`, each with a count.
+- **The apron (legend and filter).** At the bottom left every aircraft in the view is a tiny silhouette, lined up in one block per state with its count. Pressing a block hides or shows that state, which then greys out.
+- **Markers.** Only aircraft in the air are drawn as aircraft: a small top-down silhouette by type (private jet, narrow body, wide body, trijet, four engines), turned to its heading, with a shadow. Every other state is a small filled dot with its state icon. The pilot's own have a soft gold halo. Registration labels show only where they fit. Aircraft parked at one airport share a marker with a count.
+- **Lines.** Thin. Only what is still to fly: nothing already flown is drawn. Ahead: solid. Booked and earlier queued legs: faint dots. In `All Fleet` and `Available` a path shows only while its aircraft is hovered or focused.
+- **Panel.** `My Flights` has one translucent card per aircraft at the right (a bottom sheet on phones): registration, aircraft picture, then a vertical queue line. Flights before the pilot's are single lines with the pilot's picture; the pilot's own are large, with flags, city names and duration.
+- **Aircraft card.** Clicking or pressing Enter on an aircraft opens its card: bottom sheet on phones, bottom right on larger screens, in place of the `My Flights` list. It numbers the upcoming flights in flying order; the registration, with a link icon, opens Live Fleet (also on the `My Flights` cards). A click elsewhere or Escape closes it. On phones the sheet slides up, can be swiped down to close, and the map eases to the aircraft without zooming in far. Hovering on larger screens shows a summary just above the aircraft (below it near the top edge).
+- **Hub.** In `All Fleet` and `Available`, OTHH has its own circle marker: the number on the ground inside a ring shared out by the colors of the aircraft there, plus those stopped within 300 NM (orange). Aircraft still flying to Doha are not counted. Its panel, headed by the Qatar flag, lists those aircraft under the same headings. Every aircraft list shows the aircraft type.
+- **Colors** (`style.css`, light / dark): flying burgundy #6a0c2c / #e4577e, stopped orange #c2410c / #f97316, waiting gold #8a6a1f / #d4af37, available green #2f6b57 / ivory #e9dcc3, parked mauve grey #857078 / #8d7b83. The basemap keeps its neutral colors; the fade behind the title is the page background (white or near black).

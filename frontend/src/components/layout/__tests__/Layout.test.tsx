@@ -19,6 +19,7 @@ const PILOT_NAV = [
   ["My Scheduled Flights", "/"],
   ["Available Fleet", "/fleet"],
   ["Live Fleet", "/live-fleet"],
+  ["Fleet Tracker", "/tracker"],
   ["Cargo Fleet", "/cargo"],
   ["Warehouse", "/cargo/warehouse"],
 ];

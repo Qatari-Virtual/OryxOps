@@ -22,7 +22,12 @@ from app.services.assignment import (
     release_airframe,
 )
 from app.services.my_assignment import MyAssignmentResponse, get_my_assignment
-from app.services.live_fleet import LiveFleetResponse, get_live_fleet_overview
+from app.services.live_fleet import (
+    FleetPathsResponse,
+    LiveFleetResponse,
+    get_fleet_paths,
+    get_live_fleet_overview,
+)
 from app.services.oryxgate import OryxGateClient, OryxGateError, OryxGateTimeoutError
 
 router = APIRouter(prefix="/v1/fleet", tags=["fleet-ops"])
@@ -43,6 +48,20 @@ async def list_live_fleet(
     """Every airframe: where it is, how long for, and who holds its flights."""
     try:
         return await get_live_fleet_overview(db, oryxgate, pilot)
+    except OryxGateTimeoutError as exc:
+        raise HTTPException(status_code=status.HTTP_504_GATEWAY_TIMEOUT, detail=str(exc)) from exc
+    except OryxGateError as exc:
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
+
+
+@router.get("/paths", response_model=FleetPathsResponse)
+async def list_fleet_paths(
+    _pilot: Pilot = Depends(get_current_pilot),
+    oryxgate: OryxGateClient = Depends(get_oryxgate_client),
+) -> FleetPathsResponse:
+    """Where every airborne aircraft is planning to go."""
+    try:
+        return await get_fleet_paths(oryxgate)
     except OryxGateTimeoutError as exc:
         raise HTTPException(status_code=status.HTTP_504_GATEWAY_TIMEOUT, detail=str(exc)) from exc
     except OryxGateError as exc:

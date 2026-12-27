@@ -87,14 +87,14 @@ function mockBackend({ fleet = FLEET as unknown[], status = 200 } = {}) {
   );
 }
 
-function renderPage() {
+function renderPage(url = "/live-fleet") {
   const store = configureStore({
     reducer: { [oryxOpsApi.reducerPath]: oryxOpsApi.reducer },
     middleware: (getDefault) => getDefault().concat(oryxOpsApi.middleware),
   });
   render(
     <Provider store={store}>
-      <MemoryRouter initialEntries={["/live-fleet"]}>
+      <MemoryRouter initialEntries={[url]}>
         <Routes>
           <Route path="/live-fleet" element={<LiveFleet />} />
         </Routes>
@@ -124,6 +124,15 @@ describe("Live Fleet", () => {
   });
 
   const at = () => vi.useFakeTimers({ now: NOW, toFake: ["Date"] });
+
+  it("opens the aircraft named in the URL", async () => {
+    mockBackend();
+    renderPage("/live-fleet?aircraft=A7-ALA");
+
+    const item = await panel("A7-ALA");
+    expect(within(item).getByRole("button", { expanded: true })).toBeInTheDocument();
+    expect(window.HTMLElement.prototype.scrollIntoView).toHaveBeenCalled();
+  });
 
   it("groups by type and says where each aircraft is and for how long", async () => {
     at();

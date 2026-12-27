@@ -1,0 +1,352 @@
+import { configureStore } from "@reduxjs/toolkit";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { Provider } from "react-redux";
+import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import FleetTracker from "../FleetTracker";
+import { oryxOpsApi } from "@/store/api/oryxOpsApi";
+
+const camera = vi.hoisted(() => ({ fits: [] as unknown[], moves: [] as { center: number[] }[] }));
+
+// jsdom has no WebGL: a map that only places the marker elements.
+vi.mock("maplibre-gl", () => {
+  class Map {
+    private container: HTMLElement;
+    private sources: Record<string, unknown> = {};
+    constructor({ container }: { container: HTMLElement }) {
+      this.container = container;
+    }
+    on(event: string, handler: () => void) {
+      if (event === "style.load") queueMicrotask(handler);
+    }
+    off() {}
+    getStyle() {
+      return { layers: [] };
+    }
+    getContainer() {
+      return this.container;
+    }
+    getZoom() {
+      return 3;
+    }
+    project() {
+      return { x: 100, y: 100 };
+    }
+    addSource(id: string) {
+      this.sources[id] = { setData: () => {} };
+    }
+    getSource(id: string) {
+      return this.sources[id];
+    }
+    addLayer() {}
+    setStyle() {}
+    setLayoutProperty() {}
+    fitBounds(bounds: unknown) {
+      camera.fits.push(bounds);
+    }
+    easeTo(move: { center: number[] }) {
+      camera.moves.push(move);
+    }
+    resize() {}
+    remove() {}
+    touchZoomRotate = { disableRotation() {} };
+    keyboard = { disableRotation() {} };
+  }
+  class Marker {
+    private element: HTMLElement;
+    constructor({ element }: { element: HTMLElement }) {
+      this.element = element;
+    }
+    setLngLat() {
+      return this;
+    }
+    addTo(map: Map) {
+      map.getContainer().appendChild(this.element);
+      return this;
+    }
+    remove() {
+      this.element.remove();
+    }
+  }
+  return { default: { Map, Marker } };
+});
+
+const OTHH = [51.61, 25.27];
+const LOWW = [16.57, 48.11];
+const EGLL = [-0.46, 51.47];
+const PLACE: Record<string, number[]> = { OTHH, LOWW, EGLL };
+
+const flight = (number: string, from: string, to: string, extra: object = {}) => ({
+  schedule_id: number,
+  flight_number: number,
+  departure: from,
+  arrival: to,
+  departure_position: PLACE[from],
+  arrival_position: PLACE[to],
+  current: false,
+  pilots: [],
+  ...extra,
+});
+const crew = (callsign: string, is_you = false) => ({ pilots: [{ callsign, name: callsign, is_you }] });
+
+const plane = (registration: string, extra: object = {}) => ({
+  registration,
+  aircraft_icao: "A359",
+  aircraft_name: "Airbus A350-900",
+  category: "A350",
+  state: "ground",
+  position: "hub",
+  airport: { code: "OTHH", city: "Doha", country: "QA" },
+  latitude: OTHH[1],
+  longitude: OTHH[0],
+  trips: [],
+  flights: [],
+  ...extra,
+});
+
+const MINE_FLYING = plane("A7-BAA", {
+  state: "flying",
+  airport: null,
+  latitude: 40,
+  longitude: 35,
+  heading: 120,
+  flights: [
+    flight("QR9", "LOWW", "OTHH", { current: true, ...crew("QRV009") }),
+    flight("QR10", "OTHH", "EGLL", crew("QRV001", true)),
+  ],
+});
+const FLEET = [
+  MINE_FLYING,
+  plane("A7-ALA", { flights: [flight("QR1", "OTHH", "LOWW", crew("QRV002"))] }),
+  plane("A7-ALB", { airport: { code: "LOWW", city: "Vienna", country: "AT" }, latitude: LOWW[1], longitude: LOWW[0] }),
+  plane("A7-ALC", { trips: [{ flights_ahead: 0, legs: [flight("QR3", "OTHH", "LOWW")] }] }),
+  plane("A7-AHF", { state: "stopped", airport: null, latitude: 30, longitude: 40 }),
+  plane("A7-UNK", { airport: null, latitude: null, longitude: null }),
+];
+
+function mockBackend({ fleet = FLEET as unknown[], status = 200 } = {}) {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (request: Request) => {
+      const body = request.url.includes("/fleet/paths") ? { paths: [] } : { count: fleet.length, aircraft: fleet };
+      return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+    }),
+  );
+}
+
+function Location() {
+  const location = useLocation();
+  return <output aria-label="location">{location.pathname + location.search}</output>;
+}
+
+function renderPage(url = "/tracker") {
+  const store = configureStore({
+    reducer: { [oryxOpsApi.reducerPath]: oryxOpsApi.reducer },
+    middleware: (getDefault) => getDefault().concat(oryxOpsApi.middleware),
+  });
+  render(
+    <Provider store={store}>
+      <MemoryRouter initialEntries={[url]}>
+        <Routes>
+          <Route path="/tracker" element={<FleetTracker />} />
+          <Route path="/live-fleet" element={<p>Live Fleet page</p>} />
+        </Routes>
+        <Location />
+      </MemoryRouter>
+    </Provider>,
+  );
+  return store;
+}
+
+const location = () => screen.getByLabelText("location").textContent;
+const marker = (name: RegExp) => screen.findByRole("button", { name });
+const view = (name: RegExp) => within(screen.getByRole("group", { name: "View" })).getByRole("button", { name });
+const legend = (name: RegExp) => within(screen.getByRole("group", { name: "States" })).getByRole("button", { name });
+
+describe("Fleet Tracker", () => {
+  beforeEach(() => {
+    camera.fits.length = 0;
+    camera.moves.length = 0;
+    window.innerWidth = 1024;
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("opens My Flights when the pilot has a flight, with the flights ahead of theirs", async () => {
+    mockBackend();
+    renderPage();
+
+    const panel = await screen.findByRole("region", { name: "My flights" });
+    await waitFor(() => expect(location()).toBe("/tracker?view=mine"));
+    const mine = within(panel).getByRole("article", { name: "A7-BAA" });
+    expect(mine).toHaveTextContent("1 flight before yours");
+    expect(mine).toHaveTextContent("QR9");
+    expect(mine).toHaveTextContent("QRV009");
+    expect(view(/My Flights/)).toHaveTextContent("1");
+    expect(screen.queryByRole("button", { name: /A7-ALB/ })).not.toBeInTheDocument();
+  });
+
+  it("says Ready for you with nothing ahead", async () => {
+    mockBackend({ fleet: [plane("A7-ALA", { flights: [flight("QR1", "OTHH", "LOWW", crew("QRV001", true))] })] });
+    renderPage();
+
+    expect(await screen.findByRole("article", { name: "A7-ALA" })).toHaveTextContent("Ready for you");
+  });
+
+  it("opens All Fleet when the pilot has no flight", async () => {
+    mockBackend({ fleet: FLEET.slice(1) });
+    renderPage();
+
+    await marker(/A7-ALB/);
+    await waitFor(() => expect(location()).toBe("/tracker?view=all"));
+    expect(screen.queryByRole("region", { name: "My flights" })).not.toBeInTheDocument();
+  });
+
+  it("shows only what can be taken under Available, and keeps the view in the URL", async () => {
+    mockBackend();
+    renderPage("/tracker?view=available");
+
+    await marker(/Doha hub, 1 aircraft on the ground, 1 available/);
+    expect(screen.queryByRole("button", { name: /A7-ALB/ })).not.toBeInTheDocument();
+    fireEvent.click(view(/All Fleet/));
+    expect(location()).toBe("/tracker?view=all");
+  });
+
+  it("gives each aircraft one state, counted in the legend, which hides states", async () => {
+    mockBackend();
+    renderPage("/tracker?view=all");
+
+    await marker(/A7-ALB, .*On ground/);
+    expect(legend(/Flying/)).toHaveTextContent("1");
+    expect(legend(/Stopped/)).toHaveTextContent("1");
+    expect(legend(/Waiting/)).toHaveTextContent("1");
+    expect(legend(/Available/)).toHaveTextContent("1");
+    expect(legend(/Parked/)).toHaveTextContent("2");
+
+    fireEvent.click(legend(/Flying/));
+    expect(legend(/Flying/)).toHaveAttribute("aria-pressed", "false");
+    expect(screen.queryByRole("button", { name: /A7-BAA, / })).not.toBeInTheDocument();
+  });
+
+  it("draws each flying aircraft by its type", async () => {
+    const flying = { state: "flying", airport: null };
+    mockBackend({ fleet: [plane("A7-APA", { ...flying, aircraft_icao: "A388" }), plane("A7-ALB", { ...flying, latitude: 1, aircraft_icao: "A21N" })] });
+    renderPage("/tracker?view=all");
+
+    expect((await marker(/A7-APA, /)).querySelector("svg")).toHaveAttribute("data-kind", "quad");
+    expect((await marker(/A7-ALB, /)).querySelector("svg")).toHaveAttribute("data-kind", "narrow");
+  });
+
+  it("shows a clicked aircraft's upcoming flights, numbered, with the way to Live Fleet", async () => {
+    mockBackend();
+    renderPage("/tracker?view=all");
+
+    fireEvent.click(await marker(/A7-BAA, /));
+    const card = screen.getByRole("dialog", { name: "A7-BAA" });
+    const flights = within(card).getAllByRole("listitem");
+    expect(flights.map((item) => item.textContent)).toEqual([
+      expect.stringMatching(/^1.*LOWW.*OTHH.*QR9.*QRV009, in the air/),
+      expect.stringMatching(/^2.*OTHH.*EGLL.*QR10.*You/),
+    ]);
+    fireEvent.click(within(card).getByRole("link", { name: "A7-BAA, open on Live Fleet" }));
+    expect(location()).toBe("/live-fleet?aircraft=A7-BAA");
+  });
+
+  it("closes the card on a click elsewhere or Escape", async () => {
+    mockBackend();
+    renderPage("/tracker?view=all");
+
+    fireEvent.click(await marker(/A7-ALB, /));
+    fireEvent.click(screen.getByRole("dialog", { name: "A7-ALB" }));
+    expect(screen.getByRole("dialog", { name: "A7-ALB" })).toHaveTextContent("No upcoming flights");
+    fireEvent.click(screen.getByRole("region", { name: "Fleet map" }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+
+    fireEvent.click(await marker(/A7-ALB, /));
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("on a phone centres the tapped aircraft, and swiping its sheet down closes it", async () => {
+    window.innerWidth = 375;
+    mockBackend();
+    renderPage("/tracker?view=all");
+
+    fireEvent.click(await marker(/A7-ALB, /));
+    await waitFor(() => expect(camera.moves.at(-1)?.center).toEqual(LOWW));
+    const handle = screen.getByTestId("sheet-handle");
+    fireEvent.pointerDown(handle, { clientY: 500 });
+    fireEvent.pointerMove(handle, { clientY: 520 });
+    fireEvent.pointerUp(handle);
+    expect(screen.getByRole("dialog", { name: "A7-ALB" })).toBeInTheDocument();
+    fireEvent.pointerDown(handle, { clientY: 500 });
+    fireEvent.pointerMove(handle, { clientY: 640 });
+    fireEvent.pointerUp(handle);
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("shows the hover summary at the aircraft", async () => {
+    mockBackend();
+    renderPage("/tracker?view=all");
+
+    fireEvent.pointerEnter(await marker(/A7-ALB, /));
+    const summary = await screen.findByRole("status", { name: "A7-ALB" });
+    expect(summary).toHaveTextContent("A7-ALB");
+    expect(screen.getByRole("region", { name: "Fleet map" })).toContainElement(summary);
+  });
+
+  it("counts at the hub only the aircraft stopped near it, not those still flying there", async () => {
+    const airborne = (registration: string, state: string, lon: number, lat: number) =>
+      plane(registration, { state, airport: null, longitude: lon, latitude: lat, flights: [flight("QR9", "LOWW", "OTHH", { current: true })] });
+    mockBackend({
+      fleet: [plane("A7-ALC"), airborne("A7-NEA", "stopped", 49, 26), airborne("A7-FAR", "stopped", 16, 48), airborne("A7-FLY", "flying", 50, 26)],
+    });
+    renderPage("/tracker?view=all");
+
+    fireEvent.click(await marker(/Doha hub, 1 aircraft on the ground, 1 stopped nearby, 1 parked/));
+    const nearby = within(screen.getByRole("dialog", { name: "Doha hub" })).getByRole("region", { name: "Stopped nearby" });
+    expect(within(nearby).getAllByRole("listitem")).toHaveLength(1);
+    expect(nearby).toHaveTextContent("A7-NEA");
+  });
+
+  it("groups aircraft parked at one airport and lists them", async () => {
+    mockBackend();
+    renderPage("/tracker?view=all");
+
+    fireEvent.click(await marker(/Doha hub, 2 aircraft on the ground/));
+    const list = screen.getByRole("dialog", { name: "Doha hub" });
+    expect(within(list).getByTitle("Qatar")).toBeInTheDocument();
+    expect(within(list).getByRole("button", { name: /A7-ALC/ })).toHaveTextContent("Airbus A350-900");
+    fireEvent.click(within(list).getByRole("button", { name: /A7-ALC/ }));
+    expect(screen.getByRole("dialog", { name: "A7-ALC" })).toBeInTheDocument();
+  });
+
+  it("does not move the map when the data is polled again", async () => {
+    mockBackend();
+    const store = renderPage("/tracker?view=all");
+    await marker(/A7-ALB, /);
+    await waitFor(() => expect(camera.fits).toHaveLength(1));
+
+    mockBackend({ fleet: FLEET.slice(1) });
+    await act(async () => {
+      store.dispatch(oryxOpsApi.util.invalidateTags(["AvailableFleet"]));
+    });
+    await waitFor(() => expect(screen.queryByRole("button", { name: /A7-BAA, / })).not.toBeInTheDocument());
+    expect(camera.fits).toHaveLength(1);
+  });
+
+  it("has a message for an empty view", async () => {
+    mockBackend({ fleet: FLEET.slice(1) });
+    renderPage("/tracker?view=mine");
+
+    expect(await screen.findByText("No booked flights")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Book a flight" })).toHaveAttribute("href", "/fleet");
+  });
+
+  it("can retry after an error", async () => {
+    mockBackend({ status: 502 });
+    renderPage();
+
+    expect(await screen.findByRole("button", { name: "Retry" })).toBeInTheDocument();
+  });
+});

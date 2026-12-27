@@ -120,7 +120,18 @@ export interface FleetFlight extends OpenLeg {
   current: boolean;
   /** Percent of the route flown, on the flight in the air. */
   progressPercent: number | null;
+  departurePosition?: Point | null;
+  arrivalPosition?: Point | null;
   pilots: FlightPilot[];
+}
+
+/** `[longitude, latitude]` */
+export type Point = [number, number];
+
+/** One airborne aircraft of `GET /v1/fleet/paths`. */
+export interface FlightPath {
+  registration: string;
+  plan: Point[];
 }
 
 /** One aircraft of `GET /v1/fleet/live`. Times are ISO 8601 UTC. */
@@ -134,6 +145,11 @@ export interface FleetAircraft {
   state: "ground" | "flying" | "stopped";
   position: "hub" | "away" | "inbound" | "outbound" | "enroute" | "unknown";
   airport: { code: string; city: string | null; country: string | null } | null;
+  latitude?: number | null;
+  longitude?: number | null;
+  altitude?: number | null;
+  groundSpeed?: number | null;
+  heading?: number | null;
   groundSince: string | null;
   stoppedSince: string | null;
   claimedSince: string | null;
@@ -158,6 +174,11 @@ interface LiveFleetResponse {
     state: FleetAircraft["state"];
     position: FleetAircraft["position"];
     airport?: { code: string; city?: string | null; country?: string | null } | null;
+    latitude?: number | null;
+    longitude?: number | null;
+    altitude?: number | null;
+    ground_speed?: number | null;
+    heading?: number | null;
     ground_since?: string | null;
     stopped_since?: string | null;
     claimed_since?: string | null;
@@ -170,6 +191,8 @@ interface LiveFleetResponse {
     flights?: (LegResponse & {
       current?: boolean;
       progress_percent?: number | null;
+      departure_position?: Point | null;
+      arrival_position?: Point | null;
       pilots?: { callsign?: string | null; name?: string | null; avatar_url?: string | null; is_you?: boolean }[];
     })[];
   }[];
@@ -187,6 +210,11 @@ function toLiveFleet({ aircraft }: LiveFleetResponse): FleetAircraft[] {
     airport: item.airport
       ? { code: item.airport.code, city: item.airport.city ?? null, country: item.airport.country ?? null }
       : null,
+    latitude: item.latitude ?? null,
+    longitude: item.longitude ?? null,
+    altitude: item.altitude ?? null,
+    groundSpeed: item.ground_speed ?? null,
+    heading: item.heading ?? null,
     groundSince: item.ground_since ?? null,
     stoppedSince: item.stopped_since ?? null,
     claimedSince: item.claimed_since ?? null,
@@ -204,6 +232,8 @@ function toLiveFleet({ aircraft }: LiveFleetResponse): FleetAircraft[] {
       ...toOpenLeg(flight),
       current: flight.current ?? false,
       progressPercent: flight.progress_percent ?? null,
+      departurePosition: flight.departure_position ?? null,
+      arrivalPosition: flight.arrival_position ?? null,
       pilots: (flight.pilots ?? []).map((pilot) => ({
         callsign: pilot.callsign ?? null,
         name: pilot.name ?? null,
@@ -241,6 +271,10 @@ export const fleetApi = oryxOpsApi.injectEndpoints({
       transformResponse: toLiveFleet,
       // A claim or release changes who holds what.
       providesTags: ["AvailableFleet", "ActiveBooking"],
+    }),
+    getFleetPaths: build.query<FlightPath[], void>({
+      query: () => "/v1/fleet/paths",
+      transformResponse: (data: { paths: FlightPath[] }) => data.paths,
     }),
     /** Staff only. The gateway refuses to do it twice within 30 seconds. */
     refreshFleet: build.mutation<{ refreshed: boolean; retryAfterSeconds: number }, void>({
@@ -284,6 +318,7 @@ export const fleetApi = oryxOpsApi.injectEndpoints({
 export const {
   useGetMyAssignmentQuery,
   useGetLiveFleetQuery,
+  useGetFleetPathsQuery,
   useRefreshFleetMutation,
   useClaimAirframeMutation,
   useTakeOverFlightMutation,

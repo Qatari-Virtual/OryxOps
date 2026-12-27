@@ -1,5 +1,5 @@
 import * as React from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { RiAlertLine, RiArrowDownSLine, RiArrowRightLine, RiCalendarScheduleLine, RiRefreshLine, RiTimerLine } from "@remixicon/react";
 
 import { PilotAvatar } from "@/components/ops/PilotAvatar";
@@ -312,16 +312,27 @@ function Details({ item, now }: { item: FleetAircraft; now: number }) {
 }
 
 function AircraftRow({ item, now, sort }: { item: FleetAircraft; now: number; sort: Sort }) {
-  const [open, setOpen] = React.useState(false);
+  // The aircraft the tracker map sent the pilot to.
+  const [params] = useSearchParams();
+  const linked = params.get("aircraft") === item.registration;
+  const [open, setOpen] = React.useState(linked);
   // Kept after the first opening, so that closing can animate too.
-  const [opened, setOpened] = React.useState(false);
+  const [opened, setOpened] = React.useState(linked);
+  const row = React.useRef<HTMLElement>(null);
+  React.useEffect(() => {
+    if (linked) row.current?.scrollIntoView({ block: "start" });
+  }, [linked]);
   const detailsId = React.useId();
   const photo = aircraftPhoto(item.aircraftIcao, item.liveryName, item.aircraftName);
 
   return (
     <article
+      ref={row}
       aria-label={item.registration}
-      className="border-t border-border md:rounded-2xl md:border-x md:border-b md:bg-card md:px-3"
+      className={cn(
+        "scroll-mt-16 border-t border-border md:rounded-2xl md:border-x md:border-b md:bg-card md:px-3",
+        linked && "md:border-primary md:ring-2 md:ring-primary/40",
+      )}
     >
       <button
         type="button"
