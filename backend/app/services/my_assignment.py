@@ -31,6 +31,8 @@ class AssignmentLegOut(BaseModel):
     duration_seconds: int | None = None
     # Only on the leg being flown (ISO 8601 UTC)
     takeoff_at: str | None = None
+    # Left in the air; see docs/pilot-operations-domain.md
+    stopped: bool = False
 
 
 class AssignmentOut(BaseModel):
@@ -152,6 +154,22 @@ async def _active_takeoff(oryxgate: OryxGateClient, if_user_id: str):
     return next((f for f in data.flights if f.is_active and f.takeoff_at), None)
 
 
+async def _stopped_flights(oryxgate: OryxGateClient) -> dict[str, str | None]:
+    """The schedule each stopped airframe was flying, by registration."""
+    try:
+        data = await oryxgate.get_stopped_fleet()
+    except OryxGateError:
+        return {}
+    return {
+        _plain(item.registration): item.active_schedule.id if item.active_schedule else None
+        for item in data.stopped_aircraft
+    }
+
+
+def _plain(registration: str | None) -> str:
+    return (registration or "").upper().replace("-", "").strip()
+
+
 def _takeoff_of(flight, leg: OrganizationScheduleData) -> str | None:
     if flight is None:
         return None
@@ -166,7 +184,7 @@ def _takeoff_of(flight, leg: OrganizationScheduleData) -> str | None:
 
 
 async def _leg_out(
-    db: AsyncSession, leg: OrganizationScheduleData, flight=None
+    db: AsyncSession, leg: OrganizationScheduleData, flight=None, stopped: bool = False
 ) -> AssignmentLegOut:
     airports = _airports()
     origin = airports.get((leg.origin_icao or "").upper(), (None, None))
@@ -182,6 +200,7 @@ async def _leg_out(
         destination_country=destination[1],
         duration_seconds=await _route_duration(db, leg),
         takeoff_at=_takeoff_of(flight, leg),
+        stopped=stopped,
     )
 
 
@@ -211,10 +230,16 @@ async def get_my_assignment(
     # The pilot's own id as stored: OryxGate matches it exactly.
     flight = await _active_takeoff(oryxgate, (pilot.ifuserid or "").strip())
 
+    stopped = await _stopped_flights(oryxgate)
+
     assignments = []
     for registration, schedules in by_registration.items():
         legs = _in_flying_order(schedules)
         aircraft = await _aircraft_type(db, oryxgate, registration)
+        left = None
+        if _plain(registration) in stopped:
+            named = stopped[_plain(registration)]
+            left = next((leg for leg in legs if leg.id == named), legs[0])
         assignments.append(
             AssignmentOut(
                 aircraft_id=legs[0].aircraft_id,
@@ -223,7 +248,7 @@ async def get_my_assignment(
                 aircraft_name=aircraft.name if aircraft else None,
                 livery_name=aircraft.liveryname if aircraft else None,
                 takeoff_deadline_at=await _takeoff_deadline(db, legs),
-                legs=[await _leg_out(db, leg, flight) for leg in legs],
+                legs=[await _leg_out(db, leg, flight, leg is left) for leg in legs],
             )
         )
     # The most urgent takeoff first; the rest keep OryxGate's order.

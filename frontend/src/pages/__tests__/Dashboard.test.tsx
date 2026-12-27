@@ -324,11 +324,22 @@ describe("Dashboard (My Scheduled Flights)", () => {
     expect(screen.queryByText(/no active airframe assigned/i)).not.toBeInTheDocument();
   });
 
+  it("marks a leg the assignment reports as stopped, with no guard alert", async () => {
+    mockBackend({
+      mine: assigned({ ...detailed, stopped: true }),
+      alerts: [],
+    });
+    renderDashboard();
+
+    expect(await screen.findByRole("status", { name: "Stopped at TOD" })).toBeInTheDocument();
+    expect(screen.getByText(/to land$/)).toBeInTheDocument();
+  });
+
   it("marks a stopped leg without showing a guard banner", async () => {
     mockBackend({ mine: assigned(outbound), alerts: [guardAlert()] });
     renderDashboard();
 
-    expect(await screen.findByRole("status", { name: "Stopped" })).toBeInTheDocument();
+    expect(await screen.findByRole("status", { name: "Stopped at TOD" })).toBeInTheDocument();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     expect(screen.queryByText(/operational guard alert/i)).not.toBeInTheDocument();
   });
@@ -347,7 +358,7 @@ describe("Dashboard (My Scheduled Flights)", () => {
       ),
     );
     await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
-    expect(screen.queryByRole("status", { name: "Stopped" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("status", { name: "Stopped at TOD" })).not.toBeInTheDocument();
   });
 
   it("shows no summary cards and reads neither the fleet list nor OryxOps bookings", async () => {
