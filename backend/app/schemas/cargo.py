@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 AirportTier = Literal["HUB", "MAJOR", "SPOKE"]
 DeckRule = Literal["ANY", "MAIN_ONLY"]
@@ -11,6 +11,14 @@ PalletStatus = Literal["OPEN", "RESERVED", "IN_PLANE", "DELIVERED", "EXPIRED"]
 ManifestStatus = Literal["LOADING", "IN_FLIGHT", "AWAITING_PIREP", "COMPLETED", "CANCELLED"]
 UnloadedAction = Literal["ONBOARD", "DELIVERED", "DROPPED_OPEN", "CARRIED_OVER"]
 LandingCheck = Literal["PENDING", "PASS", "FAIL", "NOT_SET"]
+
+
+def _check_even_slots(value: int | None) -> int | None:
+    if value is None:
+        return None
+    if value < 1 or (value > 1 and value % 2 != 0):
+        raise ValueError("slots_required must be 1 (standard) or an even number (2, 4, 6, 8, 10)")
+    return value
 
 
 # ---------------------------------------------------------------------------
@@ -55,6 +63,19 @@ class CargoAircraftProfileOut(BaseModel):
     is_active: bool
 
 
+class CargoLiveStatusOut(BaseModel):
+    state: str | None = None
+    is_on_ground: bool | None = None
+    is_stopped: bool | None = None
+    is_actively_flying: bool | None = None
+    pilot_username: str | None = None
+    callsign: str | None = None
+    session_name: str | None = None
+    schedule_id: str | None = None
+    schedule_origin: str | None = None
+    schedule_destination: str | None = None
+
+
 class CargoFleetOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -70,6 +91,7 @@ class CargoFleetOut(BaseModel):
     claimed_at: datetime | None = None
     claim_expires_at: datetime | None = None
     profile: CargoAircraftProfileOut | None = None
+    live_status: CargoLiveStatusOut | None = None
 
 
 class CargoFleetCreate(BaseModel):
@@ -127,6 +149,11 @@ class CargoProductTierUpdate(BaseModel):
     spawn_weight: int | None = Field(None, ge=0, le=1000)
     is_active: bool | None = None
 
+    @field_validator("slots_required")
+    @classmethod
+    def validate_even_slots(cls, v: int | None) -> int | None:
+        return _check_even_slots(v)
+
 
 class CargoPalletTemplateOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
@@ -154,6 +181,11 @@ class CargoPalletTemplateCreate(BaseModel):
     export_icaos: list[str] | None = None
     is_active: bool = True
 
+    @field_validator("slots_required")
+    @classmethod
+    def validate_even_slots(cls, v: int | None) -> int | None:
+        return _check_even_slots(v)
+
 
 class CargoPalletTemplateUpdate(BaseModel):
     display_name: str | None = Field(None, min_length=1, max_length=100)
@@ -164,6 +196,11 @@ class CargoPalletTemplateUpdate(BaseModel):
     max_weight_kg: int | None = Field(None, ge=50, le=50000)
     export_icaos: list[str] | None = None
     is_active: bool | None = None
+
+    @field_validator("slots_required")
+    @classmethod
+    def validate_even_slots(cls, v: int | None) -> int | None:
+        return _check_even_slots(v)
 
 
 # ---------------------------------------------------------------------------
@@ -256,7 +293,7 @@ class CargoDepartRequest(BaseModel):
 
 class CargoCompleteRequest(BaseModel):
     arrival_icao: str = Field(..., min_length=4, max_length=4)
-    landing_fpm: int | None = None
+    landing_fpm: int | None = Field(None, ge=-65535, le=65535)
     departure_pirep_id: int | None = None
     arrival_pirep_id: int | None = None
     carry_over_pallet_ids: list[str] = Field(default_factory=list)
@@ -303,6 +340,28 @@ class CargoManifestDetailOut(CargoManifestOut):
     items: list[CargoManifestItemOut] = Field(default_factory=list)
     notoc_items: list[CargoManifestItemOut] = Field(default_factory=list)
     total_weight_lbs: int = 0
+
+
+class CargoRouteOptionOut(BaseModel):
+    icao: str
+    tier: AirportTier
+    pallet_count: int = 0
+    total_weight_kg: int = 0
+    distance_nm: int | None = None
+    max_range_nm: int
+    in_range: bool = True
+    has_q_prime: bool = False
+    earliest_expiry: datetime | None = None
+    reason: str | None = None
+
+
+class CargoManifestRouteOptionsOut(BaseModel):
+    manifest_id: int
+    origin_icao: str
+    max_range_nm: int
+    recommended: list[CargoRouteOptionOut] = Field(default_factory=list)
+    hub_stops: list[CargoRouteOptionOut] = Field(default_factory=list)
+    out_of_range: list[CargoRouteOptionOut] = Field(default_factory=list)
 
 
 class CargoDeckOut(BaseModel):

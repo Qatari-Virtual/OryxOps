@@ -7,6 +7,18 @@ from dataclasses import dataclass
 KG_TO_LBS = 2.2046226218
 
 
+from typing import Any
+
+
+def validate_slots_required(slots_required: int) -> int:
+    """Allow 1 (standard pallet) or positive even integers (2, 4, 6, ...)."""
+    if slots_required < 1 or (slots_required > 1 and slots_required % 2 != 0):
+        raise ValueError(
+            "slots_required must be 1 (standard) or an even number (2, 4, 6, 8, 10)"
+        )
+    return slots_required
+
+
 def kg_to_lbs(weight_kg: int) -> int:
     return round(weight_kg * KG_TO_LBS)
 
@@ -49,6 +61,27 @@ def expand_slot_footprint(slot_code: str, slots_required: int, deck_slots: list[
     return deck_slots[start_idx:end_idx]
 
 
+def build_occupied_slots(
+    pallets: list[Any],
+    main_deck_slots: list[str],
+    lower_deck_slots: list[str],
+) -> set[str]:
+    """Expand every onboard pallet's full slots_required footprint into occupied slot codes."""
+    occupied: set[str] = set()
+    for p in pallets:
+        slot_code = getattr(p, "current_slot_code", None)
+        if not slot_code:
+            continue
+        deck = slot_deck(slot_code)
+        deck_list = main_deck_slots if deck == "MAIN" else lower_deck_slots if deck == "LOWER" else []
+        slots_req = getattr(p, "slots_required", 1) or 1
+        try:
+            occupied.update(expand_slot_footprint(slot_code, slots_req, deck_list))
+        except ValueError:
+            occupied.add(slot_code)
+    return occupied
+
+
 @dataclass(frozen=True)
 class PackingValidationError(Exception):
     message: str
@@ -83,6 +116,11 @@ def validate_slot_placement(
 
     if slot_code not in deck_list:
         raise PackingValidationError(f"Slot '{slot_code}' does not exist on this aircraft")
+
+    try:
+        validate_slots_required(slots_required)
+    except ValueError as exc:
+        raise PackingValidationError(str(exc)) from exc
 
     if deck_rule == "MAIN_ONLY" and deck != "MAIN":
         raise PackingValidationError(

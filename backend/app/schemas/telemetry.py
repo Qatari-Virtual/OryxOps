@@ -50,6 +50,7 @@ class LiveAircraft(OryxGateModel):
     is_on_ground: bool | None = None
     is_stopped: bool | None = None
     is_actively_flying: bool | None = None
+    on_ground_since: str | None = None
     telemetry: TelemetryData | None = None
     multiplayer: MultiplayerData | None = None
     pilot: PilotData | None = None
@@ -148,6 +149,11 @@ class OrganizationScheduleData(OryxGateModel):
 class FleetSchedulesData(OryxGateModel):
     count: int = 0
     schedules: list[OrganizationScheduleData] = Field(default_factory=list)
+
+
+class RefreshData(OryxGateModel):
+    refreshed: bool
+    retry_after_seconds: int = 0
 
 
 class ClaimAircraftData(OryxGateModel):

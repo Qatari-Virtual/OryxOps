@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useParams, Link } from "react-router-dom";
 import { useAppDispatch, useAppSelector } from "../store/hooks";
+import { isStaff as checkIsStaff } from "../lib/access";
 import { fetchAirframeDetail, fetchAirframeHistory, fetchAircraftTypes } from "../store/slices/aircraftSlice";
 import { api } from "../api/client";
 
@@ -8,7 +9,7 @@ export default function AircraftDetail() {
   const { id } = useParams<{ id: string }>();
   const dispatch = useAppDispatch();
   const { currentAirframe, types } = useAppSelector((s) => s.aircraft);
-  const isStaff = useAppSelector((s) => Boolean(s.auth.user?.is_admin || s.auth.user?.is_executive));
+  const isStaff = useAppSelector((s) => checkIsStaff(s.auth.user));
   const [syncing, setSyncing] = useState(false);
   const [message, setMessage] = useState("");
 

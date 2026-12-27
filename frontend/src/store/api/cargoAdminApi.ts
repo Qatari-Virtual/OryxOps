@@ -7,6 +7,7 @@ import type {
   CargoAirportCreate,
   CargoAirportOut,
   CargoAirportUpdate,
+  CargoAssetOut,
   CargoCleanupRunOut,
   CargoFleetCreate,
   CargoFleetOut,
@@ -292,6 +293,11 @@ export const cargoAdminApi = oryxOpsApi.injectEndpoints({
       }),
       providesTags: [{ type: "CargoAdmin", id: "MANIFESTS" }],
     }),
+
+    listCargoAssets: builder.query<CargoAssetOut[], void>({
+      query: () => "/cargo/admin/assets",
+      providesTags: [{ type: "CargoAdmin", id: "ASSETS" }],
+    }),
   }),
 });
 
@@ -318,4 +324,5 @@ export const {
   useUpdateAdminCargoPalletMutation,
   useDeleteAdminCargoPalletMutation,
   useListAdminCargoManifestsQuery,
+  useListCargoAssetsQuery,
 } = cargoAdminApi;
