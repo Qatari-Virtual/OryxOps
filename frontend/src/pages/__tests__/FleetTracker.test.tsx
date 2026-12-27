@@ -1,5 +1,5 @@
 import { configureStore } from "@reduxjs/toolkit";
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { Provider } from "react-redux";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -8,6 +8,7 @@ import FleetTracker from "../FleetTracker";
 import { oryxOpsApi } from "@/store/api/oryxOpsApi";
 
 const camera = vi.hoisted(() => ({ fits: [] as unknown[], moves: [] as { center: number[] }[] }));
+const paint = vi.hoisted(() => ({ set: {} as Record<string, unknown> }));
 
 // jsdom has no WebGL: a map that only places the marker elements.
 vi.mock("maplibre-gl", () => {
@@ -22,7 +23,16 @@ vi.mock("maplibre-gl", () => {
     }
     off() {}
     getStyle() {
-      return { layers: [] };
+      return {
+        layers: [
+          { id: "background", type: "background" },
+          { id: "landcover", type: "fill", "source-layer": "landuse" },
+          { id: "water", type: "fill", "source-layer": "water" },
+        ],
+      };
+    }
+    setPaintProperty(layer: string, property: string, value: unknown) {
+      paint.set[`${layer}.${property}`] = value;
     }
     getContainer() {
       return this.container;
@@ -121,7 +131,7 @@ const FLEET = [
   plane("A7-ALA", { flights: [flight("QR1", "OTHH", "LOWW", crew("QRV002"))] }),
   plane("A7-ALB", { airport: { code: "LOWW", city: "Vienna", country: "AT" }, latitude: LOWW[1], longitude: LOWW[0] }),
   plane("A7-ALC", { trips: [{ flights_ahead: 0, legs: [flight("QR3", "OTHH", "LOWW")] }] }),
-  plane("A7-AHF", { state: "stopped", airport: null, latitude: 30, longitude: 40 }),
+  plane("A7-AHF", { state: "stopped", airport: null, latitude: 30, longitude: 40, heading: 135 }),
   plane("A7-UNK", { airport: null, latitude: null, longitude: null }),
 ];
 
@@ -171,6 +181,34 @@ describe("Fleet Tracker", () => {
     window.innerWidth = 1024;
   });
   afterEach(() => vi.unstubAllGlobals());
+
+  it("draws every aircraft as its type, with a state sign unless it is flying", async () => {
+    mockBackend();
+    renderPage("/tracker?view=all");
+    await waitFor(() => expect(document.querySelector(".tracker-pin--stopped")).not.toBeNull());
+    expect(document.querySelector(".tracker-pin--stopped svg[data-kind=wide]")).not.toBeNull();
+    // Grounded and stopped aircraft keep their heading.
+    expect(document.querySelector<SVGElement>(".tracker-pin--stopped svg[data-kind]")?.style.transform).toBe("rotate(135deg)");
+    expect(document.querySelector(".tracker-pin--stopped .tracker-pin-sign")).not.toBeNull();
+    expect(document.querySelector(".tracker-pin--flying .tracker-pin-sign")).toBeNull();
+  });
+
+  it("recolors land and sea apart in dark mode only", async () => {
+    mockBackend();
+    paint.set = {};
+    const light = renderPage();
+    await screen.findByRole("region", { name: "My flights" });
+    expect(paint.set).toEqual({});
+    expect(light).toBeDefined();
+    cleanup();
+
+    document.documentElement.classList.add("dark");
+    renderPage();
+    await waitFor(() => expect(paint.set["water.fill-color"]).toBe("#070b12"));
+    expect(paint.set["background.background-color"]).toBe("#262c36");
+    expect(paint.set["landcover.fill-color"]).toBe("#262c36");
+    document.documentElement.classList.remove("dark");
+  });
 
   it("opens My Flights when the pilot has a flight, with the flights ahead of theirs", async () => {
     mockBackend();

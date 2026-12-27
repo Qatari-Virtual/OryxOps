@@ -28,6 +28,7 @@ class PilotData(OryxGateModel):
 class MultiplayerData(OryxGateModel):
     is_in_multiplayer: bool | None = None
     flight_id: str | None = None
+    session_id: str | None = None
     session_name: str | None = None
     callsign: str | None = None
 
