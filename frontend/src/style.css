@@ -842,3 +842,135 @@ textarea {
     animation: none;
   }
 }
+
+/* Fleet Tracker (TASK-7.16): burgundy, gold and ivory */
+:root {
+  --state-flying: #6a0c2c;
+  --state-stopped: #c2410c;
+  --state-waiting: #8a6a1f;
+  --state-available: #2f6b57;
+  --state-parked: #857078;
+  --tracker-gold: #b8913f;
+}
+
+.dark {
+  --state-flying: #e4577e;
+  --state-stopped: #f97316;
+  --state-waiting: #d4af37;
+  --state-available: #e9dcc3;
+  --state-parked: #8d7b83;
+  --tracker-gold: #c5a059;
+}
+
+.tracker-map.maplibregl-map {
+  font-family: inherit;
+}
+
+.tracker-pin {
+  display: flex;
+  width: 15px;
+  height: 15px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  background: var(--pin);
+  color: var(--background);
+  cursor: pointer;
+}
+
+.tracker-pin svg {
+  width: 10px;
+  height: 10px;
+}
+
+/* only aircraft in the air are drawn as aircraft, casting a shadow */
+.tracker-pin--flying {
+  width: 26px;
+  height: 26px;
+  background: transparent;
+  color: var(--pin);
+  filter: drop-shadow(0 4px 2px rgb(0 0 0 / 0.4));
+}
+
+.tracker-pin--flying svg {
+  width: auto;
+  height: auto;
+}
+
+.tracker-pin.tracker-hub {
+  width: 34px;
+  height: 34px;
+  box-shadow: 0 3px 8px rgb(0 0 0 / 0.35);
+}
+
+.tracker-hub > span {
+  display: flex;
+  width: 25px;
+  height: 25px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  background: var(--card);
+  color: var(--foreground);
+  font-size: 0.75rem;
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+}
+
+.tracker-pin--group {
+  width: 19px;
+  height: 19px;
+  background: var(--card);
+  color: var(--foreground);
+  font-size: 0.625rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+/* a soft gold halo marks the pilot's own */
+.tracker-pin.tracker-pin--mine {
+  box-shadow: 0 0 0 5px color-mix(in srgb, var(--tracker-gold) 40%, transparent);
+}
+
+.tracker-pin:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 3px;
+}
+
+.tracker-label {
+  margin-top: 3px;
+  white-space: nowrap;
+  color: var(--foreground);
+  font-size: 0.625rem;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  text-shadow: 0 0 4px var(--background), 0 0 8px var(--background);
+  pointer-events: none;
+}
+
+.tracker-label--airport {
+  display: block;
+  margin-top: 24px;
+  color: var(--muted-foreground);
+}
+
+/* the aircraft sheet slides up from the bottom of a phone */
+@media (max-width: 767px) {
+  .tracker-sheet {
+    animation: tracker-sheet 0.35s cubic-bezier(0.16, 1, 0.3, 1);
+    transition: transform 0.2s ease;
+  }
+}
+
+@keyframes tracker-sheet {
+  from {
+    transform: translate3d(0, 110%, 0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tracker-sheet {
+    animation: none;
+    transition: none;
+  }
+}

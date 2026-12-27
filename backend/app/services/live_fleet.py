@@ -6,7 +6,9 @@ trips follow Oryxie's "See Available Flights".
 
 from __future__ import annotations
 
+import asyncio
 import csv
+import logging
 import math
 from datetime import datetime, timedelta, timezone
 from functools import lru_cache
@@ -18,7 +20,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.dependencies import is_staff
 from app.models.guard_alert import GroundTakeoffMonitorState
 from app.models.live_models import Pilot, Route
-from app.schemas.telemetry import ActiveScheduleData, LiveAircraft, OrganizationScheduleData
+from app.schemas.telemetry import (
+    ActiveScheduleData,
+    FlightPlanItemData,
+    LiveAircraft,
+    OrganizationScheduleData,
+)
 from app.services.availability import (
     _RETIRED_REGISTRATIONS,
     NextScheduleOut,
@@ -28,7 +35,7 @@ from app.services.availability import (
     classify_aircraft_category,
 )
 from app.services.my_assignment import AIRPORTS_CSV
-from app.services.oryxgate import OryxGateClient, calculate_great_circle_progress
+from app.services.oryxgate import OryxGateClient, OryxGateError, calculate_great_circle_progress
 from app.services.pilot_utils import ifc_avatar_url
 from app.services.round_trips import TAKEOVER_AFTER_SECONDS, hubs_for, open_queue, round_trips
 
@@ -36,6 +43,13 @@ from app.services.round_trips import TAKEOVER_AFTER_SECONDS, hubs_for, open_queu
 _AIRPORT_RADIUS_KM = 10.0
 # Staff keep this many flights scheduled ahead of every aircraft.
 _SCHEDULES_AHEAD = 6
+# Flights whose path is read from OryxGate at once.
+_PATHS_AT_ONCE = 5
+
+logger = logging.getLogger(__name__)
+
+# [longitude, latitude], the order maps draw in.
+Point = tuple[float, float]
 
 
 class AirportOut(BaseModel):
@@ -56,6 +70,8 @@ class FlightOut(NextScheduleOut):
     current: bool = False
     # How far along it is by position, while flying
     progress_percent: float | None = None
+    departure_position: Point | None = None
+    arrival_position: Point | None = None
     pilots: list[FlightPilotOut] = Field(default_factory=list)
 
 
@@ -68,6 +84,11 @@ class FleetAircraftOut(BaseModel):
     category: str
     state: str  # ground | flying | stopped
     position: str  # hub | away | inbound | outbound | enroute | unknown
+    latitude: float | None = None
+    longitude: float | None = None
+    altitude: float | None = None
+    ground_speed: float | None = None
+    heading: float | None = None
     # Parked aircraft only
     airport: AirportOut | None = None
     ground_since: str | None = None
@@ -89,6 +110,16 @@ class FleetAircraftOut(BaseModel):
 class LiveFleetResponse(BaseModel):
     count: int
     aircraft: list[FleetAircraftOut] = Field(default_factory=list)
+
+
+class FlightPathOut(BaseModel):
+    registration: str
+    # The filed plan, from the departure on
+    plan: list[Point] = Field(default_factory=list)
+
+
+class FleetPathsResponse(BaseModel):
+    paths: list[FlightPathOut] = Field(default_factory=list)
 
 
 def _normalize(registration: str | None) -> str:
@@ -119,6 +150,11 @@ def _airport_grid() -> dict[tuple[int, int], list[tuple[float, float, str]]]:
 @lru_cache(maxsize=1)
 def _airport_coords() -> dict[str, tuple[float, float]]:
     return {code: (lat, lon) for cell in _airport_grid().values() for lat, lon, code in cell}
+
+
+def _point(code: str | None) -> Point | None:
+    coords = _airport_coords().get(code or "")
+    return (coords[1], coords[0]) if coords else None
 
 
 def _progress(leg: OrganizationScheduleData, ac: LiveAircraft) -> float | None:
@@ -296,6 +332,8 @@ async def get_live_fleet_overview(
             **leg_out(leg).model_dump(),
             current=current,
             progress_percent=progress,
+            departure_position=_point(leg.origin_icao),
+            arrival_position=_point(leg.destination_icao),
             pilots=crew,
         )
 
@@ -369,6 +407,11 @@ async def get_live_fleet_overview(
                 category=classify_aircraft_category(icao, name, livery),
                 state=state,
                 position=_position(state, registration, airport, current),
+                latitude=telemetry.latitude if telemetry else None,
+                longitude=telemetry.longitude if telemetry else None,
+                altitude=telemetry.altitude if telemetry else None,
+                ground_speed=telemetry.ground_speed if telemetry else None,
+                heading=telemetry.heading if telemetry else None,
                 airport=airport,
                 ground_since=ground_since,
                 stopped_since=held.stopped_since if held else None,
@@ -395,3 +438,42 @@ async def get_live_fleet_overview(
 
     fleet.sort(key=lambda item: item.registration)
     return LiveFleetResponse(count=len(fleet), aircraft=fleet)
+
+
+def _plan_points(items: list[FlightPlanItemData]) -> list[Point]:
+    points: list[Point] = []
+    for item in items:
+        # A procedure holds its waypoints and has no position of its own.
+        if item.children:
+            points.extend(_plan_points(item.children))
+        elif item.latitude is not None and item.longitude is not None and (item.latitude or item.longitude):
+            points.append((item.longitude, item.latitude))
+    return points
+
+
+async def get_fleet_paths(oryxgate: OryxGateClient) -> FleetPathsResponse:
+    """Flight plan of every airborne aircraft."""
+    live = await oryxgate.get_live_fleet()
+    limit = asyncio.Semaphore(_PATHS_AT_ONCE)
+
+    async def path(registration: str, flight_id: str) -> FlightPathOut:
+        async with limit:
+            try:
+                plan = await oryxgate.get_flight_plan(flight_id)
+            except OryxGateError as exc:
+                logger.warning("No flight plan for flight %s: %s", flight_id, exc)
+                return FlightPathOut(registration=registration)
+        return FlightPathOut(registration=registration, plan=_plan_points(plan.items))
+
+    paths = await asyncio.gather(
+        *(
+            path(ac.registration.strip().upper(), ac.multiplayer.flight_id)
+            for ac in live.aircraft
+            if ac.registration
+            and _normalize(ac.registration) not in _RETIRED_REGISTRATIONS
+            and not ac.is_on_ground
+            and ac.multiplayer
+            and ac.multiplayer.flight_id
+        )
+    )
+    return FleetPathsResponse(paths=paths)
