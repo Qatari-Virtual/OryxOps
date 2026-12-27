@@ -2,7 +2,6 @@ import * as React from "react";
 import { Link } from "react-router-dom";
 import { RiArrowRightLine } from "@remixicon/react";
 
-import { OperationalGuardBanner } from "@/components/ops/OperationalGuardBanner";
 import { FlightAssignment } from "@/components/ops/FlightAssignment";
 import { SadOryx } from "@/components/ops/SadOryx";
 import { ReleaseButton, TakeoffTimer } from "@/components/ops/TakeoffRelease";
@@ -83,18 +82,6 @@ export default function Dashboard() {
       <h1 className="text-2xl font-extrabold tracking-tight text-foreground sm:text-3xl">
         My Scheduled Flights
       </h1>
-
-      {alerts.map((alert) => (
-        <OperationalGuardBanner
-          key={alert.alertId}
-          alertType={
-            alert.type === "takeoff_deadline_expired" ? "takeoff_deadline_expired" : "stopped_at_tod"
-          }
-          aircraftRegistration={alert.registration}
-          escalationSecondsRemaining={alert.secondsRemaining}
-          stoppedMinutes={null}
-        />
-      ))}
 
       {mine.data?.linked === false ? (
         <Card className="p-6 text-center">
