@@ -200,9 +200,8 @@ Sprint 7 pages and widgets share one set of domain types (`TASK-6.10`). They are
 Fields the frontend must derive, because no endpoint returns them:
 
 - `GET /fleet/live` serves both fleet pages. It fills `trips` following Oryxie and reads OryxGate (`/fleet/live`, `/fleet/stopped`, `/fleet/schedules`); the database only adds aircraft type, livery and route duration. A flight stopped in the air for 6 hours or more that nobody has taken over yet has one trip, its current flight. An aircraft on the ground has `trips`: a chain of connected routes with no crew, up to the first that reaches the hub or returns to where it started (usually 2 legs, cargo can be 4, at most 6). A chain that never gets back is not offered. Unlike Oryxie, cargo rotations are not split into pairs. Flying aircraft have none, and retired registrations (`A7BFC`) are left out.
-- `POST /fleet/{registration}/claim` with `schedule_ids` adds the pilot to the crew of every leg of one offered trip, or of none. It writes no local booking. A rate limit of up to 35 s from OryxGate is waited out once; a longer one returns `429`.
+- `POST /fleet/{registration}/claim` with `schedule_ids` adds the pilot to the crew of every leg of one offered trip, or of none. It writes no local booking. Before claiming, it asks OryxGate to move the trip directly below the assigned flights (`POST /fleet/aircraft/{registration}/schedules/reorder`, up to 60 s), as Oryxie does; if that fails, nothing is claimed. A rate limit of up to 35 s from OryxGate is waited out once; a longer one returns `429`.
 - `POST /fleet/{registration}/takeover` checks the 6 hours and calls OryxGate's takeover, which replaces the flight's crew.
-- Not yet covered: OryxGate cannot reorder an aircraft's schedules, so a picked trip is not moved ahead of unclaimed ones as Oryxie does.
 - `LiveFlightTelemetry.stoppedMinutes`: `0` unless the flight is stopped. `/telemetry/live` does not report a duration yet.
 - `ACARSEvent.level`: chosen from `event_type`.
 
