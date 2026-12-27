@@ -8,14 +8,16 @@ import {
   type RemixiconComponentType,
 } from "@remixicon/react";
 import { Badge } from "@/components/ui/badge";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { canManageCargoAdmin } from "@/lib/access";
+import { useAppSelector } from "@/store/hooks";
+import AdminOverviewTab from "@/components/cargo/admin/AdminOverviewTab";
+import AdminSettingsTab from "@/components/cargo/admin/AdminSettingsTab";
+import AdminAirportsTab from "@/components/cargo/admin/AdminAirportsTab";
+import AdminTiersAndTemplatesTab from "@/components/cargo/admin/AdminTiersAndTemplatesTab";
+import AdminFleetTab from "@/components/cargo/admin/AdminFleetTab";
+import AdminPalletsTab from "@/components/cargo/admin/AdminPalletsTab";
+import AdminManifestsTab from "@/components/cargo/admin/AdminManifestsTab";
 
 interface AdminTabSpec {
   value: string;
@@ -84,7 +86,16 @@ const ADMIN_TABS: AdminTabSpec[] = [
   },
 ];
 
+const STAFF_ALLOWED_TABS = new Set(["airports", "tiers"]);
+
 export default function CargoAdmin() {
+  const user = useAppSelector((state) => state.auth.user);
+  const isFullCargoAdmin = canManageCargoAdmin(user);
+  const visibleTabs = isFullCargoAdmin
+    ? ADMIN_TABS
+    : ADMIN_TABS.filter((tab) => STAFF_ALLOWED_TABS.has(tab.value));
+  const defaultTab = isFullCargoAdmin ? "overview" : "airports";
+
   return (
     <div className="mx-auto max-w-6xl space-y-6 px-4 py-8 sm:px-6">
       <header className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
@@ -103,17 +114,28 @@ export default function CargoAdmin() {
             </Badge>
           </div>
           <p className="mt-1 text-sm text-muted-foreground">
-            Staff control panel for all isolated{" "}
-            <span className="font-mono">cargo_v2_*</span> tables, generator rules, and fleet
-            management.
+            {isFullCargoAdmin ? (
+              <>
+                Staff control panel for all isolated{" "}
+                <span className="font-mono">cargo_v2_*</span> tables, generator rules, and fleet
+                management.
+              </>
+            ) : (
+              "Staff editor for cargo airports, product tiers, and pallet templates."
+            )}
           </p>
         </div>
       </header>
 
-      <Tabs defaultValue="overview" variant="pill" className="space-y-6">
+      <Tabs
+        key={isFullCargoAdmin ? "full" : "staff"}
+        defaultValue={defaultTab}
+        variant="pill"
+        className="space-y-6"
+      >
         <div className="overflow-x-auto pb-1">
           <TabsList className="h-auto w-max min-w-full justify-start gap-1 sm:w-auto">
-            {ADMIN_TABS.map(({ value, label, icon: Icon }) => (
+            {visibleTabs.map(({ value, label, icon: Icon }) => (
               <TabsTrigger key={value} value={value} className="gap-1.5 px-3 py-2">
                 <Icon size={16} aria-hidden="true" />
                 <span>{label}</span>
@@ -122,27 +144,23 @@ export default function CargoAdmin() {
           </TabsList>
         </div>
 
-        {ADMIN_TABS.map(({ value, label, taskId, description, icon: Icon }) => (
+        {visibleTabs.map(({ value }) => (
           <TabsContent key={value} value={value} className="mt-0">
-            <Card variant="accent-stripe">
-              <CardHeader>
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <CardTitle className="flex items-center gap-2 text-lg">
-                    <Icon size={20} className="text-primary" aria-hidden="true" />
-                    <span>{label}</span>
-                  </CardTitle>
-                  <Badge variant="outline" className="font-mono">
-                    {taskId}
-                  </Badge>
-                </div>
-                <CardDescription>{description}</CardDescription>
-              </CardHeader>
-              <CardContent>
-                <p className="text-sm text-muted-foreground">
-                  This tab slot is ready for <span className="font-mono font-semibold text-foreground">{taskId}</span> to mount directly.
-                </p>
-              </CardContent>
-            </Card>
+            {value === "overview" ? (
+              <AdminOverviewTab />
+            ) : value === "settings" ? (
+              <AdminSettingsTab />
+            ) : value === "airports" ? (
+              <AdminAirportsTab />
+            ) : value === "tiers" ? (
+              <AdminTiersAndTemplatesTab />
+            ) : value === "fleet" ? (
+              <AdminFleetTab />
+            ) : value === "pallets" ? (
+              <AdminPalletsTab />
+            ) : (
+              <AdminManifestsTab />
+            )}
           </TabsContent>
         ))}
       </Tabs>

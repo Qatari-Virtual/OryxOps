@@ -321,22 +321,15 @@ async def list_schedules(
 
 
 async def check_group_access(db: AsyncSession, group_id: int, pilot: Pilot):
+    from app.core.dependencies import is_staff as check_is_staff
     from app.services.group_service import get_group_members
-    from app.models.live_models import StaffRole, Permission
 
     # Check if pilot is member of group
     members = await get_group_members(db, group_id)
     if pilot.id in [m.pilot_id for m in members]:
         return
 
-    # Check if pilot is staff/admin via Permission table
-    perm_result = await db.execute(
-        select(Permission).where(
-            Permission.userid == pilot.id,
-            Permission.name == "admin",
-        ).limit(1)
-    )
-    if perm_result.scalar_one_or_none() is not None:
+    if await check_is_staff(db, pilot):
         return
 
     raise HTTPException(status_code=403, detail="Not authorized for this group's operations")
@@ -709,17 +702,9 @@ async def buy_proposal_token(
 
 
 async def _check_pilot_is_staff(db: AsyncSession, pilot: Pilot) -> bool:
-    from app.models.live_models import Permission
-    clean_callsign = pilot.callsign.strip().upper() if pilot.callsign else ""
-    if clean_callsign in ["QRV001", "QRV002", "QRV003", "QRV004"]:
-        return True
-    perm_res = await db.execute(
-        select(Permission).where(
-            Permission.userid == pilot.id,
-            Permission.name == "admin",
-        ).limit(1)
-    )
-    return perm_res.scalar_one_or_none() is not None
+    from app.core.dependencies import is_staff as check_is_staff
+
+    return await check_is_staff(db, pilot)
 
 
 @router.get("/pending-notifications")

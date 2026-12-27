@@ -1,5 +1,6 @@
-import { BASE_URL } from "../../api/client";
 import { cleanQueryParams, oryxOpsApi } from "./oryxOpsApi";
+
+const CARGO_ASSET_BASE = `${import.meta.env.VITE_API_URL || "/api"}/cargo/assets`;
 import type {
   CargoClaimRequest,
   CargoCompleteRequest,
@@ -10,6 +11,7 @@ import type {
   CargoLoadRequest,
   CargoManifestDetailOut,
   CargoManifestOut,
+  CargoManifestRouteOptionsOut,
   CargoMoveSlotRequest,
   CargoPalletEventOut,
   CargoPalletOut,
@@ -20,7 +22,7 @@ import type {
 
 /** Returns the image URL for a cargo pallet/template asset served by `/api/cargo/assets/{image_id}`. */
 export function getCargoAssetUrl(imageId: string): string {
-  return `${BASE_URL}/cargo/assets/${encodeURIComponent(imageId)}`;
+  return `${CARGO_ASSET_BASE}/${encodeURIComponent(imageId)}`;
 }
 
 export const cargoApi = oryxOpsApi.injectEndpoints({
@@ -248,6 +250,13 @@ export const cargoApi = oryxOpsApi.injectEndpoints({
         { type: "CargoManifest", id: manifestId },
       ],
     }),
+
+    getCargoManifestRouteOptions: builder.query<CargoManifestRouteOptionsOut, number>({
+      query: (manifestId) => `/cargo/manifests/${manifestId}/route-options`,
+      providesTags: (_result, _err, manifestId) => [
+        { type: "CargoManifest", id: manifestId },
+      ],
+    }),
   }),
 });
 
@@ -271,4 +280,5 @@ export const {
   useCompleteCargoManifestMutation,
   useGetCargoManifestDetailQuery,
   useLazyGetCargoManifestDetailQuery,
+  useGetCargoManifestRouteOptionsQuery,
 } = cargoApi;

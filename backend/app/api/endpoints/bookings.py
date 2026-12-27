@@ -229,14 +229,10 @@ async def complete_booking_route(
 
     # Authorization check
     if booking_obj.departure_pilot_id != pilot.id and booking_obj.arrival_pilot_id != pilot.id:
-        from app.models.live_models import Permission
-        perm_result = await db.execute(
-            select(Permission).where(
-                Permission.userid == pilot.id,
-                Permission.name.in_(["admin", "opsmanage"]),
-            ).limit(1)
-        )
-        if perm_result.scalar_one_or_none() is None:
+        from app.core.access import resolve_access
+
+        access = await resolve_access(db, pilot)
+        if not access.is_admin and "opsmanage" not in access.permissions:
             raise HTTPException(status_code=403, detail="Not authorized to complete this booking")
 
     try:

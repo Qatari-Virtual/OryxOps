@@ -28,7 +28,7 @@ from app.models.live_models import (
     LiveFlightSchedule,
     Pilot,
 )
-from app.schemas.telemetry import ClaimAircraftData, ReleaseAircraftData
+from app.schemas.telemetry import ClaimAircraftData, FleetSchedulesData, ReleaseAircraftData
 from app.services.oryxgate import (
     OryxGateConflictError,
     OryxGateNotFoundError,
@@ -147,6 +147,17 @@ class FakeOryxGate:
             registration="A7-APA",
             schedule_id=target,
             assigned_pilot_if_user_id=pilot_if_user_id,
+        )
+
+    async def get_fleet_schedules(self, *, registration_or_id=None, **_):
+        return FleetSchedulesData.model_validate(
+            {
+                "schedules": [
+                    {"id": sid, "aircraft_id": registration_or_id, "crew": [{"user_id": user}]}
+                    for sid, user in self.crews.items()
+                    if user is not None
+                ]
+            }
         )
 
     async def release_aircraft(self, ref, *, pilot_if_user_id=None, schedule_id=None, reason=None):
@@ -598,31 +609,6 @@ class BookClaimedAircraftTests(BookingsTestCase):
                 self.claim(schedule_id=schedule_id)
                 self.assertEqual(self.crewed(), {"if-linked": "if-user-1"})
                 self.client().post("/api/v1/fleet/A7-APA/release")
-
-    def test_claim_skips_an_overdue_schedule(self):
-        self.update(
-            LiveFlightSchedule, 11, scheduled_departure=datetime.utcnow() - timedelta(hours=1)
-        )
-        self.claim()
-        self.assertEqual([b.schedule_id for b in self.active_bookings()], [12])
-
-    def test_claim_without_an_open_schedule_is_rejected(self):
-        self.update(LiveFlightSchedule, 21, status="draft")
-        before = self.state()
-        detail = self.claim(expected=409, aircraft="A7-APB")["detail"]
-        self.assertIn("no upcoming schedule", detail)
-        # A pilot cannot get around it by sending a route or another aircraft's schedule.
-        self.claim(
-            expected=409,
-            aircraft="A7-APB",
-            callsign="QR1",
-            origin_icao="OTHH",
-            destination_icao="EGLL",
-        )
-        for schedule_id in (11, 21, "if-unknown"):
-            self.claim(expected=409, aircraft="A7-APB", schedule_id=schedule_id)
-        self.assertEqual(self.state(), before)
-        self.assertEqual(self.gate.calls, [])
 
     def test_claim_takes_over_a_flight_released_by_a_guard(self):
         self.update(
