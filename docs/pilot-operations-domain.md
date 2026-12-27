@@ -219,9 +219,9 @@ A pilot's current airframe and route come from the live Infinite Flight crew ass
 
 `GET /api/v1/fleet/my-assignment` (signed-in pilot):
 
-1. Reads the pilot's `ifuserid`. If it is empty, returns `{"linked": false, "assignment": null}`.
+1. Reads the pilot's `ifuserid`. If it is empty, returns `{"linked": false, "assignments": []}`.
 2. Calls OryxGate `GET /api/v1/fleet/schedules` (active schedules) and keeps those whose `crew[].user_id` equals that ID.
-3. Takes the airframe of the first match and up to two of its schedules as legs. With two legs, the one that departs where the other arrives goes second. For an out-and-back pair this is ambiguous, so OryxGate's order is kept.
+3. Groups them by airframe, one assignment each, with all of that airframe's schedules as legs; the soonest takeoff deadline comes first. With two legs, the one that departs where the other arrives goes second. For an out-and-back pair this is ambiguous, so OryxGate's order is kept.
 4. Adds details OryxGate does not return. Database use is limited to the two Crew Center reference tables:
 
 | Field | Source |
@@ -239,20 +239,22 @@ A detail that cannot be found is `null`; it never fails the request. Flight hour
 ```json
 {
   "linked": true,
-  "assignment": {
-    "aircraft_id": "c1f1076b-...",
-    "registration": "A7-APA",
-    "aircraft_icao": "A35K",
-    "aircraft_name": "Airbus A350-1000",
-    "livery_name": "Qatar Airways",
-    "takeoff_deadline_at": null,
-    "legs": [
-      {"schedule_id": "7df...", "callsign": "QTR101",
-       "origin_icao": "OTHH", "origin_city": "Doha", "origin_country": "QA",
-       "destination_icao": "EGLL", "destination_city": "London", "destination_country": "GB",
-       "duration_seconds": 25200}
-    ]
-  }
+  "assignments": [
+    {
+      "aircraft_id": "c1f1076b-...",
+      "registration": "A7-APA",
+      "aircraft_icao": "A35K",
+      "aircraft_name": "Airbus A350-1000",
+      "livery_name": "Qatar Airways",
+      "takeoff_deadline_at": null,
+      "legs": [
+        {"schedule_id": "7df...", "callsign": "QTR101",
+         "origin_icao": "OTHH", "origin_city": "Doha", "origin_country": "QA",
+         "destination_icao": "EGLL", "destination_city": "London", "destination_country": "GB",
+         "duration_seconds": 25200}
+      ]
+    }
+  ]
 }
 ```
 

@@ -83,8 +83,8 @@ class MyAssignmentTests(unittest.TestCase):
         ).json()
 
         self.assertTrue(body["linked"])
-        self.assertEqual(body["assignment"]["registration"], "A7-ANN")
-        self.assertEqual([leg["schedule_id"] for leg in body["assignment"]["legs"]], ["1"])
+        self.assertEqual(body["assignments"][0]["registration"], "A7-ANN")
+        self.assertEqual([leg["schedule_id"] for leg in body["assignments"][0]["legs"]], ["1"])
 
     def test_orders_connecting_legs_and_skips_other_airframes(self):
         body = self.get(
@@ -95,8 +95,22 @@ class MyAssignmentTests(unittest.TestCase):
             ]
         ).json()
 
-        self.assertEqual(body["assignment"]["registration"], "A7-ANN")
-        self.assertEqual([leg["schedule_id"] for leg in body["assignment"]["legs"]], ["1", "2"])
+        self.assertEqual(body["assignments"][0]["registration"], "A7-ANN")
+        self.assertEqual([leg["schedule_id"] for leg in body["assignments"][0]["legs"]], ["1", "2"])
+
+    def test_returns_every_aircraft_the_pilot_holds(self):
+        body = self.get(
+            [
+                schedule("1", "OTHH", "EGLL"),
+                schedule("3", "OTHH", "LFPG", registration="A7-ZZZ"),
+                schedule("2", "EGLL", "OTHH"),
+            ]
+        ).json()
+
+        self.assertEqual(
+            [(a["registration"], [leg["schedule_id"] for leg in a["legs"]]) for a in body["assignments"]],
+            [("A7-ANN", ["1", "2"]), ("A7-ZZZ", ["3"])],
+        )
 
     def test_adds_airframe_route_and_airport_details(self):
         rows = {
@@ -110,7 +124,7 @@ class MyAssignmentTests(unittest.TestCase):
             [schedule("1", "OTHH", "LOWW") | {"callsign": "QR183"}],
             fleet=[{"registration": "A7-ANN", "livery_content_id": "livery-1"}],
             rows=rows,
-        ).json()["assignment"]
+        ).json()["assignments"][0]
 
         self.assertEqual(
             (body["aircraft_icao"], body["aircraft_name"], body["livery_name"]),
@@ -122,7 +136,7 @@ class MyAssignmentTests(unittest.TestCase):
         self.assertEqual((leg["destination_city"], leg["destination_country"]), ("Vienna", "AT"))
 
     def test_missing_details_do_not_fail_the_request(self):
-        body = self.get([schedule("1", "OTHH", "ZZZZ")]).json()["assignment"]
+        body = self.get([schedule("1", "OTHH", "ZZZZ")]).json()["assignments"][0]
 
         self.assertIsNone(body["aircraft_name"])
         self.assertIsNone(body["legs"][0]["duration_seconds"])
@@ -136,12 +150,12 @@ class MyAssignmentTests(unittest.TestCase):
         }
         two = [schedule("1", "OTHH", "EGLL"), schedule("2", "EGLL", "OTHH")]
 
-        body = self.get(two, rows=rows).json()["assignment"]
+        body = self.get(two, rows=rows).json()["assignments"][0]
         self.assertEqual(body["takeoff_deadline_at"], "2027-01-15T14:00:00Z")
 
-        one = self.get(two[:1], rows=rows).json()["assignment"]
+        one = self.get(two[:1], rows=rows).json()["assignments"][0]
         self.assertIsNone(one["takeoff_deadline_at"])
-        self.assertIsNone(self.get(two).json()["assignment"]["takeoff_deadline_at"])
+        self.assertIsNone(self.get(two).json()["assignments"][0]["takeoff_deadline_at"])
 
     def test_the_leg_being_flown_carries_its_takeoff_time(self):
         flight = {
@@ -154,18 +168,18 @@ class MyAssignmentTests(unittest.TestCase):
         }
         two = [schedule("1", "OTHH", "EGLL"), schedule("2", "EGLL", "OTHH")]
 
-        legs = self.get(two, flights=[flight]).json()["assignment"]["legs"]
+        legs = self.get(two, flights=[flight]).json()["assignments"][0]["legs"]
 
         self.assertEqual([leg["takeoff_at"] for leg in legs], ["2027-01-15T08:12:00Z", None])
         self.client.get_pilot_flights.side_effect = None
-        down = self.get(two, flights_error=OryxGateError("down")).json()["assignment"]["legs"]
+        down = self.get(two, flights_error=OryxGateError("down")).json()["assignments"][0]["legs"]
         self.assertIsNone(down[0]["takeoff_at"])
 
     def test_no_assignment(self):
-        self.assertEqual(self.get([]).json(), {"linked": True, "assignment": None})
+        self.assertEqual(self.get([]).json(), {"linked": True, "assignments": []})
 
     def test_unlinked_pilot_does_not_call_oryxgate(self):
-        self.assertEqual(self.get(ifuserid=None).json(), {"linked": False, "assignment": None})
+        self.assertEqual(self.get(ifuserid=None).json(), {"linked": False, "assignments": []})
         self.client.get_fleet_schedules.assert_not_called()
 
     def test_gateway_failures(self):

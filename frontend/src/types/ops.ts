@@ -86,7 +86,8 @@ export interface CurrentAssignment {
 export interface MyAssignment {
   /** False when the pilot has no Infinite Flight user id on file. */
   linked: boolean;
-  assignment: CurrentAssignment | null;
+  /** One per aircraft the pilot has booked. */
+  assignments: CurrentAssignment[];
 }
 
 export interface FlightPilot {

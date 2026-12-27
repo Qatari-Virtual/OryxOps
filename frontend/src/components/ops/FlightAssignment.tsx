@@ -166,8 +166,7 @@ export function LandingTimeline({ seconds }: { seconds: number }) {
   const toLand = shortDuration(Math.round(seconds / 60) - topOfDescent);
 
   return (
-    <div className="min-w-0 space-y-2 text-center">
-      <p className="whitespace-nowrap text-xs font-bold text-amber-600 sm:text-sm dark:text-amber-400">Landing only</p>
+    <div className="min-w-0 space-y-2 pt-2 text-center">
       {/* Not to scale: a long flight's descent would be too short to see. */}
       <div className="relative flex h-1.5 gap-0.5" aria-hidden="true">
         <span className="basis-0 grow-[7] rounded-full bg-muted-foreground/25" />
@@ -430,7 +429,7 @@ export function FlightAssignment({
           key={leg.scheduleId ?? index}
           role="group"
           aria-label={`Leg ${index + 1}`}
-          className="relative border-t border-border py-3 md:rounded-2xl md:border-x md:bg-card md:px-3 md:pb-0 md:pt-1.5"
+          className="relative border-t border-border py-3 md:rounded-2xl md:border-x md:bg-card md:px-3 md:pb-2 md:pt-1.5"
         >
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
             <a

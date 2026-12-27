@@ -46,7 +46,8 @@ class AssignmentOut(BaseModel):
 
 class MyAssignmentResponse(BaseModel):
     linked: bool
-    assignment: AssignmentOut | None = None
+    # One per airframe the pilot holds crew on.
+    assignments: list[AssignmentOut] = Field(default_factory=list)
 
 
 def _in_flying_order(legs: list[OrganizationScheduleData]) -> list[OrganizationScheduleData]:
@@ -153,7 +154,10 @@ def _takeoff_of(flight, leg: OrganizationScheduleData) -> str | None:
         leg.origin_icao,
         leg.destination_icao,
     )
-    return flight.takeoff_at if same_route else None
+    other_airframe = bool(flight.aircraft_id and leg.aircraft_id) and (
+        flight.aircraft_id.lower() != leg.aircraft_id.lower()
+    )
+    return flight.takeoff_at if same_route and not other_airframe else None
 
 
 async def _leg_out(
@@ -195,24 +199,29 @@ async def get_my_assignment(
     if not mine:
         return MyAssignmentResponse(linked=True)
 
-    registration = mine[0].registration.strip().upper()
-    legs = _in_flying_order(
-        [s for s in mine if s.registration.strip().upper() == registration]
-    )
+    by_registration: dict[str, list[OrganizationScheduleData]] = {}
+    for schedule in mine:
+        by_registration.setdefault(schedule.registration.strip().upper(), []).append(schedule)
 
-    aircraft = await _aircraft_type(db, oryxgate, registration)
     # The pilot's own id as stored: OryxGate matches it exactly.
     flight = await _active_takeoff(oryxgate, (pilot.ifuserid or "").strip())
 
-    return MyAssignmentResponse(
-        linked=True,
-        assignment=AssignmentOut(
-            aircraft_id=legs[0].aircraft_id,
-            registration=registration,
-            aircraft_icao=aircraft.icao if aircraft else None,
-            aircraft_name=aircraft.name if aircraft else None,
-            livery_name=aircraft.liveryname if aircraft else None,
-            takeoff_deadline_at=await _takeoff_deadline(db, legs),
-            legs=[await _leg_out(db, leg, flight) for leg in legs],
-        ),
-    )
+    assignments = []
+    for registration, schedules in by_registration.items():
+        legs = _in_flying_order(schedules)
+        aircraft = await _aircraft_type(db, oryxgate, registration)
+        assignments.append(
+            AssignmentOut(
+                aircraft_id=legs[0].aircraft_id,
+                registration=registration,
+                aircraft_icao=aircraft.icao if aircraft else None,
+                aircraft_name=aircraft.name if aircraft else None,
+                livery_name=aircraft.liveryname if aircraft else None,
+                takeoff_deadline_at=await _takeoff_deadline(db, legs),
+                legs=[await _leg_out(db, leg, flight) for leg in legs],
+            )
+        )
+    # The most urgent takeoff first; the rest keep OryxGate's order.
+    assignments.sort(key=lambda a: a.takeoff_deadline_at or "~")
+
+    return MyAssignmentResponse(linked=True, assignments=assignments)

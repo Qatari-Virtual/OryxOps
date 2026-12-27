@@ -7,6 +7,7 @@ import { Airport } from "@/components/ops/Airport";
 import { LandingTimeline, aircraftPhoto, formatDuration } from "@/components/ops/FlightAssignment";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
@@ -60,6 +61,9 @@ function tripLabel(trip: OpenTrip, trips: OpenTrip[]): string {
   return repeated ? `${code} ${trip.legs[0].flightNumber ?? ""}` : code;
 }
 
+/** More trips than this do not fit as tabs beside the picture. */
+const MAX_TABS = 3;
+
 function claimError(error: unknown, takeover: boolean): string {
   const { status, data } = error as { status?: unknown; data?: { detail?: unknown } };
   if (status === 409 && !takeover) return "Another pilot claimed it first.";
@@ -95,10 +99,10 @@ function TripRoute({
         {trip.legs.map((leg, index) => (
           <li
             key={leg.scheduleId ?? index}
-            // Phones: the airports reach the screen edges, flight number and length between them.
-            className={`relative grid grid-cols-[minmax(0,1fr)_5rem_minmax(0,1fr)] items-center gap-x-1.5 py-1.5 tabular-nums sm:grid-cols-[5rem_minmax(0,1fr)_auto_minmax(0,1fr)] sm:gap-x-4 sm:py-1 sm:pr-3 ${spine(index, trip.legs.length)}`}
+            // Phones: flight number and length sit between the airports.
+            className={`relative grid grid-cols-[minmax(0,1fr)_5rem_minmax(0,1fr)] items-start gap-x-1.5 py-1.5 sm:items-center tabular-nums sm:grid-cols-[5rem_minmax(0,1fr)_auto_minmax(0,1fr)] sm:gap-x-4 sm:py-1 sm:pr-3 ${spine(index, trip.legs.length)}`}
           >
-            <span className="col-start-2 row-start-1 self-end text-center text-sm font-bold text-foreground sm:col-start-1 sm:self-center sm:text-left sm:text-lg">{leg.flightNumber}</span>
+            <span className="col-start-2 row-start-1 text-center text-sm font-bold leading-[18px] text-foreground sm:col-start-1 sm:text-left sm:text-lg">{leg.flightNumber}</span>
             <div className="col-start-1 row-span-2 row-start-1 min-w-0 sm:col-start-2 sm:row-span-1">
               <Airport size="compact" code={leg.departure} city={leg.departureCity} country={leg.departureCountry} />
             </div>
@@ -108,7 +112,7 @@ function TripRoute({
                 <LandingTimeline seconds={leg.durationSeconds} />
               </span>
             ) : (
-              <span className="col-start-2 row-start-2 justify-self-center self-start sm:col-start-3 sm:row-start-1 sm:self-center flex w-20 flex-col items-center text-muted-foreground">
+              <span className="col-start-2 row-start-2 flex h-5 w-20 items-center justify-center gap-1 justify-self-center text-muted-foreground sm:col-start-3 sm:row-start-1 sm:h-auto sm:flex-col sm:gap-0">
                 {!stopped && leg.durationSeconds !== null && (
                   <span className="whitespace-nowrap text-xs font-semibold sm:text-sm">
                     {formatDuration(leg.durationSeconds)}
@@ -161,16 +165,17 @@ function AircraftPanel({ item, target }: { item: OpenAircraft; target: boolean }
   };
 
   const type = item.aircraftName ?? item.aircraftIcao;
+  const tabbed = item.trips.length > 1 && item.trips.length <= MAX_TABS;
 
   return (
     <article
       ref={panel}
       aria-label={item.registration}
-      className={`relative border-t border-border py-2 md:rounded-2xl md:border-x md:bg-card md:px-3 md:pb-0 md:pt-2 ${target ? "rounded-2xl ring-2 ring-primary" : ""}`}
+      className={`relative border-t border-border py-4 md:rounded-2xl md:border-x md:bg-card md:px-3 md:pb-0 md:pt-2 ${target ? "rounded-2xl ring-2 ring-primary" : ""}`}
     >
       <Tabs variant="underline" value={tripId(trip)} onValueChange={setPicked}>
         <div className="flex items-stretch justify-between gap-3">
-          <div className="flex shrink-0 flex-col">
+          <div className="flex min-w-0 flex-1 flex-col">
             <h2 className="whitespace-nowrap text-3xl font-black leading-none tracking-tight text-foreground sm:text-4xl">
               {item.registration}
             </h2>
@@ -190,7 +195,7 @@ function AircraftPanel({ item, target }: { item: OpenAircraft; target: boolean }
                 {trip.flightsAhead === 1 ? "1 flight ahead" : `${trip.flightsAhead} flights ahead`}
               </p>
             )}
-            {item.trips.length > 1 && (
+            {tabbed && (
               <TabsList aria-label="Trips" className="mt-auto h-8 max-w-full justify-start overflow-x-auto border-b-0">
                 {item.trips.map((option) => (
                   <TabsTrigger key={tripId(option)} value={tripId(option)} className="px-1 py-1">
@@ -201,7 +206,7 @@ function AircraftPanel({ item, target }: { item: OpenAircraft; target: boolean }
             )}
           </div>
           {/* The type sits over the empty sky above the fuselage, so the picture can ride higher. */}
-          <div className="relative w-1/2 min-w-0 sm:w-72">
+          <div className="relative w-1/2 shrink-0 sm:w-72">
             {type && (
               <p className={`text-sm font-semibold leading-tight text-muted-foreground ${photo ? "text-center sm:absolute sm:inset-x-0 sm:top-0 sm:z-10" : "text-right"}`}>
                 {type}
@@ -214,13 +219,32 @@ function AircraftPanel({ item, target }: { item: OpenAircraft; target: boolean }
           </div>
         </div>
 
+        {item.trips.length > MAX_TABS && (
+          <Select value={tripId(trip)} onValueChange={setPicked}>
+            <SelectTrigger aria-label="Route" className="mt-2 h-9 text-sm font-semibold sm:w-64">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {item.trips.map((option) => {
+                const far = farCode(option);
+                const city = option.legs.find((leg) => leg.arrival === far)?.arrivalCity;
+                return (
+                  <SelectItem key={tripId(option)} value={tripId(option)}>
+                    {[tripLabel(option, item.trips), city].filter(Boolean).join(" \u00b7 ")}
+                  </SelectItem>
+                );
+              })}
+            </SelectContent>
+          </Select>
+        )}
+
         {state.isError && (
           <p role="alert" className="mt-2 text-sm font-medium text-destructive">
             {claimError(state.error, item.isStopped)}
           </p>
         )}
 
-        {item.trips.length === 1 ? (
+        {!tabbed ? (
           <TripRoute trip={trip} stopped={item.isStopped} claiming={state.isLoading} onClaim={handleClaim} />
         ) : (
           <TabsContent value={tripId(trip)} className="mt-0">

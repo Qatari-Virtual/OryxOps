@@ -161,7 +161,8 @@ describe("Live Fleet", () => {
     const [first, second, third] = within(ala).getAllByRole("listitem");
     expect(first).toHaveTextContent(/QR183.*OTHH.*Doha.*5h 40m.*LOWW.*Vienna.*QRV001.*Sam/);
     expect(second).toHaveTextContent("You");
-    expect(third).toHaveTextContent("Open");
+    expect(third).not.toHaveTextContent("Open");
+    expect(third.querySelector("img")).toBeNull();
     expect(within(ala).getByRole("link", { name: "Claim on Available Fleet" })).toHaveAttribute("href", "/fleet?aircraft=A7-ALA");
 
     const baa = await panel("A7-BAA");
@@ -185,7 +186,7 @@ describe("Live Fleet", () => {
 
     const ahf = await panel("A7-AHF");
     open(ahf);
-    expect(within(ahf).getByText("Landing only")).toBeInTheDocument();
+    expect(within(ahf).getByText("30m to land")).toBeInTheDocument();
 
     const ala = await panel("A7-ALA");
     open(ala);
@@ -278,6 +279,22 @@ describe("Live Fleet", () => {
     expect(screen.queryByText(/of 6 scheduled/)).not.toBeInTheDocument();
     fireEvent.keyDown(screen.getByRole("combobox", { name: "Status" }), { key: "ArrowDown" });
     expect(screen.queryByRole("option", { name: "Needs schedules" })).not.toBeInTheDocument();
+  });
+
+  it("shows each pilot's picture, and an icon when it does not load", async () => {
+    mockBackend({
+      fleet: [plane("A7-PIC", { flights: [flight("QR1", ["OTHH", "Doha", "QA"], ["LOWW", "Vienna", "AT"], { pilots: [{ callsign: "QRV009", name: "Lee", avatar_url: "https://ifc.test/lee.png" }] })] })],
+    });
+    renderPage();
+    const row = await panel("A7-PIC");
+    open(row);
+
+    const item = within(row).getByRole("listitem");
+    const picture = item.querySelector("img")!;
+    expect(picture).toHaveAttribute("src", "https://ifc.test/lee.png");
+    fireEvent.error(picture);
+    expect(item.querySelector("img")).toBeNull();
+    expect(item).toHaveTextContent(/QRV009.*Lee/);
   });
 
   it("lets staff ask for fresh data", async () => {
