@@ -42,10 +42,8 @@ viewport
 - Desktop expanded width: `256px` (`w-64`).
 - Desktop collapsed width: `80px` (`w-20`).
 - Full viewport height: `h-screen`.
-- Fixed on small screens, sticky on desktop.
-- Mobile starts off-canvas and enters with a translate animation.
-- Mobile backdrop: `bg-black/40`, `z-30`.
-- Sidebar layer: `z-40`.
+- Sticky on desktop (`lg+`).
+- Below `lg` the sidebar is replaced by a left `Sheet` drawer opened from the top bar.
 - Logo area: `56px` high, bottom border, centered logo.
 - Expanded sidebar uses the full OryxOps logo; collapsed sidebar uses the mark-only logo.
 - Navigation is vertically scrollable and hides the scrollbar when collapsed.
@@ -53,7 +51,7 @@ viewport
 - Active navigation: burgundy background and white text.
 - Inactive navigation: muted gray text; hover uses pale burgundy background and burgundy text.
 - Secondary groups are separated by a top border and `margin-top/padding-top` of roughly `12px`.
-- EFB, Handbook, and Admin are collapsible navigation groups with rotating chevrons.
+- Items: My Flight, Available Fleet, Routes & Book, Live Ops, plus a staff-only Guard Console. See `docs/design-system-spec.md` section 4.3.
 - The lower sidebar contains a 36px circular avatar, pilot name, callsign, and sign-out action.
 
 ### Top bar

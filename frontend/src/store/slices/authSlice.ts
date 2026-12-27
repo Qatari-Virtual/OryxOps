@@ -1,9 +1,10 @@
 import { createSlice, createAsyncThunk, type PayloadAction } from "@reduxjs/toolkit";
 import { api } from "../../api/client";
 import { SSO_ID_TOKEN_KEY } from "../../lib/sso";
+import type { AuthUser } from "../../types/auth";
 
 interface AuthState {
-  user: any | null;
+  user: AuthUser | null;
   token: string | null;
   loading: boolean;
   error: string | null;
@@ -25,7 +26,7 @@ const initialState: AuthState = {
 };
 
 export const fetchMe = createAsyncThunk("auth/fetchMe", async () => {
-  return api.get<any>("/auth/me");
+  return api.get<AuthUser>("/auth/me");
 });
 
 const authSlice = createSlice({

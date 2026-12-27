@@ -1,4 +1,72 @@
 @import "tailwindcss";
+/* dark: follows the header toggle (.dark on <html>), not the operating system. */
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  --font-artistic: "Playball", cursive;
+}
+
+/* The assigned aircraft arriving from the right. */
+@keyframes fly-in {
+  from {
+    opacity: 0;
+    transform: translate3d(100%, -12%, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+.animate-fly-in {
+  animation: fly-in 1.4s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+/* Contrails behind an airborne aircraft, drifting away from the nose. */
+@keyframes contrail {
+  from {
+    background-position: 0 0;
+  }
+  to {
+    background-position: 100% 0;
+  }
+}
+.contrail {
+  position: absolute;
+  height: 4px;
+  border-radius: 9999px;
+  background: linear-gradient(90deg, transparent, currentColor 50%, transparent) repeat-x;
+  background-size: 50% 100%;
+  opacity: 0.9;
+  mask-image: linear-gradient(90deg, black 30%, transparent);
+  animation: contrail 1.2s linear infinite;
+}
+/* The sad oryx of the empty dashboard. */
+@keyframes tear {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 0, 0) scale(0.4);
+  }
+  25% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  70% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(0, 260%, 0) scale(1);
+  }
+}
+.animate-tear {
+  animation: tear 2.4s ease-in infinite backwards;
+}
+@media (prefers-reduced-motion: reduce) {
+  .animate-tear,
+  .animate-fly-in,
+  .contrail {
+    animation: none;
+  }
+}
 @plugin "daisyui" {
   themes: light --default;
   root: ":root";
@@ -204,6 +272,28 @@
 
     --code-bg: #f8fafc;
     --code-text: #334155;
+
+    /* ── Cargo Staging & Deck Tier Tokens ───────────────────── */
+    --cargo-bay-floor: rgba(214, 220, 226, 0.8);
+    --cargo-progress: #7A133C;
+    --cargo-tier-general-bg: #DCE8F5;
+    --cargo-tier-general-border: #7BA3CC;
+    --cargo-tier-general-fg: #2B547E;
+    --cargo-tier-pharma-bg: #D6F2E4;
+    --cargo-tier-pharma-border: #68B88E;
+    --cargo-tier-pharma-fg: #1D6F47;
+    --cargo-tier-drive-bg: #EAE0F8;
+    --cargo-tier-drive-border: #9E7FD1;
+    --cargo-tier-drive-fg: #55308C;
+    --cargo-tier-fresh-bg: #D4F0F2;
+    --cargo-tier-fresh-border: #5CB8C2;
+    --cargo-tier-fresh-fg: #1A6B73;
+    --cargo-tier-live-bg: #FEF0C7;
+    --cargo-tier-live-border: #E5A93B;
+    --cargo-tier-live-fg: #925A0A;
+    --cargo-tier-aerospace-bg: #DBEAFE;
+    --cargo-tier-aerospace-border: #60A5FA;
+    --cargo-tier-aerospace-fg: #1E40AF;
   }
 
   .dark {
@@ -279,6 +369,16 @@
     --status-draft-bg: rgba(14, 165, 233, 0.13);
     --status-draft-text: #7dd3fc;
     --status-draft-border: #075985;
+
+    /* ── Cargo Staging & Deck Tier Tokens (Dark) ────────────── */
+    --cargo-bay-floor: #1B2332;
+    --cargo-progress: #c23867;
+    --cargo-tier-general-fg: #93c5fd;
+    --cargo-tier-pharma-fg: #6ee7b7;
+    --cargo-tier-drive-fg: #d8b4fe;
+    --cargo-tier-fresh-fg: #67e8f9;
+    --cargo-tier-live-fg: #fcd34d;
+    --cargo-tier-aerospace-fg: #a5b4fc;
 
     --status-error-bg: rgba(244, 63, 94, 0.13);
     --status-error-text: #fca5a5;

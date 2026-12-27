@@ -2,15 +2,22 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
+import math
+import re
+from functools import partial
 from datetime import datetime, timezone
+from types import SimpleNamespace
 
 from fastapi import HTTPException, status
 from pydantic import BaseModel
 from sqlalchemy import or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.models.guard_alert import GroundTakeoffMonitorState
 from app.models.live_models import LiveAircraft, LiveFlightBooking, LiveFlightSchedule, Pilot
+from app.services.round_trips import TAKEOVER_AFTER_SECONDS, round_trips
 from app.services.oryxgate import (
     OryxGateClient,
     OryxGateConflictError,
@@ -28,6 +35,8 @@ _INACTIVE_BOOKING_STATUSES = frozenset(
 
 class ClaimAirframeRequest(BaseModel):
     schedule_id: int | str | None = None
+    # Infinite Flight schedules of one round trip, in flying order
+    schedule_ids: list[str] | None = None
     callsign: str | None = None
     origin_icao: str | None = None
     destination_icao: str | None = None
@@ -88,6 +97,163 @@ def _is_active_booking(booking: LiveFlightBooking) -> bool:
     if booking.released_at is not None:
         return False
     return booking.departure_pilot_id is not None or booking.arrival_pilot_id is not None
+
+
+_RETRY_AFTER = re.compile(r"retry_after=([\d.]+)s")
+_LONGEST_WAIT_SECONDS = 35
+
+
+def _retry_after(exc: OryxGateError) -> float | None:
+    """Seconds OryxGate says to wait when Infinite Flight is rate limiting it."""
+    match = _RETRY_AFTER.search(str(exc))
+    return float(match.group(1)) if match else None
+
+
+async def _patiently(call):
+    """Run an OryxGate call, waiting out one short rate limit."""
+    try:
+        return await call()
+    except OryxGateError as exc:
+        delay = _retry_after(exc)
+        if delay is None or delay > _LONGEST_WAIT_SECONDS:
+            raise
+        await asyncio.sleep(delay)
+        return await call()
+
+
+def _claim_failure(exc: OryxGateError) -> tuple[int, str]:
+    delay = _retry_after(exc)
+    if delay is not None:
+        return (
+            status.HTTP_429_TOO_MANY_REQUESTS,
+            f"Infinite Flight is busy. Try again in {math.ceil(delay)} seconds.",
+        )
+    if isinstance(exc, OryxGateConflictError):
+        return status.HTTP_409_CONFLICT, str(exc)
+    if isinstance(exc, OryxGateTimeoutError):
+        return status.HTTP_504_GATEWAY_TIMEOUT, str(exc)
+    return status.HTTP_502_BAD_GATEWAY, str(exc)
+
+
+async def take_over_flight(
+    oryxgate: OryxGateClient, pilot: Pilot, registration: str
+) -> ClaimAirframeResponse:
+    """Replace the crew of a flight that has been stopped long enough."""
+    if_user_id = (getattr(pilot, "ifuserid", None) or "").strip()
+    if not if_user_id:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Pilot Infinite Flight user ID is required to claim an airframe",
+        )
+
+    wanted = registration.strip().upper()
+    try:
+        fleet = await _patiently(oryxgate.get_stopped_fleet)
+        held = next(
+            (s for s in fleet.stopped_aircraft if (s.registration or "").upper() == wanted), None
+        )
+        if held is None or (held.stopped_duration_seconds or 0) < TAKEOVER_AFTER_SECONDS:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="This flight cannot be taken over: it has not been stopped for 6 hours.",
+            )
+        gate_res = await _patiently(
+            partial(oryxgate.takeover_aircraft, registration, pilot_if_user_id=if_user_id)
+        )
+    except OryxGateError as exc:
+        code, detail = _claim_failure(exc)
+        raise HTTPException(status_code=code, detail=detail) from exc
+
+    logger.info(
+        "AUDIT flight_taken_over registration=%s pilot_id=%s schedule_id=%s",
+        wanted,
+        pilot.id,
+        gate_res.schedule_id,
+    )
+    return ClaimAirframeResponse(
+        aircraft_id=gate_res.aircraft_id,
+        registration=gate_res.registration,
+        pilot_id=pilot.id,
+        assigned_pilot_if_user_id=gate_res.assigned_pilot_if_user_id,
+        schedule_id=gate_res.schedule_id,
+        status=gate_res.status,
+    )
+
+
+async def claim_round_trip(
+    oryxgate: OryxGateClient,
+    pilot: Pilot,
+    registration: str,
+    schedule_ids: list[str],
+) -> ClaimAirframeResponse:
+    """Join the crew of every leg of an offered round trip, or of none.
+
+    The crew list in Infinite Flight is the only record.
+    """
+    if_user_id = (getattr(pilot, "ifuserid", None) or "").strip()
+    if not if_user_id:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Pilot Infinite Flight user ID is required to claim an airframe",
+        )
+
+    claimed: list[str] = []
+    try:
+        data = await _patiently(oryxgate.get_fleet_schedules)
+        wanted = registration.strip().upper()
+        mine = [s for s in data.schedules if (s.registration or "").strip().upper() == wanted]
+        offered = [[leg.id for leg in legs] for _, legs in round_trips(wanted, mine)]
+        if schedule_ids not in offered:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="These routes are no longer available",
+            )
+        for schedule_id in schedule_ids:
+            gate_res = await _patiently(
+                partial(
+                    oryxgate.claim_aircraft,
+                    registration,
+                    pilot_if_user_id=if_user_id,
+                    schedule_id=schedule_id,
+                )
+            )
+            claimed.append(schedule_id)
+    except OryxGateError as exc:
+        stuck = False
+        for schedule_id in claimed:
+            try:
+                await _patiently(
+                    partial(
+                        oryxgate.release_aircraft,
+                        registration,
+                        pilot_if_user_id=if_user_id,
+                        schedule_id=schedule_id,
+                    )
+                )
+            except OryxGateError:
+                stuck = True
+                logger.exception(
+                    "Could not undo claim registration=%s schedule_id=%s", registration, schedule_id
+                )
+        code, detail = _claim_failure(exc)
+        if stuck:
+            detail += " Part of the trip is still yours: check My Scheduled Flights."
+        raise HTTPException(status_code=code, detail=detail) from exc
+
+    logger.info(
+        "AUDIT round_trip_claimed registration=%s pilot_id=%s schedule_ids=%s",
+        registration,
+        pilot.id,
+        ",".join(claimed),
+    )
+    return ClaimAirframeResponse(
+        aircraft_id=gate_res.aircraft_id,
+        registration=gate_res.registration,
+        pilot_id=pilot.id,
+        assigned_pilot_if_user_id=gate_res.assigned_pilot_if_user_id,
+        schedule_id=claimed[0],
+        status=gate_res.status,
+    )
 
 
 async def claim_airframe(
@@ -161,11 +327,14 @@ async def claim_airframe(
         )
 
     registration_or_id = ac.if_aircraft_id or ac.registration
-    resolved_schedule_id = (
-        str(schedule_id)
-        if schedule_id is not None
-        else (str(target_schedule.id) if target_schedule is not None else None)
+    # OryxGate only knows Infinite Flight schedule IDs, so never send the local one.
+    uses_target = target_schedule is not None and (
+        schedule_id is None or str(schedule_id).isdigit()
     )
+    if uses_target:
+        resolved_schedule_id = target_schedule.if_schedule_id
+    else:
+        resolved_schedule_id = str(schedule_id) if schedule_id is not None else None
 
     try:
         gate_res = await oryxgate.claim_aircraft(
@@ -195,6 +364,8 @@ async def claim_airframe(
             detail=str(exc),
         ) from exc
 
+    if uses_target:
+        target_schedule.if_schedule_id = target_schedule.if_schedule_id or gate_res.schedule_id
     await db.commit()
     logger.info(
         "AUDIT airframe_claimed aircraft_id=%s registration=%s pilot_id=%s schedule_id=%s",
@@ -214,6 +385,19 @@ async def claim_airframe(
     )
 
 
+async def close_takeoff_monitors(db: AsyncSession, ac: LiveAircraft, now: datetime) -> None:
+    """Close the aircraft's open takeoff monitors so an old deadline cannot hit a later booking."""
+    naive_now = now.astimezone(timezone.utc).replace(tzinfo=None) if now.tzinfo else now
+    matches = [GroundTakeoffMonitorState.registration == ac.registration]
+    if ac.if_aircraft_id:
+        matches.append(GroundTakeoffMonitorState.aircraft_id == ac.if_aircraft_id)
+    await db.execute(
+        update(GroundTakeoffMonitorState)
+        .where(or_(*matches), GroundTakeoffMonitorState.unassigned.is_(False))
+        .values(unassigned=True, unassigned_at=naive_now, updated_at=naive_now)
+    )
+
+
 async def _clear_local_claim(
     db: AsyncSession,
     ac: LiveAircraft,
@@ -221,6 +405,7 @@ async def _clear_local_claim(
     now: datetime,
 ) -> None:
     ac.current_pilot_id = None
+    await close_takeoff_monitors(db, ac, now)
     schedules_res = await db.execute(
         select(LiveFlightSchedule).where(LiveFlightSchedule.aircraft_id == ac.id)
     )
@@ -245,33 +430,68 @@ async def release_airframe(
     schedule_id: int | str | None = None,
     reason: str | None = None,
 ) -> ReleaseAirframeResponse:
-    """Release an airframe in OryxGate, clear local DB lock/booking, and record an audit log."""
-    ac = await _resolve_aircraft(db, aircraft_id)
-    if ac.current_pilot_id is not None and ac.current_pilot_id != pilot.id:
+    """Release the pilot's schedules in OryxGate, then tidy up the local DB if it knows the airframe."""
+    try:
+        ac = await _resolve_aircraft(db, aircraft_id)
+    except HTTPException:
+        ac = None
+    if ac is not None and ac.current_pilot_id is not None and ac.current_pilot_id != pilot.id:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="You do not hold the claim for this aircraft",
         )
 
-    registration_or_id = ac.if_aircraft_id or ac.registration
+    registration_or_id = (ac.if_aircraft_id or ac.registration) if ac else aircraft_id.strip()
+    if_user_id = (getattr(pilot, "ifuserid", None) or "").strip().lower()
+    holds_local_claim = ac is not None and ac.current_pilot_id == pilot.id
     now = datetime.now(timezone.utc)
 
     try:
-        gate_res = await oryxgate.release_aircraft(
-            registration_or_id,
-            pilot_if_user_id=getattr(pilot, "ifuserid", None),
-            schedule_id=str(schedule_id) if schedule_id is not None else None,
-            reason=reason,
-        )
+        # Matched the way My Scheduled Flights lists them, not by the local row's IF id,
+        # which can be out of date.
+        data = await oryxgate.get_fleet_schedules()
+        wanted = {aircraft_id.strip().lower()}
+        if ac is not None and ac.registration:
+            wanted.add(ac.registration.strip().lower())
+        mine = [
+            schedule
+            for schedule in data.schedules
+            if schedule.id
+            and wanted & {(schedule.registration or "").lower(), (schedule.aircraft_id or "").lower()}
+            and if_user_id
+            and any((member.user_id or "").lower() == if_user_id for member in schedule.crew)
+        ]
+        crewed = [schedule.id for schedule in mine]
+        if mine and mine[0].registration:
+            registration_or_id = mine[0].registration
+        if not crewed and not holds_local_claim:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="You are not assigned to this aircraft",
+            )
+        # One call per schedule, so both legs of a 2-leg assignment go.
+        targets = [str(schedule_id)] if schedule_id is not None else crewed or [None]
+        for target in targets:
+            # Several legs in a row can hit Infinite Flight's rate limit, as claiming does.
+            gate_res = await _patiently(
+                partial(
+                    oryxgate.release_aircraft,
+                    registration_or_id,
+                    pilot_if_user_id=getattr(pilot, "ifuserid", None),
+                    schedule_id=target,
+                    reason=reason,
+                )
+            )
     except OryxGateNotFoundError as exc:
-        await _clear_local_claim(db, ac, pilot.id, now)
-        await db.commit()
-        logger.info(
-            "AUDIT stale_airframe_lock_cleared aircraft_id=%s registration=%s pilot_id=%s",
-            ac.id,
-            ac.registration,
-            pilot.id,
-        )
+        if ac is not None:
+            await _clear_local_claim(db, ac, pilot.id, now)
+            await db.commit()
+            logger.info(
+                "AUDIT stale_airframe_lock_cleared aircraft_id=%s registration=%s pilot_id=%s",
+                ac.id,
+                ac.registration,
+                pilot.id,
+            )
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=str(exc),
@@ -292,19 +512,32 @@ async def release_airframe(
             detail=str(exc),
         ) from exc
 
-    await _clear_local_claim(db, ac, pilot.id, now)
-    await db.commit()
-    logger.info(
-        "AUDIT airframe_released aircraft_id=%s registration=%s pilot_id=%s reason=%s",
-        ac.id,
-        ac.registration,
-        pilot.id,
-        reason,
-    )
+    if ac is None:
+        registration = gate_res.registration or registration_or_id.upper()
+        await close_takeoff_monitors(
+            db, SimpleNamespace(registration=registration, if_aircraft_id=gate_res.aircraft_id), now
+        )
+        await db.commit()
+        logger.info(
+            "AUDIT airframe_released registration=%s pilot_id=%s reason=%s",
+            registration,
+            pilot.id,
+            reason,
+        )
+    else:
+        await _clear_local_claim(db, ac, pilot.id, now)
+        await db.commit()
+        logger.info(
+            "AUDIT airframe_released aircraft_id=%s registration=%s pilot_id=%s reason=%s",
+            ac.id,
+            ac.registration,
+            pilot.id,
+            reason,
+        )
 
     return ReleaseAirframeResponse(
         aircraft_id=gate_res.aircraft_id,
-        registration=gate_res.registration or ac.registration,
+        registration=gate_res.registration or (ac.registration if ac else registration),
         status=gate_res.status,
         released_schedule_id=gate_res.released_schedule_id,
         released_at=now,

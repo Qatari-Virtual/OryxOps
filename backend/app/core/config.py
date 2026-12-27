@@ -1,5 +1,6 @@
 import os
 from pathlib import Path
+from pydantic import Field
 from pydantic_settings import BaseSettings
 
 _BACKEND_DIR = Path(__file__).resolve().parents[2]
@@ -8,6 +9,7 @@ _ROOT_DIR = _BACKEND_DIR.parent
 
 class Settings(BaseSettings):
     database_url: str = "mysql+aiomysql://root:@localhost:3306/u848011415_qatari"
+    ca_database_url: str = ""
     secret_key: str = "change-me-in-production"
     access_token_expire_minutes: int = 10080
     cors_origins: str = "http://localhost:3000,http://127.0.0.1:3000,https://live.qatarivirtual.com,https://live.qatarivirtual.xyz"
@@ -21,6 +23,11 @@ class Settings(BaseSettings):
     chartfox_api_token: str = ""
     oryxgate_base_url: str = "https://oryxgate.qatarivirtual.com/api/v1"
     oryxgate_api_token: str = ""
+
+    # Hours a pilot has to take off after booking 2 legs.
+    takeoff_deadline_hours: int = Field(default=6, ge=1)
+    # How often expired deadlines are enforced; 0 turns enforcement off.
+    takeoff_guard_interval_seconds: int = Field(default=60, ge=0)
 
     sso_issuer: str = "https://auth.qatarivirtual.com"
     sso_client_id: str = ""
