@@ -292,6 +292,50 @@ class AssignmentApiTests(unittest.IsolatedAsyncioTestCase):
             "A7-APA", pilot_if_user_id="if-user", schedule_id="out"
         )
 
+    def test_round_trip_is_moved_up_before_it_is_claimed(self):
+        from fastapi import HTTPException
+
+        from app.services.assignment import claim_round_trip
+
+        client = AsyncMock()
+        client.get_fleet_schedules.return_value = FleetSchedulesData(
+            schedules=[
+                OrganizationScheduleData(
+                    id="out", registration="A7-APA", sequence=1,
+                    origin_icao="OTHH", destination_icao="LOWW",
+                ),
+                OrganizationScheduleData(
+                    id="back", registration="A7-APA", sequence=2,
+                    origin_icao="LOWW", destination_icao="OTHH",
+                ),
+            ]
+        )
+        client.claim_aircraft.return_value = ClaimAircraftData(
+            aircraft_id="if-1", registration="A7-APA", schedule_id="out",
+            assigned_pilot_if_user_id="if-user",
+        )
+        pilot = SimpleNamespace(id=7, ifuserid="if-user")
+
+        asyncio.run(claim_round_trip(client, pilot, "A7-APA", ["out", "back"]))
+
+        client.reorder_aircraft_schedules.assert_awaited_once_with(
+            "A7-APA", schedule_ids=["out", "back"]
+        )
+        calls = [name for name, *_ in client.mock_calls]
+        self.assertLess(calls.index("reorder_aircraft_schedules"), calls.index("claim_aircraft"))
+
+        # A refused reorder claims nothing.
+        client.claim_aircraft.reset_mock()
+        client.reorder_aircraft_schedules.side_effect = OryxGateServerError(
+            "Up to 1 schedule(s) may already have moved.", status_code=502
+        )
+        with self.assertRaises(HTTPException) as refused:
+            asyncio.run(claim_round_trip(client, pilot, "A7-APA", ["out", "back"]))
+        self.assertEqual(refused.exception.status_code, 502)
+        self.assertIn("may already have moved", refused.exception.detail)
+        client.claim_aircraft.assert_not_awaited()
+        client.release_aircraft.assert_not_awaited()
+
     def test_claim_rolls_back_local_lock_on_oryxgate_409_or_5xx(self):
         # 409 AIRCRAFT_ALREADY_CLAIMED from OryxGate
         store_409 = InMemoryAssignmentStore()
