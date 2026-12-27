@@ -14,7 +14,10 @@ function Flag({ country, size }: { country: string | null; size: Size }) {
     : undefined;
   if (!country || !Svg) return null;
 
-  const box = size === "compact" ? "h-4 w-6 sm:h-5 sm:w-[30px]" : "h-5 w-[30px] sm:h-6 sm:w-9";
+  // Capitals sit a little below the middle of their line, so the flag is nudged down to match.
+  const box = size === "compact"
+    ? "h-4 w-6 translate-y-px sm:h-5 sm:w-[30px] sm:translate-y-[1.5px]"
+    : "h-5 w-[30px] translate-y-[1.5px] sm:h-6 sm:w-9 sm:translate-y-0.5";
 
   return (
     <Svg
