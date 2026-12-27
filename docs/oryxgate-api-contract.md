@@ -316,6 +316,12 @@ Returns recent state-transition and ACARS events detected across fusion polling 
 }
 ```
 
+#### `POST /api/v1/fleet/aircraft/{registration_or_id}/schedules/reorder`
+Moves open schedules directly below the assigned block, without changing crew.
+- **Auth Required:** Yes (`write` scope)
+- **Request Body:** `{ "schedule_ids": ["<uuid>", "<uuid>"] }`
+- **Error Responses:** `404` unknown aircraft or schedule, `409` a schedule has crew, `502` Infinite Flight rejected a move or the order did not verify.
+
 #### `POST /api/v1/fleet/aircraft/{registration_or_id}/claim`
 Claims an organization aircraft / assigns crew to an IF v3 schedule (`live:schedules.write` via the rotating admin token pool).
 - **Auth Required:** Yes (`write` scope)

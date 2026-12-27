@@ -229,6 +229,7 @@ class OryxGateClient:
         params: dict[str, Any] | None = None,
         json: dict[str, Any] | None = None,
         authenticated: bool = True,
+        timeout: float | None = None,
     ) -> _OryxGatePayload:
         headers = self._headers(authenticated=authenticated)
         client = await self._get_http_client()
@@ -241,7 +242,7 @@ class OryxGateClient:
                 params=params,
                 json=json,
                 headers=headers,
-                timeout=self.timeout,
+                timeout=timeout or self.timeout,
             )
         except httpx.TimeoutException as exc:
             raise OryxGateTimeoutError(
@@ -478,6 +479,19 @@ class OryxGateClient:
         result = ClaimAircraftData.model_validate(payload.data)
         self._fleet_cache.clear()
         return result
+
+    async def reorder_aircraft_schedules(
+        self, registration_or_id: str, *, schedule_ids: list[str]
+    ) -> None:
+        """Move open schedules directly below the assigned block, so they are flown next."""
+        # The gateway moves one schedule per Infinite Flight call and reads back the result.
+        await self._request_envelope(
+            "POST",
+            f"/fleet/aircraft/{quote(registration_or_id, safe='')}/schedules/reorder",
+            json={"schedule_ids": schedule_ids},
+            timeout=60.0,
+        )
+        self._fleet_cache.clear()
 
     async def refresh_fleet(self) -> RefreshData:
         """Make the gateway drop its cached live data. It limits how often."""

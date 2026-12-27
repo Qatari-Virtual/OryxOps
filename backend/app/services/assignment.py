@@ -208,6 +208,10 @@ async def claim_round_trip(
                 status_code=status.HTTP_409_CONFLICT,
                 detail="These routes are no longer available",
             )
+        # As Oryxie does: the trip moves ahead of unclaimed flights before anyone joins it.
+        await _patiently(
+            partial(oryxgate.reorder_aircraft_schedules, registration, schedule_ids=schedule_ids)
+        )
         for schedule_id in schedule_ids:
             gate_res = await _patiently(
                 partial(
