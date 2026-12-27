@@ -81,8 +81,28 @@ export function inView(fleet: FleetAircraft[], view: View): FleetAircraft[] {
 export interface Line {
   registration: string;
   state: AircraftState;
-  kind: "ahead" | "queued";
+  kind: "ahead" | "queued" | "flown" | "track";
   points: Point[];
+}
+
+const TRAIL_NM = 1000;
+
+/** The end of a line, about this long. */
+function lastMiles(line: Point[], miles: number): Point[] {
+  let start = line.length - 1;
+  for (let length = 0; start > 0; start -= 1) {
+    length += nauticalMiles(line[start - 1], line[start]);
+    if (length > miles) break;
+  }
+  return line.slice(start);
+}
+
+/** Where the flight in the air has been: the latest part, or all of it for the one pointed at. */
+function flownLines(item: FleetAircraft, path: FlightPath | undefined, whole: boolean): Line[] {
+  const flown = unwrap(path?.flown ?? []);
+  const points = whole ? flown : lastMiles(flown, TRAIL_NM);
+  if (item.state !== "flying" || points.length < 2) return [];
+  return [{ registration: item.registration, state: stateOf(item), kind: whole ? "track" : "flown", points }];
 }
 
 /** What is left of the flight in the air: along the plan, else a great circle. */
@@ -118,14 +138,16 @@ function queuedLines(item: FleetAircraft): Line[] {
     );
 }
 
-export function lines(fleet: FleetAircraft[], paths: FlightPath[], view: View): Line[] {
-  return fleet.flatMap((item) => [
-    ...aheadLines(
-      item,
-      paths.find((path) => path.registration === item.registration),
-    ),
-    ...(view === "mine" ? queuedLines(item) : []),
-  ]);
+export function lines(
+  fleet: FleetAircraft[],
+  paths: FlightPath[],
+  view: View,
+  highlight: string | null = null,
+): Line[] {
+  return fleet.flatMap((item) => {
+    const path = paths.find((option) => option.registration === item.registration);
+    return [...flownLines(item, path, item.registration === highlight), ...aheadLines(item, path), ...(view === "mine" ? queuedLines(item) : [])];
+  });
 }
 
 /** Where the flights in the air are going, plus both ends of the pilot's legs. */

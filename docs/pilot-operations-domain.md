@@ -292,7 +292,7 @@ When the UI component design system and showcase page are fully established and 
 ## Fleet Tracker (TASK-7.16)
 
 - `GET /fleet/live` also gives each aircraft `latitude`, `longitude`, `altitude`, `ground_speed`, `heading`, and each flight `departure_position` and `arrival_position` as `[longitude, latitude]`.
-- `GET /fleet/paths` gives the `plan` (`[longitude, latitude]` points) of every airborne aircraft, read from OryxGate at most 5 at a time. A flight whose plan cannot be read gets an empty list. Flown trails are not read.
+- `GET /fleet/paths` gives the `plan` (`[longitude, latitude]` points) of every airborne aircraft, read from OryxGate at most 5 at a time. A flight whose plan cannot be read gets an empty list. `flown` is each one's recorded track since takeoff (OryxGate `GET /flights/{id}/route`), ending at its position; a hole of over 100 NM is bridged only above 10,000 ft; a flight on AP+, which is not in multiplayer, is read by its aircraft id.
 - The tracker's views: `mine` has a flight crewed by the signed-in pilot, `all` is every aircraft, `available` has an open trip. The view is in the URL; without one it opens `mine` if the pilot has a flight, else `all`, and polling never changes it or moves the map.
 - One state per aircraft, first match: stopped, flying, waiting (on the ground with a crewed next flight), available (open trip), parked.
 - Clicking an aircraft on the tracker opens its card there; Live Fleet (`?aircraft=`) opens from the registration on the card. This replaces issue #150's click-through and touch behavior.

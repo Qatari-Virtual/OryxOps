@@ -134,6 +134,8 @@ export type Point = [number, number];
 export interface FlightPath {
   registration: string;
   plan: Point[];
+  /** Flown since takeoff, ending at the aircraft. */
+  flown?: Point[];
 }
 
 /** One aircraft of `GET /v1/fleet/live`. Times are ISO 8601 UTC. */

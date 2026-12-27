@@ -15,7 +15,7 @@ from app.core.dependencies import get_current_pilot
 from app.schemas.telemetry import (
     ActiveScheduleData,
     FleetSchedulesData,
-    FlightPlanData,
+    FlightPlanData, FlightRouteData, FlightRoutePointData,
     MultiplayerData,
     LiveAircraft,
     LiveFleetData,
@@ -106,10 +106,11 @@ def by_registration(response):
     return {item["registration"]: item for item in response.json()["aircraft"]}
 
 
-def get_paths(live, *, plan):
+def get_paths(live, *, plan, route=None):
     gate = SimpleNamespace(
         get_live_fleet=AsyncMock(return_value=LiveFleetData(aircraft=list(live))),
         get_flight_plan=AsyncMock(side_effect=plan),
+        get_flight_route=AsyncMock(side_effect=route or (lambda flight_id, **_: FlightRouteData(flight_id=flight_id, session_id="s"))),
     )
     app = FastAPI()
     app.include_router(fleet_ops_router)
@@ -134,6 +135,61 @@ class LiveFleetTests(unittest.TestCase):
         longitude, latitude = ac["flights"][0]["departure_position"]
         self.assertAlmostEqual(longitude, 51.6, places=0)
         self.assertAlmostEqual(latitude, 25.3, places=0)
+
+    def test_flown_trail_is_the_whole_track_since_takeoff(self):
+        def point(longitude, speed=450):
+            return FlightRoutePointData(latitude=0.0, longitude=longitude, ground_speed=speed)
+
+        tracks = {
+            # One degree of the equator is 60 NM.
+            "long": [point(x) for x in range(0, 21)],
+            # An earlier flight, then taxi, then takeoff.
+            "id-A7-ALC": [point(1.0), point(1.2, speed=10), point(1.4), point(2.0)],
+        }
+
+        def route(flight_id, **_):
+            return FlightRouteData(flight_id=flight_id, session_id="s", points=tracks[flight_id])
+
+        def at(longitude):
+            return TelemetryData(latitude=0.0, longitude=longitude)
+
+        long = aircraft("A7-ALA", on_ground=False, telemetry=at(20.0), multiplayer=MultiplayerData(flight_id="long", session_id="s"))
+        on_ap = aircraft("A7-ALC", on_ground=False, telemetry=at(2.1))
+
+        response, gate = get_paths([long, on_ap], plan=lambda flight_id: FlightPlanData(flight_id=flight_id, session_id="s"), route=route)
+
+        flown = {item["registration"]: [p[0] for p in item["flown"]] for item in response.json()["paths"]}
+        self.assertEqual(flown["A7-ALA"], [float(x) for x in range(0, 21)] + [20.0])
+        self.assertEqual(flown["A7-ALC"], [1.4, 2.0, 2.1])
+        gate.get_flight_route.assert_any_await("id-A7-ALC", session_id="s")
+
+    def test_flown_trail_bridges_a_hole_only_in_cruise(self):
+        def point(longitude, altitude):
+            return FlightRoutePointData(latitude=0.0, longitude=longitude, altitude=altitude, ground_speed=450)
+
+        tracks = {
+            "cruise": [point(0.0, 35000), point(10.0, 35000)],
+            "low": [point(0.0, 3000), point(10.0, 35000)],
+        }
+        fleet = [
+            aircraft(
+                registration,
+                on_ground=False,
+                telemetry=TelemetryData(latitude=0.0, longitude=10.5, altitude=35000),
+                multiplayer=MultiplayerData(flight_id=flight_id),
+            )
+            for registration, flight_id in (("A7-ALA", "cruise"), ("A7-ALB", "low"))
+        ]
+
+        response, _ = get_paths(
+            fleet,
+            plan=lambda flight_id: FlightPlanData(flight_id=flight_id, session_id="s"),
+            route=lambda flight_id, **_: FlightRouteData(flight_id=flight_id, session_id="s", points=tracks[flight_id]),
+        )
+
+        flown = {item["registration"]: [p[0] for p in item["flown"]] for item in response.json()["paths"]}
+        self.assertEqual(flown["A7-ALA"], [0.0, 10.0, 10.5])
+        self.assertEqual(flown["A7-ALB"], [10.0, 10.5])
 
     def test_paths_cover_airborne_aircraft_and_survive_a_failed_flight(self):
         def flying(registration, flight_id):

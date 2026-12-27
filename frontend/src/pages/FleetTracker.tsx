@@ -2,15 +2,17 @@ import * as React from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { QA } from "country-flag-icons/react/3x2";
 import {
+  RiAddLine,
   RiAlertLine,
+  RiArrowRightUpLine,
   RiArrowRightLine,
   RiCheckLine,
   RiCloseLine,
   RiLink,
   RiMapPin2Line,
-  RiParkingBoxLine,
+  RiParkingBoxFill,
   RiPlaneFill,
-  RiTimerLine,
+  RiSpam2Fill,
 } from "@remixicon/react";
 
 import { AircraftGlyph, KIND_SIZE, aircraftKind } from "@/components/ops/AircraftGlyph";
@@ -43,10 +45,10 @@ import { useGetFleetPathsQuery, useGetLiveFleetQuery, type FleetAircraft, type F
 
 const ICONS: Record<AircraftState, typeof RiPlaneFill> = {
   flying: RiPlaneFill,
-  stopped: RiAlertLine,
-  waiting: RiTimerLine,
-  available: RiCheckLine,
-  parked: RiParkingBoxLine,
+  stopped: RiSpam2Fill,
+  waiting: RiArrowRightUpLine,
+  available: RiAddLine,
+  parked: RiParkingBoxFill,
 };
 
 const SURFACE = "rounded-2xl bg-card/90 backdrop-blur-md";
@@ -92,7 +94,10 @@ function Marker({
       {state === "flying" ? (
         <AircraftGlyph kind={kind} size={KIND_SIZE[kind]} turn={item.heading ?? 0} />
       ) : (
-        <Icon aria-hidden="true" />
+        <>
+          <AircraftGlyph kind={kind} size={KIND_SIZE[kind]} turn={item.heading ?? 0} />
+          <Icon className="tracker-pin-sign" aria-hidden="true" />
+        </>
       )}
     </button>
   );
@@ -516,8 +521,8 @@ export default function FleetTracker() {
     });
   }
 
-  const drawn = view ? lines(visible, paths.data ?? [], view) : [];
   const highlight = preview ?? selected;
+  const drawn = view ? lines(visible, paths.data ?? [], view, highlight) : [];
   const opacity = React.useCallback(
     (registration: string) => (registration === highlight ? 1 : view === "mine" ? 0.7 : 0),
     [highlight, view],

@@ -23,6 +23,7 @@ from app.models.live_models import Pilot, Route
 from app.schemas.telemetry import (
     ActiveScheduleData,
     FlightPlanItemData,
+    FlightRoutePointData,
     LiveAircraft,
     OrganizationScheduleData,
 )
@@ -45,6 +46,11 @@ _AIRPORT_RADIUS_KM = 10.0
 _SCHEDULES_AHEAD = 6
 # Flights whose path is read from OryxGate at once.
 _PATHS_AT_ONCE = 5
+# The flown trail on the map, and what ends it: taxiing before takeoff, or a hole in the track.
+_TAXI_KNOTS = 40.0
+_TRAIL_GAP_NM = 100.0
+# Above this a hole in the track is still the same flight.
+_CRUISE_FEET = 10000.0
 
 logger = logging.getLogger(__name__)
 
@@ -116,6 +122,8 @@ class FlightPathOut(BaseModel):
     registration: str
     # The filed plan, from the departure on
     plan: list[Point] = Field(default_factory=list)
+    # Flown since takeoff, ending at the aircraft
+    flown: list[Point] = Field(default_factory=list)
 
 
 class FleetPathsResponse(BaseModel):
@@ -451,29 +459,74 @@ def _plan_points(items: list[FlightPlanItemData]) -> list[Point]:
     return points
 
 
+def _miles(a: Point, b: Point) -> float:
+    lon1, lat1, lon2, lat2 = map(math.radians, (*a, *b))
+    half = math.sin((lat2 - lat1) / 2) ** 2 + math.cos(lat1) * math.cos(lat2) * math.sin((lon2 - lon1) / 2) ** 2
+    return 6880.13 * math.asin(min(1.0, math.sqrt(half)))
+
+
+def _trail(points: list[FlightRoutePointData], position: Point | None) -> list[Point]:
+    """The track since takeoff, ending at the aircraft."""
+    trail = [position] if position else []
+    altitude: float | None = None
+    for point in reversed(points):
+        if point.ground_speed < _TAXI_KNOTS:
+            break
+        here = (point.longitude, point.latitude)
+        lowest = min(point.altitude, point.altitude if altitude is None else altitude)
+        if trail and lowest < _CRUISE_FEET and _miles(trail[-1], here) > _TRAIL_GAP_NM:
+            break
+        trail.append(here)
+        altitude = point.altitude
+    return trail[::-1] if len(trail) > 1 else []
+
+
 async def get_fleet_paths(oryxgate: OryxGateClient) -> FleetPathsResponse:
-    """Flight plan of every airborne aircraft."""
+    """Flight plan and flown track of every airborne aircraft."""
     live = await oryxgate.get_live_fleet()
     limit = asyncio.Semaphore(_PATHS_AT_ONCE)
+    # A flight on AP+ is in no session; any open one serves its track.
+    sessions = [ac.multiplayer for ac in live.aircraft if ac.multiplayer and ac.multiplayer.session_id]
+    any_session = next(
+        (m.session_id for m in sessions if "expert" in (m.session_name or "").lower()),
+        sessions[0].session_id if sessions else None,
+    )
 
-    async def path(registration: str, flight_id: str) -> FlightPathOut:
+    async def path(ac: LiveAircraft) -> FlightPathOut:
+        registration = ac.registration.strip().upper()
+        multiplayer = ac.multiplayer
+        flight_id = multiplayer.flight_id if multiplayer else None
+        session_id = (multiplayer.session_id if multiplayer else None) or any_session
+        out = FlightPathOut(registration=registration)
         async with limit:
-            try:
-                plan = await oryxgate.get_flight_plan(flight_id)
-            except OryxGateError as exc:
-                logger.warning("No flight plan for flight %s: %s", flight_id, exc)
-                return FlightPathOut(registration=registration)
-        return FlightPathOut(registration=registration, plan=_plan_points(plan.items))
+            if flight_id:
+                try:
+                    out.plan = _plan_points((await oryxgate.get_flight_plan(flight_id)).items)
+                except OryxGateError as exc:
+                    logger.warning("No flight plan for flight %s: %s", flight_id, exc)
+            track_id = flight_id or ac.aircraft_id
+            if track_id:
+                telemetry = ac.telemetry
+                position = (
+                    (telemetry.longitude, telemetry.latitude)
+                    if telemetry and telemetry.longitude is not None and telemetry.latitude is not None
+                    else None
+                )
+                try:
+                    track = await oryxgate.get_flight_route(track_id, session_id=session_id)
+                    out.flown = _trail(track.points, position)
+                except OryxGateError as exc:
+                    logger.warning("No track for flight %s: %s", track_id, exc)
+        return out
 
     paths = await asyncio.gather(
         *(
-            path(ac.registration.strip().upper(), ac.multiplayer.flight_id)
+            path(ac)
             for ac in live.aircraft
             if ac.registration
             and _normalize(ac.registration) not in _RETIRED_REGISTRATIONS
             and not ac.is_on_ground
-            and ac.multiplayer
-            and ac.multiplayer.flight_id
+            and not ac.is_stopped
         )
     )
     return FleetPathsResponse(paths=paths)
