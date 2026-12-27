@@ -356,19 +356,18 @@ describe("CargoDispatch (TASK-C4.7)", () => {
 
     renderCargoDispatch("1");
 
-    // 1. Top bar & components render (compact Loadsheet + Proceeds to Dispatch + My Reserved tab)
+    // 1. Slim single-line bar & minimal Reserved tab render (no duplicate reg/mode in deck)
     const topBar = await screen.findByRole("banner");
     expect(within(topBar).getByText("A7-BFA")).toBeInTheDocument();
     expect(within(topBar).getByText("B77F")).toBeInTheDocument();
     expect(within(topBar).getByText("LIVE")).toBeInTheDocument();
     expect(within(topBar).getByText("OTHH")).toBeInTheDocument();
     expect(within(topBar).getByRole("button", { name: /Loadsheet/i })).toBeInTheDocument();
-    expect(within(topBar).getByRole("button", { name: /Release Claim/i })).toBeInTheDocument();
-    // Defaults to My Reserved (1), showing Qrlive batch first
-    expect(await screen.findByText(/QR LIVE · Equine Air Stall/i)).toBeInTheDocument();
+    expect(within(topBar).getByRole("button", { name: /^Release$/i })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: /Equine Air Stall/i })).toBeInTheDocument();
 
-    // 2. Load Qrlive1000001 from batch card (My Reserved tab)
-    fireEvent.click(screen.getByRole("button", { name: /^Load \(1\)$/i }));
+    // 2. Load Qrlive1000001 from batch card (Reserved tab)
+    fireEvent.click(screen.getByRole("button", { name: /^Load$/i }));
     await waitFor(() => {
       expect(screen.getByTestId("deck-slot-MD-01")).toHaveAttribute(
         "aria-label",
@@ -376,11 +375,23 @@ describe("CargoDispatch (TASK-C4.7)", () => {
       );
     });
 
-    // 3. Click-to-place Qrpharma200014 from All Available tab onto MD-02
-    fireEvent.click(screen.getByRole("button", { name: /All Available \(1\)/i }));
-    expect(await screen.findByText(/QR PHARMA · Cold Chain Vaccines/i)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: /Place Next/i }));
-    fireEvent.click(screen.getByTestId("deck-slot-MD-02"));
+    // 3. Drag Qrpharma200014 from Available tab straight onto pinned MD-02
+    const availTab = screen.getByRole("tab", { name: /Available \(1\)/i });
+    fireEvent.mouseDown(availTab);
+    fireEvent.click(availTab);
+    expect(await screen.findByRole("heading", { name: /Cold Chain Vaccines/i })).toBeInTheDocument();
+    const pharmaCard = screen.getByTestId(/staging-batch-/);
+    fireEvent.dragStart(pharmaCard, {
+      dataTransfer: { setData: vi.fn(), getData: () => "", effectAllowed: "move" },
+    });
+    fireEvent.drop(screen.getByTestId("deck-slot-MD-02"), {
+      dataTransfer: {
+        getData: (type: string) =>
+          type === "application/json"
+            ? JSON.stringify({ palletId: "Qrpharma200014" })
+            : "Qrpharma200014",
+      },
+    });
 
     await waitFor(() => {
       expect(screen.getByTestId("deck-slot-MD-02")).toHaveAttribute(
@@ -421,9 +432,9 @@ describe("CargoDispatch (TASK-C4.7)", () => {
     expect(screen.getByText(/NOTOC Attached/i)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Confirm Load \/ Depart/i })).not.toBeInTheDocument();
 
-    // Close sheet and use single "Proceed to Dispatch (2)" button -> /cargo/flights/:manifestId
+    // Close sheet and click Dispatch (2) -> /cargo/flights/:manifestId
     fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
-    fireEvent.click(screen.getByRole("button", { name: /Proceed to Dispatch \(2\)/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Dispatch \(2\)/i }));
     expect(await screen.findByTestId("flight-center-route")).toBeInTheDocument();
   });
 
@@ -500,9 +511,9 @@ describe("CargoDispatch (TASK-C4.7)", () => {
     });
 
     renderCargoDispatch("1");
-    await screen.findByText(/QR LIVE · Equine Air Stall/i, undefined, { timeout: 3000 });
+    await screen.findByRole("heading", { name: /Equine Air Stall/i }, { timeout: 3000 });
 
-    fireEvent.click(screen.getByRole("button", { name: /^Load \(1\)$/i }));
+    fireEvent.click(screen.getByRole("button", { name: /^Load$/i }));
 
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent(
@@ -562,7 +573,7 @@ describe("CargoDispatch (TASK-C4.7)", () => {
     fireEvent.click(slot);
 
     const unloadBtn = await screen.findByRole("button", {
-      name: /Unload Qrlive1000001 to Warehouse/i,
+      name: /Unload Qrlive1000001/i,
     });
     fireEvent.click(unloadBtn);
 
@@ -570,9 +581,9 @@ describe("CargoDispatch (TASK-C4.7)", () => {
       expect(unloadCalls).toEqual([{ pallet_ids: ["Qrlive1000001"] }]);
     });
 
-    // Hold Release Claim for 1500ms
+    // Hold Release for 1500ms
     vi.useFakeTimers();
-    const releaseBtn = screen.getByRole("button", { name: /Release Claim/i });
+    const releaseBtn = screen.getByRole("button", { name: /^Release$/i });
     fireEvent.pointerDown(releaseBtn);
     await act(async () => {
       await vi.advanceTimersByTimeAsync(1600);
