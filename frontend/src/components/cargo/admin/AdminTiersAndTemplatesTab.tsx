@@ -48,6 +48,7 @@ import { getCargoAssetUrl } from "@/store/api/cargoApi";
 import {
   useCreateCargoTemplateMutation,
   useDeleteCargoTemplateMutation,
+  useListCargoAssetsQuery,
   useListCargoProductTiersQuery,
   useListCargoTemplatesQuery,
   useUpdateCargoProductTierMutation,
@@ -173,6 +174,7 @@ export default function AdminTiersAndTemplatesTab() {
     isError: templatesError,
     refetch: refetchTemplates,
   } = useListCargoTemplatesQuery();
+  const { data: cargoAssets = [] } = useListCargoAssetsQuery();
 
   const [updateTier] = useUpdateCargoProductTierMutation();
   const [createTemplate, { isLoading: isCreatingTemplate }] =
@@ -195,6 +197,8 @@ export default function AdminTiersAndTemplatesTab() {
   );
   const [modalError, setModalError] = useState<string | null>(null);
   const [confirmDeleteTarget, setConfirmDeleteTarget] =
+    useState<CargoPalletTemplateOut | null>(null);
+  const [previewTarget, setPreviewTarget] =
     useState<CargoPalletTemplateOut | null>(null);
 
   const [feedback, setFeedback] = useState<{
@@ -373,9 +377,14 @@ export default function AdminTiersAndTemplatesTab() {
 
     if (
       templateForm.slots_required.trim() !== "" &&
-      (slotsOverride === null || slotsOverride < 1 || slotsOverride > 10)
+      (slotsOverride === null ||
+        slotsOverride < 1 ||
+        slotsOverride > 10 ||
+        (slotsOverride > 1 && slotsOverride % 2 !== 0))
     ) {
-      setModalError("Slots override must be between 1 and 10, or blank to inherit.");
+      setModalError(
+        "Slots override must be 1 (standard) or an even number (2, 4, 6, 8, 10), or blank to inherit.",
+      );
       return;
     }
     if (
@@ -791,10 +800,18 @@ export default function AdminTiersAndTemplatesTab() {
                       <TableRow key={tpl.id}>
                         <TableCell>
                           <div className="flex items-center gap-3">
-                            <TemplateThumbnail
-                              imageId={tpl.image_id}
-                              alt={tpl.display_name}
-                            />
+                            <button
+                              type="button"
+                              onClick={() => setPreviewTarget(tpl)}
+                              className="cursor-zoom-in rounded-lg focus:outline-none focus:ring-2 focus:ring-ring"
+                              aria-label={`Preview ${tpl.display_name} image`}
+                              title="Click to enlarge"
+                            >
+                              <TemplateThumbnail
+                                imageId={tpl.image_id}
+                                alt={tpl.display_name}
+                              />
+                            </button>
                             <div>
                               <div className="font-semibold text-foreground">
                                 {tpl.display_name}
@@ -887,7 +904,7 @@ export default function AdminTiersAndTemplatesTab() {
 
       {/* Add / Edit Template Dialog */}
       <Dialog open={isTemplateModalOpen} onOpenChange={setIsTemplateModalOpen}>
-        <DialogContent>
+        <DialogContent className="sm:max-w-2xl">
           <DialogHeader>
             <DialogTitle>
               {editingTemplate ? "Edit Pallet Template" : "Add Pallet Template"}
@@ -943,22 +960,62 @@ export default function AdminTiersAndTemplatesTab() {
                 </Select>
               </div>
 
-              <div className="space-y-1.5">
+              <div className="space-y-1.5 sm:col-span-2">
                 <label
                   htmlFor="tpl-image-id"
                   className="block text-xs font-semibold text-muted-foreground"
                 >
-                  Image ID
+                  Image ID / Asset File
                 </label>
                 <Input
                   id="tpl-image-id"
                   mono
-                  placeholder="e.g. qr_aerospace_01"
+                  placeholder="e.g. qr_aerospace_01.webp"
                   value={templateForm.image_id}
                   onChange={(e) =>
                     setTemplateForm((f) => ({ ...f, image_id: e.target.value }))
                   }
                 />
+                {cargoAssets.length > 0 && (
+                  <div className="pt-1.5">
+                    <p className="mb-1.5 text-[11px] font-medium text-muted-foreground">
+                      Pick from <span className="font-mono">backend/app/assets/cargo/</span>:
+                    </p>
+                    <div className="grid max-h-40 grid-cols-3 gap-2 overflow-y-auto rounded-lg border border-border bg-muted/30 p-2 sm:grid-cols-4">
+                      {cargoAssets.map((asset) => {
+                        const selected =
+                          templateForm.image_id === asset.filename ||
+                          templateForm.image_id === asset.image_id;
+                        return (
+                          <button
+                            key={asset.filename}
+                            type="button"
+                            onClick={() =>
+                              setTemplateForm((f) => ({
+                                ...f,
+                                image_id: asset.filename,
+                              }))
+                            }
+                            className={`flex flex-col items-center gap-1 rounded-lg border p-1.5 text-center transition-colors ${
+                              selected
+                                ? "border-primary bg-primary/10 ring-1 ring-primary"
+                                : "border-border bg-card hover:border-primary/50"
+                            }`}
+                          >
+                            <img
+                              src={getCargoAssetUrl(asset.filename)}
+                              alt={asset.filename}
+                              className="h-12 w-12 object-contain"
+                            />
+                            <span className="w-full truncate font-mono text-[10px] text-foreground">
+                              {asset.filename}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
               </div>
 
               <div className="space-y-1.5">
@@ -999,7 +1056,9 @@ export default function AdminTiersAndTemplatesTab() {
                   id="tpl-slots"
                   mono
                   type="number"
-                  placeholder="Inherit"
+                  min={1}
+                  max={10}
+                  placeholder="Inherit (1 or even: 2, 4, 6, 8, 10)"
                   value={templateForm.slots_required}
                   onChange={(e) =>
                     setTemplateForm((f) => ({
@@ -1008,6 +1067,10 @@ export default function AdminTiersAndTemplatesTab() {
                     }))
                   }
                 />
+                <p className="text-[11px] text-muted-foreground">
+                  Must be <span className="font-mono">1</span> (standard) or an even number (
+                  <span className="font-mono">2, 4, 6, 8, 10</span>).
+                </p>
               </div>
 
               <div className="space-y-1.5">
@@ -1112,6 +1175,34 @@ export default function AdminTiersAndTemplatesTab() {
               </Button>
             </DialogFooter>
           </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* Large Image Preview Dialog */}
+      <Dialog
+        open={Boolean(previewTarget)}
+        onOpenChange={(open) => {
+          if (!open) setPreviewTarget(null);
+        }}
+      >
+        <DialogContent className="sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle>{previewTarget?.display_name}</DialogTitle>
+            <DialogDescription>
+              {previewTarget
+                ? `${tierMap.get(previewTarget.product_id)?.name ?? `Tier #${previewTarget.product_id}`} • ${previewTarget.image_id}`
+                : ""}
+            </DialogDescription>
+          </DialogHeader>
+          {previewTarget && (
+            <div className="flex items-center justify-center rounded-xl border border-border bg-white p-4">
+              <img
+                src={getCargoAssetUrl(previewTarget.image_id)}
+                alt={previewTarget.display_name}
+                className="max-h-[65vh] w-full max-w-md object-contain"
+              />
+            </div>
+          )}
         </DialogContent>
       </Dialog>
 

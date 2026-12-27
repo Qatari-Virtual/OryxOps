@@ -156,6 +156,11 @@ export interface CargoProductTierUpdate {
   is_active?: boolean | null;
 }
 
+export interface CargoAssetOut {
+  filename: string;
+  image_id: string;
+}
+
 export interface CargoPalletTemplateOut {
   id: number;
   product_id: number;
@@ -350,6 +355,28 @@ export interface CargoManifestDetailOut extends CargoManifestOut {
   items: CargoManifestItemOut[];
   notoc_items: CargoManifestItemOut[];
   total_weight_lbs: number;
+}
+
+export interface CargoRouteOptionOut {
+  icao: string;
+  tier: AirportTier;
+  pallet_count: number;
+  total_weight_kg: number;
+  distance_nm: number | null;
+  max_range_nm: number;
+  in_range: boolean;
+  has_q_prime: boolean;
+  earliest_expiry: string | null;
+  reason: string | null;
+}
+
+export interface CargoManifestRouteOptionsOut {
+  manifest_id: number;
+  origin_icao: string;
+  max_range_nm: number;
+  recommended: CargoRouteOptionOut[];
+  hub_stops: CargoRouteOptionOut[];
+  out_of_range: CargoRouteOptionOut[];
 }
 
 export interface CargoDeckOut {

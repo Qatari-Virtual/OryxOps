@@ -54,7 +54,7 @@ function getLegStatus(
 
 export default function Dashboard() {
   const user = useAppSelector((state) => state.auth.user);
-  const pilotId: number = user?.id;
+  const pilotId: number = user?.id ?? 0;
   const options = { skip: !pilotId, refetchOnMountOrArgChange: true };
 
   const mine = useGetMyAssignmentQuery(pilotId, { ...options, pollingInterval: POLL_MS });
