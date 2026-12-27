@@ -5,19 +5,20 @@ import {
   RiArrowRightDoubleLine,
   RiBox3Line,
   RiFlightTakeoffLine,
+  RiGlobalLine,
   RiMenuLine,
   RiMoonLine,
   RiPlaneLine,
-  RiRadarLine,
   RiRocket2Fill,
-  RiRouteLine,
   RiShieldCheckLine,
+  RiStackLine,
   RiSunLine,
   type RemixiconComponentType,
 } from "@remixicon/react";
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { cn } from "@/lib/utils";
 import { useAppSelector } from "../../store/hooks";
+import { hasPilotAccess as checkPilotAccess, isExecutive as checkIsExecutive, isStaff as checkIsStaff } from "../../lib/access";
 import { signOut } from "../../lib/sso";
 import { useCurrency } from "../../hooks/useCurrency";
 import { api } from "../../api/client";
@@ -29,14 +30,21 @@ interface NavItem {
 }
 
 const pilotNavItems: NavItem[] = [
-  { path: "/", label: "My Flight", icon: RiFlightTakeoffLine },
+  { path: "/", label: "My Scheduled Flights", icon: RiFlightTakeoffLine },
   { path: "/fleet", label: "Available Fleet", icon: RiPlaneLine },
-  { path: "/bookings", label: "Routes & Book", icon: RiRouteLine },
-  { path: "/operations", label: "Live Ops", icon: RiRadarLine },
+  { path: "/live-fleet", label: "Live Fleet", icon: RiGlobalLine },
+];
+
+const cargoNavItems: NavItem[] = [
+  { path: "/cargo", label: "Cargo Fleet", icon: RiBox3Line },
+  { path: "/cargo/warehouse", label: "Warehouse", icon: RiStackLine },
 ];
 
 const staffNavItems: NavItem[] = [
   { path: "/admin/track", label: "Guard Console", icon: RiShieldCheckLine },
+];
+
+const cargoAdminNavItems: NavItem[] = [
   { path: "/cargo/admin", label: "Cargo Admin", icon: RiBox3Line },
 ];
 
@@ -48,7 +56,7 @@ function NavLinks({ items, collapsed }: { items: NavItem[]; collapsed: boolean }
     <NavLink
       key={path}
       to={path}
-      end={path === "/"}
+      end={path === "/" || path === "/cargo"}
       title={collapsed ? label : undefined}
       className={({ isActive }) =>
         cn(
@@ -74,8 +82,8 @@ interface SidebarContentProps {
 }
 
 function SidebarContent({ user, theme, navLabel, collapsed = false }: SidebarContentProps) {
-  const isStaff = Boolean(user?.is_executive || user?.is_admin);
-  const hasPilotAccess = isStaff || Boolean(user?.has_pilot_access);
+  const isStaff = checkIsStaff(user);
+  const hasPilotAccess = checkPilotAccess(user);
   const logoTone = theme === "dark" ? "white" : "colored";
 
   return (
@@ -103,8 +111,19 @@ function SidebarContent({ user, theme, navLabel, collapsed = false }: SidebarCon
         )}
       >
         {hasPilotAccess && <NavLinks items={pilotNavItems} collapsed={collapsed} />}
+        {hasPilotAccess && (
+          <div className="pt-3 mt-3 border-t border-border space-y-1">
+            {!collapsed && (
+              <p className="px-3 pb-1 text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+                Cargo
+              </p>
+            )}
+            <NavLinks items={cargoNavItems} collapsed={collapsed} />
+            {isStaff && <NavLinks items={cargoAdminNavItems} collapsed={collapsed} />}
+          </div>
+        )}
         {isStaff && (
-          <div className="pt-3 mt-3 border-t border-border">
+          <div className="pt-3 mt-3 border-t border-border space-y-1">
             <NavLinks items={staffNavItems} collapsed={collapsed} />
           </div>
         )}
@@ -189,11 +208,7 @@ export default function Layout() {
     }
   };
 
-  const isExecutive = Boolean(
-    user?.is_executive ||
-    user?.is_admin ||
-    ["QRV001", "QRV002", "QRV003", "QRV004"].includes(user?.callsign?.toUpperCase() || "")
-  );
+  const isExecutive = checkIsExecutive(user);
 
   const [sidebarCollapsed, setSidebarCollapsed] = useState(() => {
     return localStorage.getItem("sidebar_collapsed") === "true";

@@ -413,3 +413,170 @@ Assemble `B77FDeckMap`, `WarehouseBayGrid`, `PalletInspector`, and `ManifestNoto
 - [ ] Displays clear error banner on invalid slot, weight overflow, or 409 conflict.
 - [ ] `npm test` and `npx tsc --noEmit` pass with zero errors.
 ```
+
+---
+
+## Part C — Dispatch Center, Smart Route Selection & Hardening (`C5.1–C5.4`)
+
+### `TASK-C5.1`: Smart Route Options API & `depart_manifest` Validation
+```markdown
+TASK-C5.1: Smart Route Options API & `depart_manifest` Validation
+
+## Overview & Operational Context
+Currently `_get_or_create_loading_manifest` seeds `destination_icao = origin_icao` (`OTHH -> OTHH`) and `depart_manifest` accepts any ICAO without checking range or active airports. Add a route-options endpoint and enforce proper route/payload validation on departure.
+
+## Specifications & Requirements
+- Add `GET /api/cargo/manifests/{id}/route-options` returning:
+  - **Recommended destinations:** aggregated from loaded pallets (`destination_icao`, `pallet_count`, `total_weight_kg`, `distance_nm`, `has_q_prime`, `earliest_expiry`).
+  - **Connecting / hub stops:** `OTHH` and reachable `MAJOR` airports within `max_range_nm`.
+  - **Out-of-range markers:** clearly flagged with reason (`distance_nm > max_range_nm`).
+- Harden `depart_manifest`:
+  - Reject `destination_icao == origin_icao` (`400`).
+  - Reject unknown/inactive destination ICAO (`400`).
+  - Reject `distance_nm > max_range_nm` (`400`).
+  - Catch duplicate `schedule_id` `IntegrityError` -> `409`.
+  - Preserve `fleet.claimed_by_copilot_id` when `arrival_pilot_id` is omitted.
+- Harden `complete_manifest`:
+  - Bound `landing_fpm` (`ge=-65535, le=65535`).
+
+## Dependencies
+- `TASK-C1`, `TASK-C2`
+
+## Files Affected
+- `backend/app/services/cargo_service.py`
+- `backend/app/api/endpoints/cargo.py`
+- `backend/app/schemas/cargo.py`
+- `backend/tests/test_cargo.py`
+
+## Acceptance Criteria (AC)
+- [ ] `OTHH -> OTHH` departure is rejected with `400`.
+- [ ] Out-of-range destinations are rejected with `400`.
+- [ ] Route options accurately aggregate onboard pallets and distances.
+- [ ] Backend tests pass with zero errors.
+```
+
+### `TASK-C5.2`: Loading Lock Guards & `CARRIED_OVER` Multi-Stop Fix (Audit #2, #3, #4, #15)
+```markdown
+TASK-C5.2: Loading Lock Guards & `CARRIED_OVER` Multi-Stop Fix
+
+## Overview & Operational Context
+Prevent mutating cargo mid-flight, keep `CARRIED_OVER` pallets properly attached across multi-stop legs, clean up empty `LOADING` manifests, and prevent `force-release` from orphaning `IN_FLIGHT` manifests.
+
+## Specifications & Requirements
+- Lock `CargoFleet` with `with_for_update()` and require `fleet.mode != "RETIRED"`, `fleet.status == "CLAIMED"`, and active manifest `status == "LOADING"` in `load_pallets`, `move_pallet_slot`, and `unload_to_warehouse`.
+- When opening a new `LOADING` manifest on a fleet with existing `IN_PLANE` carried-over pallets, create `CargoManifestItem` rows and set `pallet.current_manifest_id = manifest.id`.
+- Scope `_release_loading_manifest_safely` carry-over protection to the most recent completed manifest rather than all historical manifests.
+- Cancel/delete empty `LOADING` manifests when the last pallet is unloaded back to warehouse.
+- On `force-release`, either abort the `IN_FLIGHT`/`AWAITING_PIREP` manifest cleanly or require an explicit `Abort Flight` admin action.
+
+## Dependencies
+- `TASK-C5.1`
+
+## Files Affected
+- `backend/app/services/cargo_service.py`
+- `backend/app/api/endpoints/cargo.py`
+- `backend/tests/test_cargo.py`
+
+## Acceptance Criteria (AC)
+- [ ] Calling `/move-slot` or `/unload-to-warehouse` while `IN_FLIGHT` returns `409`.
+- [ ] Carried-over pallets are properly delivered/dropped on leg 2+.
+- [ ] Force-release never leaves a `READY` aircraft with an `IN_FLIGHT` manifest.
+```
+
+### `TASK-C5.3`: Cargo Flight Dispatch Center Page (`/cargo/flights/:manifestId`)
+```markdown
+TASK-C5.3: Cargo Flight Dispatch Center Page (`/cargo/flights/:manifestId`)
+
+## Overview & Operational Context
+Replace the cramped depart form inside `ManifestNotocSheet` with a full-width Flight Dispatch Center page showing route selection, map arc, loadsheet/NOTOC, delivery vs through-cargo preview, SimBrief copy, crew assignment, and in-flight arrival/completion controls.
+
+## Specifications & Requirements
+- Register `/cargo/flights/:manifestId` under `PilotAccessRoute` in `App.tsx`.
+- **When `LOADING`:**
+  - Smart Route Selector powered by `GET /api/cargo/manifests/{id}/route-options`
+  - Great-circle route map preview (reusing `worldMapPaths.ts`) + distance/range bar
+  - Outcome preview: `X deliver`, `Y stay onboard / drop open`
+  - Full Loadsheet + NOTOC table + `Copy Payload for SimBrief` (with real clipboard error handling & proper singular/plural)
+  - Crew panel (`LIVE` split-leg co-pilot input; hide Depart button from co-pilot)
+  - Actions: `Edit Deck` and `Confirm Dispatch & Depart`
+- **When `IN_FLIGHT` / `AWAITING_PIREP`:**
+  - Live status banner (DB status + separate OryxGate live badge)
+  - Complete Leg / Unload card (`arrival_icao`, `landing_fpm`, PIREP ID, carry-over checkboxes)
+- **When `COMPLETED`:** Read-only post-flight summary with per-pallet landing checks.
+- **Brand & Theme:** Al-Annabi CSS tokens only (zero hardcoded hex), zero Unicode emojis (`@remixicon/react` only).
+
+## Dependencies
+- `TASK-C5.1`, `TASK-C5.2`
+
+## Files Affected
+- `frontend/src/pages/cargo/CargoFlightCenter.tsx`
+- `frontend/src/pages/cargo/__tests__/CargoFlightCenter.test.tsx`
+- `frontend/src/pages/cargo/CargoDispatch.tsx` (`Proceed to Dispatch` button)
+- `frontend/src/App.tsx` (1 route)
+
+## Acceptance Criteria (AC)
+- [ ] Route selector prevents choosing `origin_icao` or out-of-range airports.
+- [ ] Full lifecycle works on `/cargo/flights/:manifestId`: `LOADING -> IN_FLIGHT -> COMPLETED`.
+- [ ] `npm test` and `npx tsc --noEmit` pass with zero errors.
+```
+
+### `TASK-C5.4`: My Active Cargo Flights & Admin Manifest Links
+```markdown
+TASK-C5.4: My Active Cargo Flights & Admin Manifest Links
+
+## Overview & Operational Context
+Give pilots an instant shortcut back to active `LOADING` / `IN_FLIGHT` manifests and link Admin → Manifests rows directly to `/cargo/flights/:manifestId`.
+
+## Specifications & Requirements
+- Show a `My Active Cargo Flights` strip on `/cargo` (`CargoFleet.tsx`) with direct links to `/cargo/flights/:manifestId`.
+- Add `Open Dispatch Center` link inside `AdminManifestsTab.tsx` row detail sheet.
+- Update `LOADING` manifest route display to show `OTHH -> TBD` instead of `OTHH -> OTHH`.
+
+## Dependencies
+- `TASK-C5.3`
+
+## Files Affected
+- `frontend/src/pages/cargo/CargoFleet.tsx`
+- `frontend/src/components/cargo/admin/AdminManifestsTab.tsx`
+- `frontend/src/components/cargo/__tests__/AdminManifestsTab.test.tsx`
+
+## Acceptance Criteria (AC)
+- [ ] Pilots see and can reopen active cargo flights directly from `/cargo`.
+- [ ] `LOADING` manifests show `TBD` destination until dispatched.
+```
+
+---
+
+## Part D — Oversized Even-Slot Rule & Design Tokens (`C6.1–C6.2`)
+
+### `TASK-C6.1`: Oversized Pallet Even-Slot Rule & Merged Deck UI (Audit #5)
+```markdown
+TASK-C6.1: Oversized Pallet Even-Slot Rule & Merged Deck UI
+
+## Overview & Operational Context
+Enforce that `slots_required` must be `1` (standard pallet) OR a positive even integer (`2, 4, 6, 8, 10`) so oversized cargo forms clean paired rectangles on the B77F grid. Fix incomplete collision checks and render multi-slot pallets as a single merged visual block.
+
+## Specifications & Requirements
+- **DB constraint (`backend/migrations/005_cargo_v2_even_slots_check.sql`):** `CHECK (slots_required = 1 OR (slots_required >= 2 AND slots_required % 2 = 0))` on `cargo_v2_product_tiers`, `cargo_v2_pallet_templates`, and `cargo_v2_pallets`.
+- **Backend validation:** Reject odd `slots_required > 1` in Pydantic schemas & `cargo_packing.py` (`validate_slots_required`).
+- **Collision fix:** Expand every onboard pallet's full `slots_required` footprint via `build_occupied_slots()` in `load_pallets` and `move_pallet_slot`.
+- **Admin UI:** Validate & explain `1 or even (2, 4, 6, 8, 10)` in `AdminTiersAndTemplatesTab.tsx`.
+- **Deck UI (`B77FDeckMap.tsx`):** Render oversized pallets as a single merged spanning block across their paired slots and check full footprint collision + bounds in `getBlockedReason`.
+
+## Acceptance Criteria (AC)
+- [ ] Odd `slots_required` > 1 (e.g., `3, 5, 7`) is rejected by Admin UI, API, packing validator, and SQL CHECK constraint.
+- [ ] Backend blocks placing a pallet onto any occupied secondary slot of an oversized pallet.
+- [ ] `B77FDeckMap` renders `slots_required = 2, 4, 6...` as one merged card spanning all its slots.
+```
+
+### `TASK-C6.2`: Replace Hardcoded Hex Colors with CSS Tokens (Audit #17)
+```markdown
+TASK-C6.2: Replace Hardcoded Hex Colors with CSS Tokens
+
+## Overview & Operational Context
+Remove direct hex color classes (`#6A0C2C`, `#7A133C`, `#520822`, tier colors) from `B77FDeckMap.tsx`, `CargoDispatch.tsx`, and `WarehouseBayGrid.tsx` and route them through semantic CSS custom properties in `frontend/src/style.css` (`AGENTS.md` §4C).
+
+## Acceptance Criteria (AC)
+- [ ] Zero `#...` hex literals remain in `B77FDeckMap.tsx`, `CargoDispatch.tsx`, and `WarehouseBayGrid.tsx`.
+- [ ] Light and dark themes render cleanly with Qatar Al-Annabi tokens.
+```

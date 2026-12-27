@@ -56,6 +56,40 @@ export interface ActiveBooking {
   takeoffDeadlineAt?: string | null;
 }
 
+/** A leg of the live Infinite Flight crew assignment. It has no scheduled times. */
+export interface AssignedLeg {
+  scheduleId: string | null;
+  callsign: string | null;
+  departure: string;
+  arrival: string;
+  departureCity: string | null;
+  /** ISO 3166-1 alpha-2. */
+  departureCountry: string | null;
+  arrivalCity: string | null;
+  arrivalCountry: string | null;
+  durationSeconds: number | null;
+  /** ISO 8601 UTC, on the leg being flown. */
+  takeoffAt?: string | null;
+}
+
+export interface CurrentAssignment {
+  registration: string;
+  aircraftIcao: string | null;
+  aircraftName: string | null;
+  liveryName: string | null;
+  /** ISO 8601 UTC. Two legs only. */
+  takeoffDeadlineAt?: string | null;
+  /** One or two legs. */
+  legs: AssignedLeg[];
+}
+
+export interface MyAssignment {
+  /** False when the pilot has no Infinite Flight user id on file. */
+  linked: boolean;
+  /** One per aircraft the pilot has booked. */
+  assignments: CurrentAssignment[];
+}
+
 export interface FlightPilot {
   userId: string | null;
   username: string | null;

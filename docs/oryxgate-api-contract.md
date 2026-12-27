@@ -251,6 +251,33 @@ Returns telemetry, persistence state, and schedule status for a single aircraft.
 - **Path Parameters:**
   - `registration_or_id`: Registration (e.g. `A7-APC` or `A7APC`) or aircraft UUID.
 
+#### `GET /api/v1/fleet/schedules`
+Returns organization schedules with their assigned crew. OryxOps uses it to find a pilot's current assignment (`pilot-operations-domain.md` section 4.2). Shape as consumed by `OryxGateClient.get_fleet_schedules`.
+- **Auth Required:** Yes
+- **Query Parameters:** `registration_or_id` (optional), `unassigned_only` (default `false`), `include_inactive` (default `false`).
+- **Response (200 OK):**
+```json
+{
+  "success": true,
+  "data": {
+    "count": 1,
+    "schedules": [
+      {
+        "id": "7df12345-0000-0000-0000-000000000001",
+        "aircraft_id": "c1f1076b-df2b-4ba5-8968-3e4dfcf23d9b",
+        "registration": "A7-APA",
+        "callsign": "QTR101",
+        "origin_icao": "OTHH",
+        "destination_icao": "EGLL",
+        "status": "active",
+        "is_assigned": true,
+        "crew": [{"user_id": "2d65f573-0ceb-4139-bf8c-4ae039367468", "username": "Ayush"}]
+      }
+    ]
+  }
+}
+```
+
 #### `GET /api/v1/fleet/events`
 Returns recent state-transition and ACARS events detected across fusion polling cycles (`TAKEOFF`, `LANDING`, `STOPPED_TOD`, `RESUMED`).
 - **Auth Required:** Yes (`read` scope)

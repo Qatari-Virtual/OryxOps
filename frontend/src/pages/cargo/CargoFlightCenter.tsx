@@ -1,0 +1,1582 @@
+import * as React from "react";
+import { useNavigate, useParams } from "react-router-dom";
+import {
+  RiAlertLine,
+  RiArrowLeftLine,
+  RiArrowRightLine,
+  RiBox3Line,
+  RiCheckLine,
+  RiCloseLine,
+  RiEditLine,
+  RiFileCopyLine,
+  RiFileList3Line,
+  RiFlashlightLine,
+  RiFlightLandLine,
+  RiFlightTakeoffLine,
+  RiLockLine,
+  RiMapPin2Line,
+  RiPlaneLine,
+  RiRefreshLine,
+  RiRouteLine,
+  RiTeamLine,
+} from "@remixicon/react";
+import { GlowCard } from "@/components/kokonut/glow-card";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Progress } from "@/components/ui/progress";
+import { Skeleton } from "@/components/ui/skeleton";
+import { StatusPill, type FlightStatus } from "@/components/ui/status-pill";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import { getCargoAirportMeta } from "@/lib/cargoAirports";
+import { cn } from "@/lib/utils";
+import {
+  projectCargoCoords,
+  WORLD_COUNTRY_PATHS,
+} from "@/lib/worldMapPaths";
+import {
+  useCompleteCargoManifestMutation,
+  useDepartCargoManifestMutation,
+  useGetCargoDeckQuery,
+  useGetCargoManifestDetailQuery,
+  useGetCargoManifestRouteOptionsQuery,
+} from "@/store/api/cargoApi";
+import { useAppSelector } from "@/store/hooks";
+import type {
+  CargoLiveStatusOut,
+  CargoPalletOut,
+  CargoRouteOptionOut,
+  LandingCheck,
+  ManifestStatus,
+  UnloadedAction,
+} from "@/types/cargo";
+
+function extractApiError(error: unknown, fallback: string): string {
+  const err = error as { status?: unknown; data?: { detail?: unknown } };
+  const detail = err?.data?.detail;
+  let message = fallback;
+  if (typeof detail === "string" && detail.trim()) {
+    message = detail;
+  } else if (Array.isArray(detail) && detail.length > 0) {
+    const first = detail[0] as { msg?: unknown };
+    if (typeof first?.msg === "string") {
+      message = first.msg;
+    }
+  }
+  if (err?.status === 409 && !message.toLowerCase().includes("conflict")) {
+    return `Conflict: ${message}`;
+  }
+  return message;
+}
+
+function manifestStatusPill(status: ManifestStatus): {
+  pill: FlightStatus;
+  label: string;
+} {
+  switch (status) {
+    case "LOADING":
+      return { pill: "tod", label: "LOADING" };
+    case "IN_FLIGHT":
+      return { pill: "airborne", label: "IN FLIGHT" };
+    case "AWAITING_PIREP":
+      return { pill: "radar", label: "AWAITING PIREP" };
+    case "COMPLETED":
+      return { pill: "airborne", label: "COMPLETED" };
+    case "CANCELLED":
+      return { pill: "stopped", label: "CANCELLED" };
+  }
+}
+
+function oryxGateLiveBadge(live?: CargoLiveStatusOut | null): {
+  variant: "airborne" | "radar" | "stopped" | "outline";
+  label: string;
+} {
+  if (!live || !live.state) {
+    return { variant: "outline", label: "OryxGate: Offline" };
+  }
+  if (live.is_stopped) {
+    return {
+      variant: "stopped",
+      label: `OryxGate: STOPPED${live.callsign ? ` · ${live.callsign}` : ""}`,
+    };
+  }
+  if (live.is_actively_flying) {
+    return {
+      variant: "airborne",
+      label: `OryxGate: AIRBORNE${live.callsign ? ` · ${live.callsign}` : ""}`,
+    };
+  }
+  return {
+    variant: "radar",
+    label: `OryxGate: ${live.state}${live.callsign ? ` · ${live.callsign}` : ""}`,
+  };
+}
+
+function landingCheckBadgeVariant(
+  check: LandingCheck,
+): "airborne" | "stopped" | "tod" | "outline" {
+  if (check === "PASS") return "airborne";
+  if (check === "FAIL") return "stopped";
+  if (check === "PENDING") return "tod";
+  return "outline";
+}
+
+function unloadedActionBadgeVariant(
+  action: UnloadedAction,
+): "airborne" | "gold" | "outline" | "radar" {
+  if (action === "DELIVERED") return "airborne";
+  if (action === "CARRIED_OVER") return "gold";
+  if (action === "ONBOARD") return "radar";
+  return "outline";
+}
+
+function formatUtcStamp(iso?: string | null): string {
+  if (!iso) return "—";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  return `${d.toISOString().slice(0, 16).replace("T", " ")}Z`;
+}
+
+function shcForPallet(pallet: CargoPalletOut): string {
+  const codes: string[] = [];
+  if (pallet.notoc_code) codes.push(pallet.notoc_code);
+  if (pallet.is_dangerous_goods && !codes.includes("CAO")) codes.push("CAO");
+  if (pallet.is_q_prime && !codes.includes("VIC")) codes.push("VIC");
+  return codes.length > 0 ? codes.join("/") : "—";
+}
+
+function FlightCenterSkeleton() {
+  return (
+    <div className="mx-auto max-w-[1440px] space-y-4 px-4 py-6 sm:px-6">
+      <Skeleton className="h-16 w-full rounded-xl" />
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
+        <Skeleton className="h-96 rounded-xl lg:col-span-7" />
+        <Skeleton className="h-96 rounded-xl lg:col-span-5" />
+      </div>
+      <Skeleton className="h-64 w-full rounded-xl" />
+    </div>
+  );
+}
+
+interface RouteMapPreviewProps {
+  originIcao: string;
+  selectedDestIcao: string;
+  candidates: CargoRouteOptionOut[];
+  onSelectIcao?: (icao: string) => void;
+}
+
+function RouteMapPreview({
+  originIcao,
+  selectedDestIcao,
+  candidates,
+  onSelectIcao,
+}: RouteMapPreviewProps) {
+  const originMeta = getCargoAirportMeta(originIcao);
+  const destMeta = selectedDestIcao ? getCargoAirportMeta(selectedDestIcao) : undefined;
+
+  const { viewBox, originPt, destPt, candidatePts, arcPath } = React.useMemo(() => {
+    const oPt = originMeta
+      ? projectCargoCoords(originMeta.lon, originMeta.lat)
+      : projectCargoCoords(51.6081, 25.2731);
+
+    const dPt =
+      destMeta && selectedDestIcao !== originIcao
+        ? projectCargoCoords(destMeta.lon, destMeta.lat)
+        : null;
+
+    const cPts = candidates
+      .map((opt) => {
+        const meta = getCargoAirportMeta(opt.icao);
+        if (!meta) return null;
+        return { opt, meta, ...projectCargoCoords(meta.lon, meta.lat) };
+      })
+      .filter((x): x is NonNullable<typeof x> => x !== null);
+
+    const focusPoints = [oPt, ...(dPt ? [dPt] : []), ...cPts.slice(0, 6)];
+    let minX = Math.min(...focusPoints.map((p) => p.x));
+    let maxX = Math.max(...focusPoints.map((p) => p.x));
+    let minY = Math.min(...focusPoints.map((p) => p.y));
+    let maxY = Math.max(...focusPoints.map((p) => p.y));
+
+    const padX = Math.max(95, (maxX - minX) * 0.25);
+    const padY = Math.max(60, (maxY - minY) * 0.3);
+    minX = Math.max(0, minX - padX);
+    maxX = Math.min(1000, maxX + padX);
+    minY = Math.max(0, minY - padY);
+    maxY = Math.min(620, maxY + padY);
+
+    let boxW = maxX - minX;
+    let boxH = maxY - minY;
+    const targetAspect = 16 / 9;
+    if (boxW / Math.max(1, boxH) < targetAspect) {
+      const targetW = Math.min(1000, boxH * targetAspect);
+      const cx = (minX + maxX) / 2;
+      minX = Math.max(0, cx - targetW / 2);
+      boxW = Math.min(1000 - minX, targetW);
+    } else {
+      const targetH = Math.min(620, boxW / targetAspect);
+      const cy = (minY + maxY) / 2;
+      minY = Math.max(0, cy - targetH / 2);
+      boxH = Math.min(620 - minY, targetH);
+    }
+
+    let pathD: string | null = null;
+    if (dPt) {
+      const mx = (oPt.x + dPt.x) / 2;
+      const my =
+        (oPt.y + dPt.y) / 2 -
+        Math.min(58, Math.hypot(dPt.x - oPt.x, dPt.y - oPt.y) * 0.22);
+      pathD = `M${oPt.x.toFixed(1)},${oPt.y.toFixed(1)} Q${mx.toFixed(1)},${my.toFixed(
+        1,
+      )} ${dPt.x.toFixed(1)},${dPt.y.toFixed(1)}`;
+    }
+
+    return {
+      viewBox: `${minX.toFixed(1)} ${minY.toFixed(1)} ${boxW.toFixed(1)} ${boxH.toFixed(1)}`,
+      originPt: oPt,
+      destPt: dPt,
+      candidatePts: cPts,
+      arcPath: pathD,
+    };
+  }, [originMeta, destMeta, selectedDestIcao, originIcao, candidates]);
+
+  return (
+    <div
+      data-testid="flight-route-map"
+      className="relative overflow-hidden rounded-xl border border-border bg-muted/30"
+    >
+      <svg viewBox={viewBox} className="block h-56 w-full sm:h-64" role="img" aria-label={`Route map from ${originIcao}`}>
+        <g>
+          {WORLD_COUNTRY_PATHS.map((d, idx) => (
+            <path
+              key={idx}
+              d={d}
+              className="fill-muted stroke-border"
+              strokeWidth={0.65}
+              strokeLinejoin="round"
+            />
+          ))}
+        </g>
+
+        {arcPath && (
+          <path
+            data-testid="route-great-circle-arc"
+            d={arcPath}
+            fill="none"
+            className="stroke-brand"
+            strokeWidth={2.2}
+            strokeDasharray="6 4"
+            strokeLinecap="round"
+          />
+        )}
+
+        {candidatePts.map(({ opt, x, y }) => {
+          const isChosen = opt.icao === selectedDestIcao;
+          const isDisabled = !opt.in_range;
+          return (
+            <g
+              key={opt.icao}
+              onClick={() => {
+                if (!isDisabled && onSelectIcao) onSelectIcao(opt.icao);
+              }}
+              className={cn(isDisabled ? "cursor-not-allowed opacity-60" : "cursor-pointer")}
+            >
+              <circle
+                cx={x}
+                cy={y}
+                r={isChosen ? 5.2 : 3.6}
+                className={cn(
+                  "stroke-card transition-all",
+                  isDisabled
+                    ? "fill-destructive"
+                    : isChosen
+                      ? "fill-brand"
+                      : "fill-status-radar",
+                )}
+                strokeWidth={1.4}
+              />
+              <text
+                x={x + 6}
+                y={y - 5}
+                className={cn(
+                  "font-mono text-[8.5px] font-bold select-none",
+                  isChosen ? "fill-foreground" : "fill-muted-foreground",
+                )}
+              >
+                {opt.icao}
+              </text>
+            </g>
+          );
+        })}
+
+        <g>
+          <circle
+            cx={originPt.x}
+            cy={originPt.y}
+            r={5.5}
+            className="fill-brand stroke-card"
+            strokeWidth={1.6}
+          />
+          <text
+            x={originPt.x + 7}
+            y={originPt.y + 3}
+            className="fill-foreground font-mono text-[9px] font-extrabold select-none"
+          >
+            {originIcao}
+          </text>
+        </g>
+
+        {destPt && selectedDestIcao && (
+          <circle
+            cx={destPt.x}
+            cy={destPt.y}
+            r={6.2}
+            fill="none"
+            className="stroke-brand"
+            strokeWidth={1.4}
+          />
+        )}
+      </svg>
+
+      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/70 bg-card/85 px-3.5 py-2 text-[11px] text-muted-foreground">
+        <span className="inline-flex items-center gap-1.5 font-mono">
+          <RiMapPin2Line className="h-3.5 w-3.5 text-brand" aria-hidden="true" />
+          <span>
+            {originIcao}
+            {originMeta ? ` (${originMeta.city})` : ""}
+          </span>
+          <RiArrowRightLine className="h-3 w-3" aria-hidden="true" />
+          <span>
+            {selectedDestIcao && selectedDestIcao !== originIcao
+              ? `${selectedDestIcao}${destMeta ? ` (${destMeta.city})` : ""}`
+              : "Select destination"}
+          </span>
+        </span>
+        <span className="font-mono text-[10px] uppercase">Great-Circle Preview</span>
+      </div>
+    </div>
+  );
+}
+
+interface RouteOptionCardProps {
+  option: CargoRouteOptionOut;
+  selected: boolean;
+  onSelect: (icao: string) => void;
+}
+
+function RouteOptionCard({ option, selected, onSelect }: RouteOptionCardProps) {
+  const meta = getCargoAirportMeta(option.icao);
+  const disabled = !option.in_range;
+
+  return (
+    <button
+      type="button"
+      data-testid={`route-option-${option.icao}`}
+      disabled={disabled}
+      onClick={() => onSelect(option.icao)}
+      className={cn(
+        "flex w-full items-center justify-between gap-3 rounded-xl border p-3 text-left transition-all",
+        disabled
+          ? "cursor-not-allowed border-destructive/30 bg-destructive/5 opacity-70"
+          : selected
+            ? "border-brand bg-primary/5 ring-2 ring-brand/25"
+            : "border-border bg-card hover:border-brand/50 hover:bg-muted/30",
+      )}
+    >
+      <div className="min-w-0 space-y-1">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="font-mono text-sm font-extrabold text-foreground">
+            {option.icao}
+          </span>
+          {meta && (
+            <span className="truncate text-xs text-muted-foreground">{meta.city}</span>
+          )}
+          <Badge variant="outline" className="font-mono text-[9.5px]">
+            {option.tier}
+          </Badge>
+          {option.has_q_prime && (
+            <Badge variant="gold" className="gap-0.5 font-mono text-[9.5px]">
+              <RiFlashlightLine className="h-2.5 w-2.5" aria-hidden="true" />
+              <span>Q-Prime</span>
+            </Badge>
+          )}
+          {disabled && (
+            <Badge variant="stopped" className="gap-0.5 font-mono text-[9.5px]">
+              <RiLockLine className="h-2.5 w-2.5" aria-hidden="true" />
+              <span>Locked</span>
+            </Badge>
+          )}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 font-mono text-[11px] text-muted-foreground">
+          {option.pallet_count > 0 ? (
+            <span>
+              {option.pallet_count}{" "}
+              {option.pallet_count === 1 ? "pallet" : "pallets"} (
+              {option.total_weight_kg.toLocaleString("en-US")} kg)
+            </span>
+          ) : (
+            <span>Hub / Refuel stop</span>
+          )}
+          {option.distance_nm !== null && (
+            <>
+              <span>&middot;</span>
+              <span>{option.distance_nm.toLocaleString("en-US")} nm</span>
+            </>
+          )}
+        </div>
+
+        {option.reason && (
+          <p className="text-[11px] font-medium text-destructive">{option.reason}</p>
+        )}
+      </div>
+
+      {!disabled && (
+        <div
+          className={cn(
+            "flex h-6 w-6 shrink-0 items-center justify-center rounded-full border",
+            selected
+              ? "border-brand bg-brand text-primary-foreground"
+              : "border-border text-transparent",
+          )}
+        >
+          <RiCheckLine className="h-3.5 w-3.5" aria-hidden="true" />
+        </div>
+      )}
+    </button>
+  );
+}
+
+export default function CargoFlightCenter() {
+  const { manifestId: manifestIdParam } = useParams<{ manifestId: string }>();
+  const navigate = useNavigate();
+  const currentUser = useAppSelector((state) => state.auth.user);
+
+  const manifestId = Number(manifestIdParam);
+  const validManifestId = Number.isInteger(manifestId) && manifestId > 0;
+
+  const {
+    data: manifest,
+    isLoading: manifestLoading,
+    isError: manifestError,
+    error: manifestFetchError,
+    refetch: refetchManifest,
+  } = useGetCargoManifestDetailQuery(manifestId, { skip: !validManifestId });
+
+  const fleetId = manifest?.fleet_id ?? 0;
+
+  const {
+    data: deck,
+    isFetching: deckFetching,
+    refetch: refetchDeck,
+  } = useGetCargoDeckQuery(fleetId, { skip: fleetId <= 0 });
+
+  const {
+    data: routeOptions,
+    isFetching: routesFetching,
+    refetch: refetchRoutes,
+  } = useGetCargoManifestRouteOptionsQuery(manifestId, {
+    skip: !manifest || manifest.status !== "LOADING",
+  });
+
+  const [departCargoManifest, { isLoading: isDeparting }] =
+    useDepartCargoManifestMutation();
+  const [completeCargoManifest, { isLoading: isCompleting }] =
+    useCompleteCargoManifestMutation();
+
+  const [selectedDestIcao, setSelectedDestIcao] = React.useState("");
+  const [scheduleIdInput, setScheduleIdInput] = React.useState("");
+  const [arrivalPilotIdInput, setArrivalPilotIdInput] = React.useState("");
+  const [arrivalIcaoInput, setArrivalIcaoInput] = React.useState("");
+  const [landingFpmInput, setLandingFpmInput] = React.useState("");
+  const [pirepIdInput, setPirepIdInput] = React.useState("");
+  const [carryOverIds, setCarryOverIds] = React.useState<Set<string>>(() => new Set());
+  const [copiedSimBrief, setCopiedSimBrief] = React.useState(false);
+  const [clipboardError, setClipboardError] = React.useState<string | null>(null);
+  const [errorBanner, setErrorBanner] = React.useState<string | null>(null);
+  const [statusNotice, setStatusNotice] = React.useState<string | null>(null);
+
+  // Seed default destination when route options or manifest load
+  React.useEffect(() => {
+    if (!manifest) return;
+    if (manifest.status !== "LOADING") {
+      setSelectedDestIcao(manifest.destination_icao);
+      setArrivalIcaoInput(manifest.destination_icao);
+      return;
+    }
+
+    if (
+      manifest.destination_icao &&
+      manifest.destination_icao !== manifest.origin_icao &&
+      !selectedDestIcao
+    ) {
+      setSelectedDestIcao(manifest.destination_icao);
+      return;
+    }
+
+    const firstRecommended = routeOptions?.recommended.find(
+      (r) => r.in_range && r.icao !== manifest.origin_icao,
+    );
+    if (firstRecommended && !selectedDestIcao) {
+      setSelectedDestIcao(firstRecommended.icao);
+    }
+  }, [manifest, routeOptions, selectedDestIcao]);
+
+  React.useEffect(() => {
+    if (manifest?.schedule_id && !scheduleIdInput) {
+      setScheduleIdInput(manifest.schedule_id);
+    }
+  }, [manifest?.schedule_id, scheduleIdInput]);
+
+  // Prune stale carry-over selections
+  React.useEffect(() => {
+    const activeSet = new Set((deck?.loaded_pallets ?? []).map((p) => p.pallet_id));
+    setCarryOverIds((prev) => {
+      const next = new Set<string>();
+      for (const id of prev) {
+        if (activeSet.has(id)) next.add(id);
+      }
+      return next.size === prev.size ? prev : next;
+    });
+  }, [deck?.loaded_pallets]);
+
+  if (!validManifestId) {
+    return (
+      <div className="mx-auto max-w-2xl px-4 py-12 text-center">
+        <RiAlertLine size={32} className="mx-auto mb-3 text-destructive" aria-hidden="true" />
+        <h1 className="text-xl font-bold text-foreground">Invalid manifest ID</h1>
+        <Button className="mt-4" variant="outline" onClick={() => navigate("/cargo")}>
+          Back to Cargo Fleet
+        </Button>
+      </div>
+    );
+  }
+
+  if (manifestLoading) {
+    return <FlightCenterSkeleton />;
+  }
+
+  if (manifestError || !manifest) {
+    return (
+      <div className="mx-auto max-w-2xl px-4 py-12 text-center">
+        <Card className="space-y-4 p-8">
+          <RiAlertLine size={32} className="mx-auto text-destructive" aria-hidden="true" />
+          <div className="space-y-1">
+            <h1 className="text-xl font-bold text-foreground">
+              Unable to load Flight Dispatch Center
+            </h1>
+            <p className="text-sm text-muted-foreground">
+              {extractApiError(manifestFetchError, "Manifest not found or unreachable.")}
+            </p>
+          </div>
+          <div className="flex justify-center gap-2">
+            <Button variant="outline" onClick={() => navigate("/cargo")}>
+              Back to Cargo Fleet
+            </Button>
+            <Button onClick={() => void refetchManifest()}>Retry</Button>
+          </div>
+        </Card>
+      </div>
+    );
+  }
+
+  const statusMeta = manifestStatusPill(manifest.status);
+  const gateBadge = oryxGateLiveBadge(deck?.fleet.live_status);
+  const isLoadingStage = manifest.status === "LOADING";
+  const isInFlightStage =
+    manifest.status === "IN_FLIGHT" || manifest.status === "AWAITING_PIREP";
+  const isCompletedStage =
+    manifest.status === "COMPLETED" || manifest.status === "CANCELLED";
+
+  const loadedPallets = deck?.loaded_pallets ?? [];
+  const totalPalletsCount = isLoadingStage || isInFlightStage
+    ? loadedPallets.length || manifest.total_pallets
+    : manifest.total_pallets;
+  const totalWeightKg = isLoadingStage || isInFlightStage
+    ? deck?.total_weight_kg ?? manifest.total_weight_kg
+    : manifest.total_weight_kg;
+  const totalWeightLbs =
+    deck?.total_weight_lbs ?? manifest.total_weight_lbs ?? Math.round(totalWeightKg * 2.20462);
+
+  const allRouteCandidates = [
+    ...(routeOptions?.recommended ?? []),
+    ...(routeOptions?.hub_stops ?? []),
+    ...(routeOptions?.out_of_range ?? []),
+  ];
+  const selectedRouteOption =
+    allRouteCandidates.find((r) => r.icao === selectedDestIcao) ?? null;
+
+  const maxRangeNm =
+    routeOptions?.max_range_nm ?? deck?.fleet.profile?.max_range_nm ?? 4970;
+  const selectedDistanceNm = selectedRouteOption?.distance_nm ?? null;
+  const rangePct =
+    selectedDistanceNm !== null && maxRangeNm > 0
+      ? Math.min(100, Math.round((selectedDistanceNm / maxRangeNm) * 100))
+      : 0;
+
+  const isSelectedOrigin =
+    Boolean(selectedDestIcao) &&
+    selectedDestIcao.toUpperCase() === manifest.origin_icao.toUpperCase();
+  const isSelectedOutOfRange = Boolean(
+    selectedRouteOption && !selectedRouteOption.in_range,
+  );
+
+  // Delivery vs Through-cargo preview
+  const deliverPallets = selectedDestIcao
+    ? loadedPallets.filter(
+        (p) => p.destination_icao.toUpperCase() === selectedDestIcao.toUpperCase(),
+      )
+    : [];
+  const throughPallets = selectedDestIcao
+    ? loadedPallets.filter(
+        (p) => p.destination_icao.toUpperCase() !== selectedDestIcao.toUpperCase(),
+      )
+    : loadedPallets;
+  const deliverWeightKg = deliverPallets.reduce((s, p) => s + p.weight_kg, 0);
+  const throughWeightKg = throughPallets.reduce((s, p) => s + p.weight_kg, 0);
+
+  // Crew / permission guard: co-pilot cannot depart
+  const currentPilotId = currentUser?.id ?? null;
+  const isDeparturePilot =
+    currentPilotId === null || currentPilotId === manifest.departure_pilot_id;
+
+  const canConfirmDepart =
+    isLoadingStage &&
+    isDeparturePilot &&
+    totalPalletsCount > 0 &&
+    selectedDestIcao.length === 4 &&
+    !isSelectedOrigin &&
+    !isSelectedOutOfRange;
+
+  const handleCopySimBrief = async () => {
+    setClipboardError(null);
+    const palletWord = totalPalletsCount === 1 ? "pallet" : "pallets";
+    const reg = deck?.fleet.registration ?? `Fleet #${manifest.fleet_id}`;
+    const routeText =
+      selectedDestIcao && selectedDestIcao !== manifest.origin_icao
+        ? `${manifest.origin_icao}-${selectedDestIcao}`
+        : manifest.origin_icao;
+    const text = `Payload: ${totalWeightKg.toLocaleString("en-US")} kg (${totalWeightLbs.toLocaleString("en-US")} lbs) — ${totalPalletsCount} ${palletWord} (${reg} · ${routeText})`;
+    try {
+      if (!navigator?.clipboard?.writeText) {
+        throw new Error("Clipboard API unavailable");
+      }
+      await navigator.clipboard.writeText(text);
+      setCopiedSimBrief(true);
+      window.setTimeout(() => setCopiedSimBrief(false), 2200);
+    } catch {
+      setClipboardError(
+        `Could not write to clipboard automatically. Copy manually: ${text}`,
+      );
+    }
+  };
+
+  const handleSelectRoute = (icao: string) => {
+    setErrorBanner(null);
+    const clean = icao.toUpperCase();
+    if (clean === manifest.origin_icao.toUpperCase()) {
+      setErrorBanner(`Cannot dispatch to origin airport (${manifest.origin_icao}).`);
+      return;
+    }
+    const candidate = allRouteCandidates.find((r) => r.icao === clean);
+    if (candidate && !candidate.in_range) {
+      setErrorBanner(candidate.reason ?? `${clean} is outside aircraft range.`);
+      return;
+    }
+    setSelectedDestIcao(clean);
+  };
+
+  const handleConfirmDepart = async () => {
+    if (!canConfirmDepart) return;
+    setErrorBanner(null);
+    setStatusNotice(null);
+
+    const parsedArrival =
+      manifest.mode === "LIVE" && arrivalPilotIdInput.trim()
+        ? Number.parseInt(arrivalPilotIdInput.trim(), 10)
+        : undefined;
+    if (
+      manifest.mode === "LIVE" &&
+      arrivalPilotIdInput.trim() &&
+      !Number.isFinite(parsedArrival)
+    ) {
+      setErrorBanner("Arrival co-pilot ID must be a valid numeric pilot ID.");
+      return;
+    }
+
+    try {
+      const updated = await departCargoManifest({
+        manifestId: manifest.id,
+        destination_icao: selectedDestIcao.toUpperCase(),
+        schedule_id: scheduleIdInput.trim() || undefined,
+        arrival_pilot_id: parsedArrival,
+      }).unwrap();
+      setArrivalIcaoInput(updated.destination_icao);
+      setStatusNotice(
+        `Dispatched ${updated.origin_icao} -> ${updated.destination_icao}. Manifest #${updated.id} is now IN FLIGHT.`,
+      );
+    } catch (err) {
+      setErrorBanner(extractApiError(err, "Could not confirm dispatch & departure."));
+    }
+  };
+
+  const toggleCarryOver = (palletId: string) => {
+    setCarryOverIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(palletId)) next.delete(palletId);
+      else next.add(palletId);
+      return next;
+    });
+  };
+
+  const handleCompleteFlight = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanArrival = arrivalIcaoInput.trim().toUpperCase();
+    if (cleanArrival.length !== 4) {
+      setErrorBanner("Arrival ICAO must be a 4-letter airport code.");
+      return;
+    }
+
+    const parsedFpm = landingFpmInput.trim()
+      ? Number.parseInt(landingFpmInput.trim(), 10)
+      : undefined;
+    if (landingFpmInput.trim() && !Number.isFinite(parsedFpm)) {
+      setErrorBanner("Landing rate (fpm) must be a valid integer.");
+      return;
+    }
+
+    const parsedPirep = pirepIdInput.trim()
+      ? Number.parseInt(pirepIdInput.trim(), 10)
+      : undefined;
+    if (pirepIdInput.trim() && !Number.isFinite(parsedPirep)) {
+      setErrorBanner("PIREP ID must be a numeric ID.");
+      return;
+    }
+
+    const carryList = loadedPallets
+      .filter(
+        (p) =>
+          p.destination_icao.toUpperCase() !== cleanArrival &&
+          carryOverIds.has(p.pallet_id),
+      )
+      .map((p) => p.pallet_id);
+
+    setErrorBanner(null);
+    setStatusNotice(null);
+    try {
+      const completed = await completeCargoManifest({
+        manifestId: manifest.id,
+        arrival_icao: cleanArrival,
+        landing_fpm: parsedFpm,
+        departure_pirep_id: parsedPirep,
+        arrival_pirep_id: manifest.mode === "LIVE" ? parsedPirep : undefined,
+        carry_over_pallet_ids: carryList,
+      }).unwrap();
+      setStatusNotice(
+        `Flight completed at ${completed.destination_icao} (${completed.total_pallets} ${
+          completed.total_pallets === 1 ? "pallet" : "pallets"
+        } processed).`,
+      );
+      void refetchManifest();
+    } catch (err) {
+      setErrorBanner(extractApiError(err, "Could not complete cargo flight."));
+    }
+  };
+
+  const displayDest =
+    isLoadingStage && manifest.destination_icao === manifest.origin_icao
+      ? selectedDestIcao || "TBD"
+      : manifest.destination_icao;
+
+  const sortedItems = [...manifest.items].sort((a, b) =>
+    a.slot_code.localeCompare(b.slot_code),
+  );
+  const notocIds = new Set(manifest.notoc_items.map((item) => item.pallet_id));
+  const cleanArrivalUpper = arrivalIcaoInput.trim().toUpperCase();
+  const hasNotoc = manifest.has_notoc || notocIds.size > 0;
+
+  return (
+    <div className="mx-auto max-w-[1440px] space-y-4 px-4 py-5 sm:px-6">
+      {/* Header Bar */}
+      <header className="flex flex-col gap-3 rounded-xl border border-border bg-card px-4 py-3 shadow-sm lg:flex-row lg:items-center lg:justify-between">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={() => navigate(`/cargo/dispatch/${manifest.fleet_id}`)}
+            className="gap-1.5 px-2 text-muted-foreground hover:text-foreground"
+          >
+            <RiArrowLeftLine className="h-4 w-4" aria-hidden="true" />
+            <span>Load Bay</span>
+          </Button>
+
+          <div className="h-5 w-px bg-border" />
+
+          <div className="flex flex-wrap items-center gap-2">
+            <RiRouteLine className="h-5 w-5 text-brand" aria-hidden="true" />
+            <h1 className="font-mono text-base font-extrabold tracking-tight text-foreground">
+              Manifest #{manifest.id}
+            </h1>
+            <Badge variant="outline" className="font-mono text-[11px]">
+              {manifest.origin_icao} &rarr; {displayDest}
+            </Badge>
+            <Badge
+              variant={manifest.mode === "LIVE" ? "airborne" : "burgundy"}
+              className="font-mono text-[10px] font-bold"
+            >
+              {manifest.mode}
+            </Badge>
+            <StatusPill status={statusMeta.pill} label={statusMeta.label} />
+            {isInFlightStage && (
+              <Badge
+                data-testid="oryxgate-live-badge"
+                variant={gateBadge.variant}
+                className="font-mono text-[10px]"
+              >
+                {gateBadge.label}
+              </Badge>
+            )}
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => {
+              void refetchManifest();
+              if (fleetId > 0) void refetchDeck();
+              if (isLoadingStage) void refetchRoutes();
+            }}
+            disabled={deckFetching || routesFetching}
+            className="gap-1.5"
+          >
+            <RiRefreshLine className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>Refresh</span>
+          </Button>
+
+          {isLoadingStage && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => navigate(`/cargo/dispatch/${manifest.fleet_id}`)}
+              className="gap-1.5"
+            >
+              <RiEditLine className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Edit Deck</span>
+            </Button>
+          )}
+
+          {isLoadingStage && isDeparturePilot && (
+            <Button
+              type="button"
+              size="sm"
+              loading={isDeparting}
+              disabled={!canConfirmDepart}
+              onClick={() => void handleConfirmDepart()}
+              className="gap-1.5 bg-brand text-white hover:bg-brand-dark"
+            >
+              <RiFlightTakeoffLine className="h-4 w-4" aria-hidden="true" />
+              <span>Confirm Dispatch &amp; Depart</span>
+            </Button>
+          )}
+        </div>
+      </header>
+
+      {/* Banners */}
+      {errorBanner && (
+        <div
+          role="alert"
+          className="flex items-center justify-between gap-3 rounded-xl border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive"
+        >
+          <div className="flex items-center gap-2">
+            <RiAlertLine className="h-4 w-4 shrink-0" aria-hidden="true" />
+            <span>{errorBanner}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setErrorBanner(null)}
+            aria-label="Dismiss error"
+            className="rounded p-1 hover:bg-destructive/15"
+          >
+            <RiCloseLine className="h-4 w-4" />
+          </button>
+        </div>
+      )}
+
+      {clipboardError && (
+        <div
+          role="alert"
+          className="flex items-center justify-between gap-3 rounded-xl border border-destructive/40 bg-destructive/10 px-4 py-3 text-xs text-destructive"
+        >
+          <div className="flex items-center gap-2">
+            <RiAlertLine className="h-4 w-4 shrink-0" aria-hidden="true" />
+            <span className="font-mono">{clipboardError}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setClipboardError(null)}
+            aria-label="Dismiss clipboard error"
+            className="rounded p-1 hover:bg-destructive/15"
+          >
+            <RiCloseLine className="h-4 w-4" />
+          </button>
+        </div>
+      )}
+
+      {statusNotice && (
+        <div
+          role="status"
+          className="flex items-center justify-between gap-2 rounded-xl border border-status-airborne/40 bg-status-airborne/10 px-4 py-3 text-sm font-medium text-status-airborne"
+        >
+          <div className="flex items-center gap-2">
+            <RiCheckLine className="h-4 w-4 shrink-0" aria-hidden="true" />
+            <span>{statusNotice}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setStatusNotice(null)}
+            aria-label="Dismiss notice"
+            className="rounded p-1 hover:bg-status-airborne/15"
+          >
+            <RiCloseLine className="h-4 w-4" />
+          </button>
+        </div>
+      )}
+
+      {/* ===================== LOADING PHASE ===================== */}
+      {isLoadingStage && (
+        <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-12">
+          {/* Left: Smart Route Selector */}
+          <Card className="lg:col-span-5">
+            <CardHeader className="border-b border-border/70 px-4 py-3">
+              <CardTitle className="flex items-center gap-2 text-sm font-bold uppercase tracking-wide">
+                <RiRouteLine className="h-4 w-4 text-brand" aria-hidden="true" />
+                <span>Smart Route Selector</span>
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-4 p-4">
+              {routesFetching && !routeOptions ? (
+                <div className="space-y-2">
+                  <Skeleton className="h-16 w-full rounded-xl" />
+                  <Skeleton className="h-16 w-full rounded-xl" />
+                </div>
+              ) : (
+                <>
+                  <div className="space-y-2">
+                    <p className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
+                      Recommended Destinations (Loaded Cargo)
+                    </p>
+                    {(routeOptions?.recommended ?? []).length === 0 ? (
+                      <p className="rounded-lg border border-dashed border-border p-3 text-xs text-muted-foreground">
+                        No direct destination deliveries loaded yet. Select a hub stop below or load pallets on the deck.
+                      </p>
+                    ) : (
+                      <div className="space-y-2">
+                        {routeOptions?.recommended.map((opt) => (
+                          <RouteOptionCard
+                            key={opt.icao}
+                            option={opt}
+                            selected={selectedDestIcao === opt.icao}
+                            onSelect={handleSelectRoute}
+                          />
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  {(routeOptions?.hub_stops ?? []).length > 0 && (
+                    <div className="space-y-2">
+                      <p className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
+                        Hub &amp; Fuel Stops (In Range)
+                      </p>
+                      <div className="space-y-2">
+                        {routeOptions?.hub_stops.map((opt) => (
+                          <RouteOptionCard
+                            key={opt.icao}
+                            option={opt}
+                            selected={selectedDestIcao === opt.icao}
+                            onSelect={handleSelectRoute}
+                          />
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {(routeOptions?.out_of_range ?? []).length > 0 && (
+                    <div className="space-y-2">
+                      <p className="text-[11px] font-bold uppercase tracking-wider text-destructive">
+                        Out of Range / Unavailable
+                      </p>
+                      <div className="space-y-2">
+                        {routeOptions?.out_of_range.map((opt) => (
+                          <RouteOptionCard
+                            key={opt.icao}
+                            option={opt}
+                            selected={false}
+                            onSelect={handleSelectRoute}
+                          />
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </>
+              )}
+            </CardContent>
+          </Card>
+
+          {/* Right: Map Preview, Outcome Summary, Crew Panel */}
+          <div className="space-y-4 lg:col-span-7">
+            <Card>
+              <CardHeader className="border-b border-border/70 px-4 py-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <CardTitle className="flex items-center gap-2 text-sm font-bold uppercase tracking-wide">
+                    <RiPlaneLine className="h-4 w-4 text-brand" aria-hidden="true" />
+                    <span>Route Arc &amp; Range</span>
+                  </CardTitle>
+                  <span className="font-mono text-xs text-muted-foreground">
+                    Max Range: {maxRangeNm.toLocaleString("en-US")} nm
+                  </span>
+                </div>
+              </CardHeader>
+              <CardContent className="space-y-3 p-4">
+                <RouteMapPreview
+                  originIcao={manifest.origin_icao}
+                  selectedDestIcao={selectedDestIcao}
+                  candidates={allRouteCandidates}
+                  onSelectIcao={handleSelectRoute}
+                />
+
+                {/* Distance vs Range Bar */}
+                <div className="space-y-1.5 rounded-lg border border-brand-gold/35 bg-muted/25 p-3 text-xs">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1.5 font-medium text-muted-foreground">
+                      <span
+                        className="h-1.5 w-1.5 rounded-full bg-brand-gold"
+                        aria-hidden="true"
+                      />
+                      <span>Great-Circle Distance</span>
+                    </span>
+                    <span className="font-mono font-bold text-foreground">
+                      {selectedDistanceNm !== null ? (
+                        <>
+                          <span>
+                            {selectedDistanceNm.toLocaleString("en-US")} /{" "}
+                            {maxRangeNm.toLocaleString("en-US")} nm{" "}
+                          </span>
+                          <span className="text-brand-gold">({rangePct}%)</span>
+                        </>
+                      ) : (
+                        "Select a destination airport"
+                      )}
+                    </span>
+                  </div>
+                  <Progress
+                    value={rangePct}
+                    indicatorClassName={
+                      isSelectedOutOfRange
+                        ? "bg-destructive"
+                        : "bg-gradient-to-r from-[var(--cargo-progress)] via-[var(--cargo-progress)] to-brand-gold"
+                    }
+                  />
+                </div>
+
+                {/* Delivery vs Through-Cargo Outcome Preview */}
+                <div
+                  data-testid="outcome-preview"
+                  className="grid grid-cols-1 gap-3 sm:grid-cols-2"
+                >
+                  <div className="rounded-lg border border-status-airborne/30 bg-status-airborne/10 p-3">
+                    <p className="text-[11px] font-bold uppercase tracking-wider text-status-airborne">
+                      Delivering at {selectedDestIcao || "Destination"}
+                    </p>
+                    <p className="mt-1 font-mono text-base font-extrabold text-foreground">
+                      {deliverPallets.length} deliver
+                    </p>
+                    <p className="font-mono text-xs text-muted-foreground">
+                      {deliverWeightKg.toLocaleString("en-US")} kg unloaded on arrival
+                    </p>
+                  </div>
+
+                  <div className="rounded-lg border border-border bg-muted/30 p-3">
+                    <p className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
+                      Through-Cargo Outcome
+                    </p>
+                    <p className="mt-1 font-mono text-base font-extrabold text-foreground">
+                      {throughPallets.length} stay onboard / drop open
+                    </p>
+                    <p className="font-mono text-xs text-muted-foreground">
+                      {throughWeightKg.toLocaleString("en-US")} kg continuing or short-dropped
+                    </p>
+                  </div>
+                </div>
+              </CardContent>
+            </Card>
+
+            {/* Crew & Dispatch Details Card */}
+            <Card>
+              <CardHeader className="border-b border-border/70 px-4 py-3">
+                <CardTitle className="flex items-center gap-2 text-sm font-bold uppercase tracking-wide">
+                  <RiTeamLine className="h-4 w-4 text-brand" aria-hidden="true" />
+                  <span>Crew Assignment &amp; Flight Filing</span>
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-3 p-4">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div className="space-y-1">
+                    <label
+                      htmlFor="flight-schedule-id"
+                      className="block text-xs font-semibold text-muted-foreground"
+                    >
+                      Schedule / Flight Number
+                    </label>
+                    <Input
+                      id="flight-schedule-id"
+                      mono
+                      placeholder="e.g. QR8102"
+                      value={scheduleIdInput}
+                      onChange={(e) => setScheduleIdInput(e.target.value)}
+                    />
+                  </div>
+
+                  {manifest.mode === "LIVE" ? (
+                    <div className="space-y-1">
+                      <label
+                        htmlFor="flight-arrival-pilot-id"
+                        className="block text-xs font-semibold text-muted-foreground"
+                      >
+                        Arrival Co-Pilot ID (LIVE split leg, optional)
+                      </label>
+                      <Input
+                        id="flight-arrival-pilot-id"
+                        mono
+                        type="number"
+                        placeholder="Co-pilot numeric ID"
+                        value={arrivalPilotIdInput}
+                        onChange={(e) => setArrivalPilotIdInput(e.target.value)}
+                      />
+                    </div>
+                  ) : (
+                    <div className="flex items-end">
+                      <p className="rounded-lg border border-border bg-muted/30 px-3 py-2 text-xs text-muted-foreground">
+                        VIRTUAL flight — single-pilot leg (Pilot #{manifest.departure_pilot_id})
+                      </p>
+                    </div>
+                  )}
+                </div>
+
+                {!isDeparturePilot && (
+                  <div
+                    role="note"
+                    className="flex items-center gap-2 rounded-lg border border-status-tod/40 bg-status-tod/10 px-3 py-2 text-xs text-foreground"
+                  >
+                    <RiLockLine className="h-4 w-4 shrink-0 text-status-tod" aria-hidden="true" />
+                    <span>
+                      Signed in as co-pilot / observer. Only Departure Pilot #
+                      {manifest.departure_pilot_id} can confirm dispatch &amp; departure.
+                    </span>
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+          </div>
+        </div>
+      )}
+
+      {/* ===================== IN_FLIGHT / AWAITING_PIREP PHASE ===================== */}
+      {isInFlightStage && (
+        <div className="space-y-4">
+          {/* Separate DB vs OryxGate Live Status Banner */}
+          <Card className="border-brand/40">
+            <CardContent className="flex flex-wrap items-center justify-between gap-3 p-4">
+              <div className="space-y-1">
+                <p className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                  Active Cargo Sector &middot; {deck?.fleet.registration ?? `Fleet #${manifest.fleet_id}`}
+                </p>
+                <p className="font-mono text-base font-extrabold text-foreground">
+                  {manifest.origin_icao} &rarr; {manifest.destination_icao} &middot;{" "}
+                  {totalPalletsCount} {totalPalletsCount === 1 ? "pallet" : "pallets"} (
+                  {totalWeightKg.toLocaleString("en-US")} kg)
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <StatusPill status={statusMeta.pill} label={`DB: ${statusMeta.label}`} />
+                <Badge variant={gateBadge.variant} className="font-mono text-xs">
+                  {gateBadge.label}
+                </Badge>
+              </div>
+            </CardContent>
+          </Card>
+
+          {/* Complete Leg / Unload Card */}
+          <Card className="border-2 border-brand/40">
+            <CardHeader className="border-b border-border/70 px-4 py-3">
+              <CardTitle className="flex items-center gap-2 text-sm font-bold uppercase tracking-wide">
+                <RiFlightLandLine className="h-4 w-4 text-brand" aria-hidden="true" />
+                <span>Complete Leg &amp; Unload Manifest</span>
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="p-4">
+              <form onSubmit={(e) => void handleCompleteFlight(e)} className="space-y-4">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-4">
+                  <div className="space-y-1">
+                    <label
+                      htmlFor="flight-arrival-icao"
+                      className="block text-xs font-semibold text-muted-foreground"
+                    >
+                      Arrival ICAO
+                    </label>
+                    <Input
+                      id="flight-arrival-icao"
+                      mono
+                      maxLength={4}
+                      placeholder="e.g. EBLG"
+                      value={arrivalIcaoInput}
+                      onChange={(e) =>
+                        setArrivalIcaoInput(e.target.value.toUpperCase())
+                      }
+                    />
+                  </div>
+
+                  <div className="space-y-1">
+                    <label
+                      htmlFor="flight-landing-fpm"
+                      className="block text-xs font-semibold text-muted-foreground"
+                    >
+                      Landing Rate (fpm)
+                    </label>
+                    <Input
+                      id="flight-landing-fpm"
+                      mono
+                      type="number"
+                      placeholder="e.g. -180"
+                      value={landingFpmInput}
+                      onChange={(e) => setLandingFpmInput(e.target.value)}
+                    />
+                  </div>
+
+                  <div className="space-y-1">
+                    <label
+                      htmlFor="flight-pirep-id"
+                      className="block text-xs font-semibold text-muted-foreground"
+                    >
+                      PIREP ID (optional)
+                    </label>
+                    <Input
+                      id="flight-pirep-id"
+                      mono
+                      type="number"
+                      placeholder="e.g. 9042"
+                      value={pirepIdInput}
+                      onChange={(e) => setPirepIdInput(e.target.value)}
+                    />
+                  </div>
+
+                  <div className="flex items-end">
+                    <Button
+                      type="submit"
+                      loading={isCompleting}
+                      disabled={cleanArrivalUpper.length !== 4}
+                      className="w-full gap-2 bg-brand text-white hover:bg-brand-dark"
+                    >
+                      <RiFlightLandLine className="h-4 w-4" aria-hidden="true" />
+                      <span>Complete Flight &amp; Unload</span>
+                    </Button>
+                  </div>
+                </div>
+
+                {loadedPallets.length > 0 && (
+                  <div className="space-y-2 rounded-lg border border-border bg-muted/25 p-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                        Multi-Stop Carry-Over Selection
+                      </span>
+                      <span className="text-[11px] text-muted-foreground">
+                        Matching {cleanArrivalUpper || "arrival"} pallets deliver automatically;
+                        check through-cargo to keep onboard for next leg.
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                      {loadedPallets.map((pallet) => {
+                        const isFinalDest =
+                          cleanArrivalUpper.length === 4 &&
+                          pallet.destination_icao.toUpperCase() === cleanArrivalUpper;
+                        const isCarryOver =
+                          !isFinalDest && carryOverIds.has(pallet.pallet_id);
+
+                        return (
+                          <label
+                            key={pallet.pallet_id}
+                            className="flex cursor-pointer items-center justify-between gap-2 rounded-md border border-border bg-card px-2.5 py-2 text-xs"
+                          >
+                            <div className="flex min-w-0 items-center gap-2">
+                              <input
+                                type="checkbox"
+                                disabled={isFinalDest}
+                                checked={isCarryOver}
+                                onChange={() => toggleCarryOver(pallet.pallet_id)}
+                                aria-label={`Carry over ${pallet.pallet_id}`}
+                                className="h-3.5 w-3.5 rounded border-border accent-primary"
+                              />
+                              <div className="min-w-0">
+                                <div className="truncate font-mono font-bold text-foreground">
+                                  {pallet.pallet_id}
+                                </div>
+                                <div className="truncate text-[10px] text-muted-foreground">
+                                  {pallet.current_slot_code ?? "—"} &middot; Dest{" "}
+                                  {pallet.destination_icao}
+                                </div>
+                              </div>
+                            </div>
+
+                            <Badge
+                              variant={
+                                isFinalDest ? "airborne" : isCarryOver ? "gold" : "outline"
+                              }
+                              className="shrink-0 font-mono text-[9px]"
+                            >
+                              {isFinalDest
+                                ? "DELIVER"
+                                : isCarryOver
+                                  ? "CARRY OVER"
+                                  : "DROP OPEN"}
+                            </Badge>
+                          </label>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+              </form>
+            </CardContent>
+          </Card>
+        </div>
+      )}
+
+      {/* ===================== COMPLETED / CANCELLED POST-FLIGHT SUMMARY ===================== */}
+      {isCompletedStage && (
+        <Card data-testid="post-flight-summary">
+          <CardHeader className="border-b border-border/70 px-4 py-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <CardTitle className="flex items-center gap-2 text-sm font-bold uppercase tracking-wide">
+                <RiCheckLine className="h-4 w-4 text-status-airborne" aria-hidden="true" />
+                <span>Post-Flight Summary</span>
+              </CardTitle>
+              <Button variant="outline" size="sm" onClick={() => navigate("/cargo")}>
+                Return to Cargo Fleet
+              </Button>
+            </div>
+          </CardHeader>
+          <CardContent className="space-y-4 p-4">
+            <div className="grid grid-cols-2 gap-3 rounded-xl border border-border bg-muted/25 p-4 font-mono text-xs sm:grid-cols-4">
+              <div>
+                <span className="text-[10px] uppercase text-muted-foreground">Sector</span>
+                <p className="font-bold text-foreground">
+                  {manifest.origin_icao} &rarr; {manifest.destination_icao}
+                </p>
+              </div>
+              <div>
+                <span className="text-[10px] uppercase text-muted-foreground">Payload</span>
+                <p className="font-bold text-foreground">
+                  {manifest.total_pallets}{" "}
+                  {manifest.total_pallets === 1 ? "pallet" : "pallets"} &middot;{" "}
+                  {manifest.total_weight_kg.toLocaleString("en-US")} kg
+                </p>
+              </div>
+              <div>
+                <span className="text-[10px] uppercase text-muted-foreground">
+                  Landing Rate
+                </span>
+                <p className="font-bold text-foreground">
+                  {manifest.landing_fpm !== null ? `-${manifest.landing_fpm} fpm` : "—"}
+                </p>
+              </div>
+              <div>
+                <span className="text-[10px] uppercase text-muted-foreground">
+                  Arrived UTC
+                </span>
+                <p className="font-bold text-foreground">
+                  {formatUtcStamp(manifest.arrived_at)}
+                </p>
+              </div>
+            </div>
+
+            <div className="overflow-x-auto rounded-xl border border-border">
+              <Table density="compact">
+                <TableHeader variant="burgundy">
+                  <TableRow>
+                    <TableHead>Slot</TableHead>
+                    <TableHead>Pallet ID</TableHead>
+                    <TableHead>Slots</TableHead>
+                    <TableHead>Outcome</TableHead>
+                    <TableHead>Landing Check</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {sortedItems.length === 0 ? (
+                    <TableRow>
+                      <TableCell
+                        colSpan={5}
+                        className="py-6 text-center text-xs text-muted-foreground"
+                      >
+                        No manifest items recorded.
+                      </TableCell>
+                    </TableRow>
+                  ) : (
+                    sortedItems.map((item) => (
+                      <TableRow key={item.id}>
+                        <TableCell mono className="font-semibold">
+                          {item.slot_code}
+                        </TableCell>
+                        <TableCell mono>{item.pallet_id}</TableCell>
+                        <TableCell mono>{item.slots_required}</TableCell>
+                        <TableCell>
+                          <Badge
+                            variant={unloadedActionBadgeVariant(item.unloaded_action)}
+                            className="font-mono text-[10px]"
+                          >
+                            {item.unloaded_action}
+                          </Badge>
+                        </TableCell>
+                        <TableCell>
+                          <Badge
+                            variant={landingCheckBadgeVariant(item.landing_check)}
+                            className="font-mono text-[10px]"
+                          >
+                            {item.landing_check}
+                          </Badge>
+                        </TableCell>
+                      </TableRow>
+                    ))
+                  )}
+                </TableBody>
+              </Table>
+            </div>
+          </CardContent>
+        </Card>
+      )}
+
+      {/* ===================== FULL LOADSHEET & NOTOC (LOADING / IN_FLIGHT) ===================== */}
+      {!isCompletedStage && (
+        <Card>
+          <CardHeader className="border-b border-border/70 px-4 py-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <CardTitle className="flex items-center gap-2 text-sm font-bold uppercase tracking-wide">
+                <RiFileList3Line className="h-4 w-4 text-brand" aria-hidden="true" />
+                <span>Loadsheet &amp; NOTOC</span>
+              </CardTitle>
+
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => void handleCopySimBrief()}
+                className="gap-1.5"
+              >
+                {copiedSimBrief ? (
+                  <>
+                    <RiCheckLine className="h-4 w-4 text-status-airborne" aria-hidden="true" />
+                    <span>Copied Payload for SimBrief</span>
+                  </>
+                ) : (
+                  <>
+                    <RiFileCopyLine className="h-4 w-4" aria-hidden="true" />
+                    <span>
+                      Copy Payload for SimBrief ({totalWeightKg.toLocaleString("en-US")} kg /{" "}
+                      {totalWeightLbs.toLocaleString("en-US")} lbs)
+                    </span>
+                  </>
+                )}
+              </Button>
+            </div>
+          </CardHeader>
+
+          <CardContent className="space-y-4 p-4">
+            {hasNotoc && (
+              <GlowCard variant="tod" intensity="subtle" glow={false} className="space-y-1">
+                <p className="flex items-center gap-1.5 text-sm font-bold text-foreground">
+                  <RiAlertLine className="h-4 w-4 text-status-tod" aria-hidden="true" />
+                  <span>NOTOC Attached — Special Loads Onboard</span>
+                </p>
+                <p className="font-mono text-xs text-muted-foreground">
+                  {notocIds.size}{" "}
+                  {notocIds.size === 1 ? "special item" : "special items"} flagged for Captain signature
+                </p>
+              </GlowCard>
+            )}
+
+            <div className="overflow-x-auto rounded-xl border border-border">
+              <Table density="compact">
+                <TableHeader variant="burgundy">
+                  <TableRow>
+                    <TableHead>Slot</TableHead>
+                    <TableHead>Pallet ID</TableHead>
+                    <TableHead>Tier / Nature of Goods</TableHead>
+                    <TableHead>Dest</TableHead>
+                    <TableHead className="text-right">Weight (kg)</TableHead>
+                    <TableHead>SHC</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {loadedPallets.length === 0 ? (
+                    <TableRow>
+                      <TableCell
+                        colSpan={6}
+                        className="py-6 text-center text-xs text-muted-foreground"
+                      >
+                        <RiBox3Line className="mx-auto mb-1 h-5 w-5" aria-hidden="true" />
+                        No pallets loaded on this manifest yet.
+                      </TableCell>
+                    </TableRow>
+                  ) : (
+                    loadedPallets.map((p) => (
+                      <TableRow key={p.pallet_id}>
+                        <TableCell mono className="font-semibold">
+                          {p.current_slot_code ?? "—"}
+                        </TableCell>
+                        <TableCell mono>{p.pallet_id}</TableCell>
+                        <TableCell className="text-xs">
+                          {p.tier_name} &middot; {p.display_name}
+                        </TableCell>
+                        <TableCell mono className="font-semibold">
+                          {p.destination_icao}
+                        </TableCell>
+                        <TableCell mono className="text-right font-semibold tabular-nums">
+                          {p.weight_kg.toLocaleString("en-US")}
+                        </TableCell>
+                        <TableCell mono>
+                          {shcForPallet(p) === "—" ? (
+                            <span className="text-muted-foreground">—</span>
+                          ) : (
+                            <Badge
+                              variant={p.is_dangerous_goods ? "stopped" : "tod"}
+                              className="font-mono text-[10px]"
+                            >
+                              {shcForPallet(p)}
+                            </Badge>
+                          )}
+                        </TableCell>
+                      </TableRow>
+                    ))
+                  )}
+                </TableBody>
+              </Table>
+            </div>
+          </CardContent>
+        </Card>
+      )}
+    </div>
+  );
+}

@@ -21,6 +21,7 @@ from app.schemas.telemetry import (
     FleetEventsData,
     FleetSchedulesData,
     ClaimAircraftData,
+    RefreshData,
     ReleaseAircraftData,
     FlightRouteData,
     FlightPlanData,
@@ -473,6 +474,25 @@ class OryxGateClient:
             "POST",
             path,
             json={key: value for key, value in body.items() if value is not None},
+        )
+        result = ClaimAircraftData.model_validate(payload.data)
+        self._fleet_cache.clear()
+        return result
+
+    async def refresh_fleet(self) -> RefreshData:
+        """Make the gateway drop its cached live data. It limits how often."""
+        payload = await self._request_envelope("POST", "/fleet/refresh")
+        result = RefreshData.model_validate(payload.data)
+        self._fleet_cache.clear()
+        return result
+
+    async def takeover_aircraft(
+        self, registration_or_id: str, *, pilot_if_user_id: str
+    ) -> ClaimAircraftData:
+        """Replace the crew of a flight that is stopped in the air."""
+        path = f"/fleet/aircraft/{quote(registration_or_id, safe='')}/takeover"
+        payload = await self._request_envelope(
+            "POST", path, json={"pilot_if_user_id": pilot_if_user_id}
         )
         result = ClaimAircraftData.model_validate(payload.data)
         self._fleet_cache.clear()

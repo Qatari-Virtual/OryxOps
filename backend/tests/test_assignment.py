@@ -13,7 +13,12 @@ from app.api.fleet_ops import get_oryxgate_client, router as fleet_ops_router
 from app.core.database import get_db
 from app.core.dependencies import get_current_pilot
 from app.schemas.telemetry import (
+    StoppedAircraft,
+    FleetSchedulesData,
+    OrganizationScheduleData,
+    ScheduleCrewData,
     ClaimAircraftData,
+    FleetSchedulesData,
     LiveAircraft as GateLiveAircraft,
     LiveFleetData,
     ReleaseAircraftData,
@@ -198,6 +203,95 @@ class AssignmentApiTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(getattr(errors[0], "status_code", None), 409)
         self.assertEqual(store.aircraft[0].current_pilot_id, successes[0].pilot_id)
 
+    def test_takeover_needs_six_hours_stopped(self):
+        from fastapi import HTTPException
+
+        from app.services.assignment import take_over_flight
+
+        def fleet(hours):
+            return StoppedFleetData(
+                count=1,
+                stopped_aircraft=[
+                    StoppedAircraft(registration="A7-APA", stopped_duration_seconds=hours * 3600)
+                ],
+            )
+
+        client = AsyncMock()
+        client.takeover_aircraft.return_value = ClaimAircraftData(
+            aircraft_id="if-1", registration="A7-APA", schedule_id="s-1",
+            assigned_pilot_if_user_id="if-user", status="TAKEN_OVER",
+        )
+        pilot = SimpleNamespace(id=7, ifuserid="if-user")
+
+        client.get_stopped_fleet.return_value = fleet(5)
+        with self.assertRaises(HTTPException) as early:
+            asyncio.run(take_over_flight(client, pilot, "A7-APA"))
+        self.assertEqual(early.exception.status_code, 409)
+        client.takeover_aircraft.assert_not_awaited()
+
+        client.get_stopped_fleet.return_value = fleet(6)
+        result = asyncio.run(take_over_flight(client, pilot, "A7-APA"))
+        self.assertEqual(result.status, "TAKEN_OVER")
+        client.takeover_aircraft.assert_awaited_once_with("A7-APA", pilot_if_user_id="if-user")
+
+    def test_round_trip_claim_takes_both_legs_or_neither(self):
+        from fastapi import HTTPException
+
+        from app.services.assignment import claim_round_trip
+
+        def leg(ident, sequence, origin, destination):
+            return OrganizationScheduleData(
+                id=ident, registration="A7-APA", sequence=sequence,
+                origin_icao=origin, destination_icao=destination,
+            )
+
+        client = AsyncMock()
+        client.get_fleet_schedules.return_value = FleetSchedulesData(
+            schedules=[leg("out", 1, "OTHH", "LOWW"), leg("back", 2, "LOWW", "OTHH")]
+        )
+        claimed = ClaimAircraftData(
+            aircraft_id="if-1", registration="A7-APA", schedule_id="out",
+            assigned_pilot_if_user_id="if-user",
+        )
+        pilot = SimpleNamespace(id=7, ifuserid="if-user")
+
+        client.claim_aircraft.return_value = claimed
+        asyncio.run(claim_round_trip(client, pilot, "A7-APA", ["out", "back"]))
+        self.assertEqual(
+            [c.kwargs["schedule_id"] for c in client.claim_aircraft.await_args_list], ["out", "back"]
+        )
+
+        # Half a round trip is not on offer.
+        client.claim_aircraft.reset_mock()
+        with self.assertRaises(HTTPException) as refused:
+            asyncio.run(claim_round_trip(client, pilot, "A7-APA", ["out"]))
+        self.assertEqual(refused.exception.status_code, 409)
+        client.claim_aircraft.assert_not_awaited()
+
+        # A short Infinite Flight rate limit is waited out.
+        busy = OryxGateServerError("Infinite Flight v3 rate limit exceeded (retry_after=0.01s)", status_code=502)
+        client.claim_aircraft.side_effect = [claimed, busy, claimed]
+        asyncio.run(claim_round_trip(client, pilot, "A7-APA", ["out", "back"]))
+        client.release_aircraft.assert_not_awaited()
+
+        # A long one is reported as such, and the first leg is given back.
+        client.claim_aircraft.side_effect = [claimed, OryxGateServerError(
+            "Infinite Flight v3 rate limit exceeded (retry_after=90s)", status_code=502)]
+        with self.assertRaises(HTTPException) as limited:
+            asyncio.run(claim_round_trip(client, pilot, "A7-APA", ["out", "back"]))
+        self.assertEqual(limited.exception.status_code, 429)
+        self.assertIn("Try again in 90 seconds", limited.exception.detail)
+        client.release_aircraft.reset_mock()
+
+        # The second leg is taken meanwhile: the first is given back.
+        client.claim_aircraft.side_effect = [claimed, OryxGateConflictError("taken", status_code=409)]
+        with self.assertRaises(HTTPException) as lost:
+            asyncio.run(claim_round_trip(client, pilot, "A7-APA", ["out", "back"]))
+        self.assertEqual(lost.exception.status_code, 409)
+        client.release_aircraft.assert_awaited_once_with(
+            "A7-APA", pilot_if_user_id="if-user", schedule_id="out"
+        )
+
     def test_claim_rolls_back_local_lock_on_oryxgate_409_or_5xx(self):
         # 409 AIRCRAFT_ALREADY_CLAIMED from OryxGate
         store_409 = InMemoryAssignmentStore()
@@ -252,6 +346,15 @@ class AssignmentApiTests(unittest.IsolatedAsyncioTestCase):
         )
         mock_client.get_stopped_fleet.return_value = StoppedFleetData(count=0, stopped_aircraft=[])
 
+        def schedules(*crew):
+            return FleetSchedulesData(schedules=[OrganizationScheduleData(
+                id="s-1", registration="A7-APA", callsign="QR1", origin_icao="LOWW",
+                destination_icao="OTHH", status="Scheduled",
+                crew=[ScheduleCrewData(user_id=u) for u in crew],
+            )])
+
+        mock_client.get_fleet_schedules.return_value = schedules("if-user-1")
+
         client = TestClient(_make_app(mock_client, store))
 
         # 1. Claim aircraft
@@ -259,10 +362,10 @@ class AssignmentApiTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(claim_res.status_code, 200)
         self.assertEqual(store.aircraft[0].current_pilot_id, 1)
 
-        # 2. Verify excluded from /available while claimed
-        avail_while_claimed = client.get("/api/v1/fleet/available")
+        # 2. Verify not offered while claimed
+        avail_while_claimed = client.get("/api/v1/fleet/live")
         self.assertEqual(avail_while_claimed.status_code, 200)
-        self.assertEqual(avail_while_claimed.json()["count"], 0)
+        self.assertEqual([i for i in avail_while_claimed.json()["aircraft"] if i["trips"]], [])
 
         # 3. Release aircraft
         release_res = client.post("/api/v1/fleet/1/release", json={"reason": "Pilot stepped down"})
@@ -271,11 +374,13 @@ class AssignmentApiTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(store.aircraft[0].current_pilot_id)
         mock_client.release_aircraft.assert_awaited_once()
 
-        # 4. Verify immediately visible in /available again
-        avail_after_release = client.get("/api/v1/fleet/available")
+        mock_client.get_fleet_schedules.return_value = schedules()
+
+        # 4. Verify immediately offered again
+        avail_after_release = client.get("/api/v1/fleet/live")
         self.assertEqual(avail_after_release.status_code, 200)
-        self.assertEqual(avail_after_release.json()["count"], 1)
-        self.assertEqual(avail_after_release.json()["aircraft"][0]["registration"], "A7-APA")
+        offered = [i for i in avail_after_release.json()["aircraft"] if i["trips"]]
+        self.assertEqual([i["registration"] for i in offered], ["A7-APA"])
 
     def test_claim_binds_authenticated_pilot_and_release_enforces_ownership(self):
         store = InMemoryAssignmentStore()
@@ -307,6 +412,68 @@ class AssignmentApiTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(res_forbidden.status_code, 403)
         self.assertEqual(store.aircraft[0].current_pilot_id, 1)
         mock_client.release_aircraft.assert_not_awaited()
+
+    def _crew_client(self, *crew_ids):
+        mock_client = AsyncMock()
+        mock_client.get_fleet_schedules.return_value = FleetSchedulesData.model_validate(
+            {
+                "count": 2,
+                "schedules": [
+                    {
+                        "id": sid,
+                        "aircraft_id": "if-ac-9",
+                        "registration": "A7-AJH",
+                        "crew": [{"user_id": user_id} for user_id in crew_ids],
+                    }
+                    for sid in ("s-1", "s-2")
+                ],
+            }
+        )
+        mock_client.release_aircraft.return_value = ReleaseAircraftData(
+            aircraft_id="if-ac-9", registration="A7-AJH", released_schedule_id="s-1", status="AVAILABLE"
+        )
+        return mock_client
+
+    def test_crew_member_releases_every_leg_without_a_local_aircraft(self):
+        store = InMemoryAssignmentStore()
+        store.aircraft = []
+        mock_client = self._crew_client("if-user-1")
+
+        res = TestClient(_make_app(mock_client, store)).post("/api/v1/fleet/A7-AJH/release")
+
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(
+            [call.kwargs["schedule_id"] for call in mock_client.release_aircraft.await_args_list],
+            ["s-1", "s-2"],
+        )
+
+    def test_release_ignores_a_stale_local_aircraft_id(self):
+        # The local row's IF id is wrong, and another pilot's flight is ahead of ours.
+        store = InMemoryAssignmentStore()
+        store.aircraft[0].registration = "A7-AJH"
+        store.aircraft[0].if_aircraft_id = "if-stale"
+        mock_client = self._crew_client("if-user-1")
+        schedules = mock_client.get_fleet_schedules.return_value.schedules
+        schedules[0].crew[0].user_id = "someone-else"
+
+        res = TestClient(_make_app(mock_client, store)).post("/api/v1/fleet/A7-AJH/release")
+
+        self.assertEqual(res.status_code, 200)
+        mock_client.get_fleet_schedules.assert_awaited_once_with()
+        mock_client.release_aircraft.assert_awaited_once()
+        call = mock_client.release_aircraft.await_args
+        self.assertEqual((call.args[0], call.kwargs["schedule_id"]), ("A7-AJH", "s-2"))
+
+    def test_release_is_refused_to_someone_who_is_not_crew(self):
+        for aircraft in ([], InMemoryAssignmentStore().aircraft):
+            store = InMemoryAssignmentStore()
+            store.aircraft = aircraft
+            mock_client = self._crew_client("someone-else")
+
+            res = TestClient(_make_app(mock_client, store)).post("/api/v1/fleet/A7-AJH/release")
+
+            self.assertEqual(res.status_code, 403)
+            mock_client.release_aircraft.assert_not_awaited()
 
     def test_release_reconciles_stale_lock_on_oryxgate_404_and_maps_409(self):
         store = InMemoryAssignmentStore()

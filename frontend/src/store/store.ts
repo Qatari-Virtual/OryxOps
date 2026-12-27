@@ -25,8 +25,7 @@ export const store = configureStore({
     telemetry: telemetryReducer,
     [oryxOpsApi.reducerPath]: oryxOpsApi.reducer,
   },
-  middleware: (getDefaultMiddleware) =>
-    getDefaultMiddleware().concat(oryxOpsApi.middleware),
+  middleware: (getDefaultMiddleware) => getDefaultMiddleware().concat(oryxOpsApi.middleware),
 });
 
 export type RootState = ReturnType<typeof store.getState>;

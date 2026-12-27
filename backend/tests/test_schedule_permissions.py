@@ -36,7 +36,9 @@ from app.models.live_models import (
 from test_bookings_api import AsyncSessionAdapter
 
 PILOT = 50
-STAFF = {"staff role": 51, "scheduler permission": 52, "admin permission": 53, "executive": 1}
+STAFF = {"staff role": 51, "executive": 1}
+# `staff_roles` is the only source of staff membership: these rows alone do not count.
+PERMISSION_ONLY = {"scheduler permission": 52, "admin permission": 53}
 WEEK = date(2027, 1, 4)
 
 
@@ -185,7 +187,7 @@ class SchedulePermissionTests(unittest.TestCase):
 
     def test_staff_can_edit_and_delete(self):
         self.add_schedule()
-        api = self.client(STAFF["scheduler permission"])
+        api = self.client(STAFF["staff role"])
         self.assertEqual(
             api.patch("/api/schedules/10", json={"arrival": "KJFK"}).json()["arrival"], "KJFK"
         )
@@ -222,10 +224,10 @@ class SchedulePermissionTests(unittest.TestCase):
         self.assertEqual(self.rows(LiveCurrencyTransaction)[0].reference_id, 0)
 
     def test_profile_says_who_is_staff(self):
-        for name, pilot_id in {**STAFF, "pilot": PILOT}.items():
+        for name, pilot_id in {**STAFF, **PERMISSION_ONLY, "pilot": PILOT}.items():
             with self.subTest(name):
                 me = self.client(pilot_id).get("/api/auth/me").json()
-                self.assertEqual(me["is_staff"], name != "pilot")
+                self.assertEqual(me["is_staff"], name in STAFF)
 
 
 class StaffApprovalMessageTests(unittest.IsolatedAsyncioTestCase):
