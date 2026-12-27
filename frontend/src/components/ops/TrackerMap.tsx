@@ -127,6 +127,8 @@ export function TrackerMap({
       style: STYLE(dark),
       center: [45, 28],
       zoom: 2,
+      // One world: lines and labels would otherwise repeat to the left and right.
+      renderWorldCopies: false,
       dragRotate: false,
       pitchWithRotate: false,
       touchPitch: false,
