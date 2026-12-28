@@ -39,6 +39,9 @@ class AdminInfiniteFlightTests(unittest.TestCase):
             ),
             start_if_login=AsyncMock(return_value={"authorization_url": "https://if.example/authorize"}),
             complete_if_login=AsyncMock(return_value={"pilot_id": 1}),
+            get_if_request_history=AsyncMock(
+                return_value={"range": "24h", "bucket_seconds": 1800, "recorded_since": None, "points": []}
+            ),
         )
         patcher = patch("app.api.admin_if.settings.if_redirect_uri", URI)
         patcher.start()
@@ -78,6 +81,15 @@ class AdminInfiniteFlightTests(unittest.TestCase):
         res = self.client().post(f"{BASE}/callback", json={"code": "c", "state": "s"})
         self.assertEqual(res.status_code, 200, res.text)
         self.gate.complete_if_login.assert_awaited_once_with("c", "s", URI)
+
+    def test_history_passes_the_range_on(self):
+        res = self.client().get(f"{BASE}/history?range=24h")
+        self.assertEqual(res.json()["bucket_seconds"], 1800)
+        self.gate.get_if_request_history.assert_awaited_once_with("24h")
+
+    def test_history_is_admin_only_and_knows_its_ranges(self):
+        self.assertEqual(self.client(PILOT).get(f"{BASE}/history").status_code, 403)
+        self.assertEqual(self.client().get(f"{BASE}/history?range=2y").status_code, 422)
 
     def test_missing_gateway_permission_is_explained(self):
         self.gate.get_if_login_status.side_effect = OryxGatePermissionError("nope", status_code=403)

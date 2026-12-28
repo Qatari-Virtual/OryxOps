@@ -31,6 +31,16 @@ const status = (admins: unknown[], extra = {}) => ({
   ...extra,
 });
 
+const history = (range: string) => ({
+  range,
+  bucket_seconds: range === "30m" ? 60 : 10800,
+  recorded_since: "2026-01-01T00:00:00Z",
+  points: [
+    { start: "2026-12-28T12:00:00Z", requests: 5, peak: 5 },
+    { start: "2026-12-28T12:01:00Z", requests: 9, peak: 8 },
+  ],
+});
+
 function backend(body: unknown, code = 200) {
   const fetchMock = vi.fn(async (input: Request) => {
     const path = new URL(input.url).pathname;
@@ -38,7 +48,9 @@ function backend(body: unknown, code = 200) {
       ? { authorization_url: "https://if.example/authorize" }
       : path.endsWith("/callback")
         ? { connected: true }
-        : body;
+        : path.endsWith("/history")
+          ? history(new URL(input.url).searchParams.get("range")!)
+          : body;
     return new Response(JSON.stringify(data), {
       status: path.endsWith("/status") ? code : 200,
       headers: { "Content-Type": "application/json" },
@@ -99,6 +111,23 @@ describe("API Access section of Settings", () => {
     show(<InfiniteFlightSection />);
 
     expect(await screen.findByRole("alert")).toHaveTextContent("does not let OryxOps");
+  });
+});
+
+describe("request chart", () => {
+  it("starts at 30 minutes with the limit, and can show a week", async () => {
+    const fetchMock = backend(status([]));
+    show(<InfiniteFlightSection />);
+
+    expect(await screen.findByText("14 requests, busiest minute 8")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "30 min" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByText("Limit 20")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "1 week" }));
+    await waitFor(() => expect(screen.queryByText("Limit 20")).not.toBeInTheDocument());
+    const asked = fetchMock.mock.calls.map(([request]) => new URL(request.url).search);
+    expect(asked).toContain("?range=30m");
+    expect(asked).toContain("?range=7d");
   });
 });
 

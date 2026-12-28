@@ -6,8 +6,9 @@ Everything goes through OryxGate; no token ever reaches OryxOps' responses.
 from __future__ import annotations
 
 from datetime import datetime
+from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -95,6 +96,32 @@ async def login_status(
             )
         )
     return LoginStatus.model_validate({**data, "you": admin.id, "admins": admins})
+
+
+class RequestPoint(BaseModel):
+    start: datetime
+    requests: int
+    peak: int
+
+
+class RequestHistory(BaseModel):
+    range: str
+    bucket_seconds: int
+    recorded_since: datetime | None = None
+    points: list[RequestPoint]
+
+
+@router.get("/history", response_model=RequestHistory)
+async def request_history(
+    range_name: Literal["30m", "1h", "12h", "24h", "7d", "30d", "365d"] = Query("30m", alias="range"),
+    _admin: Pilot = Depends(get_current_admin),
+    oryxgate: OryxGateClient = Depends(get_oryxgate_client),
+) -> RequestHistory:
+    """Requests to Infinite Flight over time, for the chart."""
+    try:
+        return RequestHistory.model_validate(await oryxgate.get_if_request_history(range_name))
+    except OryxGateError as exc:
+        raise _gateway_error(exc) from exc
 
 
 @router.post("/login", response_model=LoginStart)
