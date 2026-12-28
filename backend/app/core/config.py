@@ -24,8 +24,9 @@ class Settings(BaseSettings):
     oryxgate_base_url: str = "https://oryxgate.qatarivirtual.com/api/v1"
     oryxgate_api_token: str = ""
 
-    # Hours a pilot has to take off after booking 2 legs.
-    takeoff_deadline_hours: int = Field(default=6, ge=1)
+    # Hours a pilot has to take off after booking 2 legs. Flights open for booking 1 hour
+    # less than this before departure, so 1 would leave nothing to book.
+    takeoff_deadline_hours: int = Field(default=6, ge=2)
     # How often expired deadlines are enforced; 0 turns enforcement off.
     takeoff_guard_interval_seconds: int = Field(default=60, ge=0)
 

@@ -205,7 +205,7 @@ class BookingsTestCase(unittest.TestCase):
             )
             s.commit()
         # Staff schedules: two consecutive legs and a later flight on A7-APA, one flight on A7-APB.
-        self.start = datetime.utcnow().replace(microsecond=0) + timedelta(days=1)
+        self.start = datetime.utcnow().replace(microsecond=0) + timedelta(hours=2)
         self.add_schedule(11, "OTHH", "EGLL", 0, 7, flight_number="QR1")
         self.add_schedule(12, "EGLL", "OTHH", 9, 6, flight_number="QR2")
         self.add_schedule(13, "OTHH", "EIDW", 24, 7, flight_number="QR17")
@@ -294,6 +294,45 @@ class BookingsTestCase(unittest.TestCase):
 
 
 class BookingsApiTests(BookingsTestCase):
+    # -- booking window ------------------------------------------------
+
+    def depart_in(self, **delta):
+        """Move the two legs so that the first departs after ``delta``."""
+        first = datetime.utcnow() + timedelta(**delta)
+        for schedule_id, start, hours in ((11, 0, 7), (12, 9, 6)):
+            off_blocks = first + timedelta(hours=start)
+            self.update(
+                LiveFlightSchedule,
+                schedule_id,
+                scheduled_departure=off_blocks,
+                scheduled_arrival=off_blocks + timedelta(hours=hours),
+            )
+
+    def test_a_flight_opens_for_booking_an_hour_inside_the_takeoff_deadline(self):
+        for schedule_ids in ([11], [11, 12]):
+            with self.subTest(schedule_ids=schedule_ids):
+                self.depart_in(hours=5, minutes=5)
+                res = self.book(schedule_ids)
+                self.assertEqual(res.status_code, 409, res.text)
+                self.assertEqual(
+                    res.json()["detail"],
+                    "Schedule OTHH-EGLL can be booked from 5 hours before departure",
+                )
+                self.assert_nothing_stored()
+                self.gate.claim_aircraft.assert_not_awaited()
+
+        self.depart_in(hours=4, minutes=55)
+        self.assertEqual(self.book([11, 12]).status_code, 201)
+
+    def test_booking_window_follows_the_configured_deadline(self):
+        self.depart_in(hours=7, minutes=55)
+        with patch.object(settings, "takeoff_deadline_hours", 9):
+            self.assertEqual(self.book([11, 12]).status_code, 201)
+
+    def test_a_far_flight_does_not_lock_the_aircraft_for_an_earlier_one(self):
+        self.assertEqual(self.book([13]).status_code, 409)
+        self.assertEqual(self.book([11], pilot_id=2).status_code, 201)
+
     # -- takeoff deadline in GET /bookings (TASK-7.2) ------------------
 
     def listed_deadlines(self):
@@ -569,6 +608,10 @@ class BookClaimedAircraftTests(BookingsTestCase):
 
     def setUp(self):
         super().setUp()
+        # Schedule 13 is a day after the others; the booking window is tested above.
+        deadline = patch.object(settings, "takeoff_deadline_hours", 48)
+        deadline.start()
+        self.addCleanup(deadline.stop)
         self.gate = FakeOryxGate()
 
     def claim(self, pilot_id=1, expected=200, aircraft="A7-APA", **body):
