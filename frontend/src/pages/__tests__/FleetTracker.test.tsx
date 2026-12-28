@@ -246,6 +246,21 @@ describe("Fleet Tracker", () => {
     expect(screen.getByRole("article", { name: "A7-ALB" })).toHaveTextContent("Takeoff window over");
   });
 
+  it("counts down to when the pilot has to take control of a flight in the air", async () => {
+    // Ten hours: top of descent is estimated 30 minutes before landing.
+    const flying = (registration: string, progress_percent: number) =>
+      plane(registration, {
+        state: "flying",
+        airport: null,
+        flights: [flight("QR9", "LOWW", "OTHH", { current: true, duration_seconds: 36_000, progress_percent, ...crew("QRV001", true) })],
+      });
+    mockBackend({ fleet: [flying("A7-ALA", 50), flying("A7-ALB", 98)] });
+    renderPage("/tracker?view=mine");
+
+    expect(await screen.findByRole("article", { name: "A7-ALA" })).toHaveTextContent("Take control in 4h 30m");
+    expect(screen.getByRole("article", { name: "A7-ALB" })).toHaveTextContent("At TOD, take control now");
+  });
+
   it("says to rejoin when the pilot's flight is stopped", async () => {
     const stopped = plane("A7-BAA", { state: "stopped", airport: null, flights: [flight("QR9", "LOWW", "OTHH", { current: true, ...crew("QRV001", true) })] });
     mockBackend({ fleet: [stopped] });
