@@ -504,6 +504,10 @@ class OryxGateClient:
         """Which admins are signed in to Infinite Flight, without their tokens."""
         return await self._request("GET", "/auth/if/status")
 
+    async def get_if_request_history(self, range_name: str) -> dict[str, Any]:
+        """OryxGate's calls to Infinite Flight over a range, grouped for a chart."""
+        return await self._request("GET", "/auth/if/history", params={"range": range_name})
+
     async def start_if_login(self, pilot_id: int, redirect_uri: str) -> dict[str, Any]:
         return await self._request(
             "GET", "/auth/if/login", params={"pilot_id": pilot_id, "redirect_uri": redirect_uri}
