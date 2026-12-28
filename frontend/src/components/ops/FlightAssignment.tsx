@@ -12,6 +12,7 @@ import {
 
 import type { FlightStatus } from "@/components/ui/status-pill";
 import { Airport } from "@/components/ops/Airport";
+import type { FleetAircraft } from "@/store/api/fleetApi";
 import type { AssignedLeg, CurrentAssignment } from "@/types/ops";
 
 const PHOTOS = import.meta.glob<string>("../../assets/aircraft-photos/*.webp", {
@@ -114,8 +115,19 @@ function flightAwareUrl(leg: AssignedLeg): string {
 
 const clock = (ms: number) => `${new Date(ms).toISOString().slice(11, 16)}z`;
 
+/** Milliseconds to the current flight's top of descent and arrival, both estimated as on the timeline. */
+export function timeAhead(item: FleetAircraft): { tod: number; arrival: number } | null {
+  const flight = item.state === "flying" ? item.flights.find((option) => option.current) : undefined;
+  if (!flight || flight.durationSeconds === null || flight.progressPercent === null) return null;
+  const flown = (flight.progressPercent / 100) * flight.durationSeconds;
+  return {
+    tod: (flightPhases(flight.durationSeconds).topOfDescent * 60 - flown) * 1000,
+    arrival: (flight.durationSeconds - flown) * 1000,
+  };
+}
+
 /** Re-renders the in-flight times as the clock moves. */
-function useNow() {
+export function useNow() {
   const [now, setNow] = React.useState(() => Date.now());
   React.useEffect(() => {
     const interval = window.setInterval(() => setNow(Date.now()), 15_000);

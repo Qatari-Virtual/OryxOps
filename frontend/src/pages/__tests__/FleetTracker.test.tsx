@@ -224,6 +224,69 @@ describe("Fleet Tracker", () => {
     expect(screen.queryByRole("button", { name: /A7-ALB/ })).not.toBeInTheDocument();
   });
 
+  it("rings the pilot's own aircraft only where there are others", async () => {
+    mockBackend();
+    renderPage("/tracker?view=all");
+    expect(await marker(/A7-BAA, /)).toHaveClass("tracker-pin--mine");
+
+    fireEvent.click(view(/My Flights/));
+    expect(await marker(/A7-BAA, /)).not.toHaveClass("tracker-pin--mine");
+  });
+
+  it("says when the pilot has to take off, or that the window is over", async () => {
+    const claimed = (registration: string, hours: number) =>
+      plane(registration, {
+        flights: [flight("QR1", "OTHH", "LOWW", crew("QRV001", true))],
+        takeoff_deadline_at: new Date(Date.now() + hours * 3_600_000).toISOString(),
+      });
+    mockBackend({ fleet: [claimed("A7-ALA", 5), claimed("A7-ALB", -1)] });
+    renderPage("/tracker?view=mine");
+
+    expect(await screen.findByRole("article", { name: "A7-ALA" })).toHaveTextContent(/Take off within (5h 00m|4h 59m)/);
+    expect(screen.getByRole("article", { name: "A7-ALB" })).toHaveTextContent("Takeoff window over");
+  });
+
+  it("counts down to when the pilot has to take control of a flight in the air", async () => {
+    // Ten hours: top of descent is estimated 30 minutes before landing.
+    const flying = (registration: string, progress_percent: number) =>
+      plane(registration, {
+        state: "flying",
+        airport: null,
+        flights: [flight("QR9", "LOWW", "OTHH", { current: true, duration_seconds: 36_000, progress_percent, ...crew("QRV001", true) })],
+      });
+    mockBackend({ fleet: [flying("A7-ALA", 50), flying("A7-ALB", 98)] });
+    renderPage("/tracker?view=mine");
+
+    expect(await screen.findByRole("article", { name: "A7-ALA" })).toHaveTextContent("Take control in 4h 30m");
+    expect(screen.getByRole("article", { name: "A7-ALB" })).toHaveTextContent("At TOD, take control now");
+  });
+
+  it("says to rejoin when the pilot's flight is stopped", async () => {
+    const stopped = plane("A7-BAA", { state: "stopped", airport: null, flights: [flight("QR9", "LOWW", "OTHH", { current: true, ...crew("QRV001", true) })] });
+    mockBackend({ fleet: [stopped] });
+    renderPage("/tracker?view=mine");
+
+    expect(await screen.findByRole("article", { name: "A7-BAA" })).toHaveTextContent("Stopped at TOD, rejoin to land");
+  });
+
+  it("collapses a card to its registration and state, with only the first open", async () => {
+    const mine = (registration: string) => plane(registration, { flights: [flight(`QR-${registration}`, "OTHH", "LOWW", crew("QRV001", true))] });
+    mockBackend({ fleet: [mine("A7-ALA"), mine("A7-ALB")] });
+    renderPage("/tracker?view=mine");
+
+    const first = await screen.findByRole("article", { name: "A7-ALA" });
+    const second = screen.getByRole("article", { name: "A7-ALB" });
+    expect(second).toHaveTextContent("A7-ALB");
+    expect(second).toHaveTextContent("Waiting");
+    expect(within(second).queryByRole("list")).not.toBeInTheDocument();
+
+    fireEvent.click(within(second).getByRole("button", { name: "Expand A7-ALB" }));
+    expect(within(second).getByRole("list")).toBeInTheDocument();
+    fireEvent.click(within(first).getByRole("button", { name: "Collapse A7-ALA" }));
+    expect(within(first).queryByRole("list")).not.toBeInTheDocument();
+    expect(first).not.toHaveTextContent("Ready for you");
+  });
+
   it("says Ready for you with nothing ahead", async () => {
     mockBackend({ fleet: [plane("A7-ALA", { flights: [flight("QR1", "OTHH", "LOWW", crew("QRV001", true))] })] });
     renderPage();
