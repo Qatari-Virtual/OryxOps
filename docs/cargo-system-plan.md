@@ -139,16 +139,15 @@ Every flight leg is **1 manifest** with its own `schedule_id`, and every pallet 
   - Deck mutations (`load`, `move-slot`, `unload-to-warehouse`) require `fleet.mode != 'RETIRED'`, `fleet.status == 'CLAIMED'`, and active manifest `status == 'LOADING'`.
   - When the `6h`/`12h` claim auto-release timer fires on a `LOADING` manifest, only return newly loaded pallets to `OPEN`/`RESERVED` — **do not** dump `CARRIED_OVER` through-cargo from a previous chain leg.
 
-### F. Post-Load Dispatch Center & Smart Route Selection
-Instead of departing via a blank destination box inside the deck sheet (which allowed `OTHH → OTHH`), post-load flow runs through the dedicated **Flight Dispatch Center** (`/cargo/flights/:manifestId`):
+### F. Post-Load Dispatch Center, Web PIREPs & 3-Leg Route Chains
+See full specs in `docs/cargo-route-dispatch-spec.md` and `docs/cargo-pirep-and-multileg-spec.md`:
 1. **Claim (DB lock only)** — clicking Claim on `/cargo` locks the airframe locally (`CLAIMED`) with **zero** IF v3 schedule created yet (since pallets and destination are not known yet).
 2. **Load Deck (`/cargo/dispatch/:fleetId`)** — pilot loads pallets onto `MD-01..27` / `LD-01..10`, clicks **Dispatch (N)**.
 3. **Smart Route Selector (`GET /api/cargo/manifests/{id}/route-options`)** — aggregates loaded pallets by `destination_icao` (count, kg, urgency), calculates great-circle distance (`haversine_nm`), flags out-of-range routes (`> max_range_nm`), and blocks `destination_icao == origin_icao`.
-4. **Confirm Dispatch & Depart (`/cargo/flights/:manifestId`)** — now that route, weight, NOTOC, and crew are final:
-   - **`LIVE` mode:** creates a timeless IF v3 **Cargo** schedule (`flightType: 3`, `isTimeless: true`, formatted `briefing`), moves it directly below the aircraft's assigned block (`after_id` via `reorder_schedules` so it is flown next), assigns Captain (`role=0`) + optional First Officer (`role=1`), saves the real IF UUID, and rolls back via `delete_schedule` if the DB commit fails. *(Temporarily uses `if_live_client.py` directly; migrates back to `OryxGate` once [Qatari-Virtual/OryxGate#102](https://github.com/Qatari-Virtual/OryxGate/issues/102) lands — see `docs/cargo-route-dispatch-spec.md`.)*
-   - **`VIRTUAL` mode:** keeps local `v-sch-*` ID, enforces 1 pilot only, stores the exact same briefing snapshot, and skips IF calls.
-   - **Both modes:** return pre-filled **SimBrief** & **FlightAware** dispatch links plus **Copy Briefing**.
-5. **My Active Cargo Flights** shortcut on `/cargo` links directly back to active `LOADING` / `IN_FLIGHT` manifests.
+4. **Confirm Dispatch & Depart (`/cargo/flights/:manifestId`)** — creates or updates the timeless IF v3 **Cargo** schedule (`flightType: 3`, `isTimeless: true`, formatted `briefing`) on `LIVE` (using temporary `if_live_client.py` until [Qatari-Virtual/OryxGate#102](https://github.com/Qatari-Virtual/OryxGate/issues/102) merges), keeps local `v-sch-*` on `VIRTUAL`, and returns **SimBrief** & **FlightAware** dispatch links plus **Copy Briefing** for both modes.
+5. **Global Roaming 3-Leg Chains** — pilots can schedule up to **3 legs ahead** (no requirement to return to `OTHH`; aircraft roam globally). Future `PLANNED` legs create eager IF v3 schedules immediately on `LIVE` (`"CARGO TBD"` briefing, queued in order `leg1 -> leg2 -> leg3`), update their briefing on depart, carry over `CARRIED_OVER` pallets automatically, and support **Open for Handoff** legs shown under **`/cargo` -> Open Legs**.
+6. **Web PIREP System** — mirrors `Oryxie` (`fleet_pirep_cog.py` + `christmas_service.py`): auto-fills flight duration via `OryxGate`, supports 50/50 dual-pilot split on `LIVE`, submits directly via `OryxGate.submit_pirep()`, polls `pireps.status` (`0` Pending / `1` Approved / `2` Rejected), and auto-clears rejected PIREP links so pilots can re-file cleanly.
+7. **My Active Cargo Flights** shortcut on `/cargo` links directly back to active `LOADING` / `IN_FLIGHT` manifests.
 
 ---
 

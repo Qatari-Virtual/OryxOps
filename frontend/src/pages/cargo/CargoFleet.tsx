@@ -23,13 +23,15 @@ import { StatusPill, type FlightStatus } from "@/components/ui/status-pill";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   useClaimCargoFleetMutation,
+  useClaimOpenCargoLegMutation,
   useGetCargoDeckQuery,
   useListCargoFleetQuery,
+  useListOpenCargoLegsQuery,
 } from "@/store/api/cargoApi";
 import { useAppSelector } from "@/store/hooks";
 import type { CargoFleetOut } from "@/types/cargo";
 
-const FILTERS = ["All", "Ready", "LIVE", "VIRTUAL"] as const;
+const FILTERS = ["All", "Ready", "LIVE", "VIRTUAL", "Open Legs"] as const;
 type Filter = (typeof FILTERS)[number];
 
 function matchesFilter(frame: CargoFleetOut, filter: Filter): boolean {
@@ -225,7 +227,10 @@ export default function CargoFleet() {
   const navigate = useNavigate();
   const currentPilotId = useAppSelector((state) => state.auth.user?.id);
   const { data: fleet = [], isLoading, isError, refetch } = useListCargoFleetQuery();
+  const { data: openLegs = [], refetch: refetchOpenLegs } = useListOpenCargoLegsQuery();
   const [claimCargoFleet, { isLoading: isClaiming }] = useClaimCargoFleetMutation();
+  const [claimOpenCargoLeg, { isLoading: isClaimingLeg }] = useClaimOpenCargoLegMutation();
+  const [claimingLegId, setClaimingLegId] = React.useState<number | null>(null);
 
   const [filter, setFilter] = React.useState<Filter>("All");
   const [search, setSearch] = React.useState("");
@@ -276,6 +281,20 @@ export default function CargoFleet() {
       setActionError(claimErrorMessage(err));
     } finally {
       setClaimingId(null);
+    }
+  };
+
+  const handleClaimOpenLeg = async (manifestId: number) => {
+    setActionError(null);
+    setClaimingLegId(manifestId);
+    try {
+      await claimOpenCargoLeg(manifestId).unwrap();
+      void refetchOpenLegs();
+      navigate(`/cargo/flights/${manifestId}`);
+    } catch (err) {
+      setActionError(claimErrorMessage(err));
+    } finally {
+      setClaimingLegId(null);
     }
   };
 
@@ -369,7 +388,9 @@ export default function CargoFleet() {
           <TabsList>
             {FILTERS.map((f) => (
               <TabsTrigger key={f} value={f}>
-                {f}
+                {f === "Open Legs" && openLegs.length > 0
+                  ? `Open Legs (${openLegs.length})`
+                  : f}
               </TabsTrigger>
             ))}
           </TabsList>
@@ -387,7 +408,59 @@ export default function CargoFleet() {
         </div>
       </div>
 
-      {isLoading ? (
+      {filter === "Open Legs" ? (
+        openLegs.length === 0 ? (
+          <Card className="p-10 text-center space-y-2">
+            <RiRouteLine size={28} className="mx-auto text-muted-foreground" aria-hidden="true" />
+            <p className="text-sm font-semibold text-foreground">No open handoff legs right now.</p>
+            <p className="text-xs text-muted-foreground">
+              When a pilot marks Leg 2 or Leg 3 open for handoff, it will appear here to claim.
+            </p>
+          </Card>
+        ) : (
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
+            {openLegs.map((leg) => (
+              <Card
+                key={leg.manifest_id}
+                data-testid={`open-leg-card-${leg.manifest_id}`}
+                className="flex flex-col justify-between gap-3 p-4"
+              >
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-mono text-base font-extrabold text-foreground">
+                      {leg.registration}
+                    </span>
+                    <div className="flex items-center gap-1.5">
+                      <Badge variant={leg.mode === "LIVE" ? "airborne" : "burgundy"} className="font-mono text-[10px]">
+                        {leg.mode}
+                      </Badge>
+                      <Badge variant="outline" className="font-mono text-[10px]">
+                        Leg {leg.leg_number}
+                      </Badge>
+                    </div>
+                  </div>
+                  <p className="font-mono text-sm font-bold text-foreground">
+                    {leg.origin_icao} &rarr; {leg.destination_icao}
+                  </p>
+                  <p className="font-mono text-[11px] text-muted-foreground">
+                    {leg.type_icao} &middot; {leg.status}
+                  </p>
+                </div>
+                <Button
+                  type="button"
+                  size="sm"
+                  loading={isClaimingLeg && claimingLegId === leg.manifest_id}
+                  onClick={() => void handleClaimOpenLeg(leg.manifest_id)}
+                  className="w-full gap-1.5"
+                >
+                  <RiFlightTakeoffLine size={15} aria-hidden="true" />
+                  <span>Claim Leg</span>
+                </Button>
+              </Card>
+            ))}
+          </div>
+        )
+      ) : isLoading ? (
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
           {Array.from({ length: 3 }).map((_, i) => (
             <FleetCardSkeleton key={i} />

@@ -650,5 +650,233 @@ class TestUnifiedCargoDispatch(unittest.TestCase):
         fake_client.delete_schedule.assert_awaited_once_with("if-sched-uuid-99")
 
 
+class TestCargoPirepAndMultiLeg(unittest.TestCase):
+    def test_split_duration_and_format_hhmm(self):
+        from app.services.cargo_pirep_service import format_hhmm, split_duration_minutes
+
+        self.assertEqual(format_hhmm(125), "02:05")
+        self.assertEqual(split_duration_minutes(120, dual_pilot=False), (120, 0))
+        self.assertEqual(split_duration_minutes(125, dual_pilot=True), (63, 62))
+
+    def test_submit_cargo_pirep_live_dual_pilot_splits_and_links(self):
+        from unittest.mock import AsyncMock
+        from app.services.cargo_pirep_service import submit_cargo_pirep
+
+        class _Res:
+            def __init__(self, one=None, rows=None):
+                self._one = one
+                self._rows = rows or []
+            def scalar_one_or_none(self):
+                return self._one
+            def scalar_one(self):
+                return self._one
+            def scalars(self):
+                return self
+            def all(self):
+                return list(self._rows)
+
+        manifest = SimpleNamespace(
+            id=21,
+            schedule_id="if-uuid-21",
+            fleet_id=1,
+            mode="LIVE",
+            departure_pilot_id=42,
+            arrival_pilot_id=99,
+            origin_icao="OTHH",
+            destination_icao="EBLG",
+            status="IN_FLIGHT",
+            departure_pirep_id=None,
+            arrival_pirep_id=None,
+        )
+        fleet = SimpleNamespace(
+            id=1,
+            registration="A7-BFA",
+            profile=SimpleNamespace(type_icao="B77F"),
+        )
+        cargo_db = AsyncMock()
+        cargo_db.commit = AsyncMock()
+        cargo_db.refresh = AsyncMock()
+        cargo_db.execute = AsyncMock(side_effect=[_Res(manifest), _Res(fleet)])
+
+        oryxgate = AsyncMock()
+        oryxgate.get_aircraft_catalog = AsyncMock(return_value={"B77F": 7})
+        oryxgate.submit_pirep = AsyncMock(
+            side_effect=[
+                SimpleNamespace(pirep_id=9001, message="OK"),
+                SimpleNamespace(pirep_id=9002, message="OK"),
+            ]
+        )
+
+        res = asyncio.run(
+            submit_cargo_pirep(
+                cargo_db,
+                oryxgate,
+                manifest_id=21,
+                caller_pilot_id=42,
+                total_minutes=300,
+                flight_date="2026-12-28",
+                fuel_used=45000,
+            )
+        )
+        self.assertEqual(res["departure_pirep_id"], 9001)
+        self.assertEqual(res["arrival_pirep_id"], 9002)
+        self.assertEqual(manifest.status, "AWAITING_PIREP")
+        self.assertEqual(oryxgate.submit_pirep.await_count, 2)
+        first_call = oryxgate.submit_pirep.await_args_list[0].kwargs
+        second_call = oryxgate.submit_pirep.await_args_list[1].kwargs
+        self.assertEqual(first_call["flight_time"], "02:30")
+        self.assertEqual(second_call["flight_time"], "02:30")
+        self.assertEqual(first_call["aircraft_id"], 7)
+
+    def test_sync_manifest_pirep_statuses_clears_rejected_links(self):
+        from unittest.mock import AsyncMock
+        from app.services.cargo_pirep_service import sync_manifest_pirep_statuses
+
+        class _RowsRes:
+            def __init__(self, rows):
+                self._rows = rows
+            def all(self):
+                return list(self._rows)
+
+        manifest = SimpleNamespace(
+            id=21,
+            departure_pirep_id=9001,
+            arrival_pirep_id=9002,
+            status="AWAITING_PIREP",
+        )
+        cargo_db = AsyncMock()
+        cargo_db.commit = AsyncMock()
+        main_db = AsyncMock()
+        main_db.execute = AsyncMock(return_value=_RowsRes([(9001, 2), (9002, 1)]))
+
+        statuses = asyncio.run(sync_manifest_pirep_statuses(cargo_db, main_db, [manifest]))
+        # Rejected (2) clears link so pilot can re-file; Approved (1) stays linked
+        self.assertIsNone(manifest.departure_pirep_id)
+        self.assertEqual(manifest.arrival_pirep_id, 9002)
+        self.assertEqual(statuses[21]["departure_pirep_status"], "REJECTED")
+        self.assertEqual(statuses[21]["arrival_pirep_status"], "APPROVED")
+
+    def test_plan_future_legs_enforces_max_3_and_allows_global_roaming(self):
+        from unittest.mock import AsyncMock, patch
+        from app.services.cargo_service import plan_future_legs
+
+        class _Res:
+            def __init__(self, one=None, rows=None):
+                self._one = one
+                self._rows = rows or []
+            def scalar_one_or_none(self):
+                return self._one
+            def scalar_one(self):
+                return self._one
+            def scalars(self):
+                return self
+            def all(self):
+                return list(self._rows)
+
+        leg1 = SimpleNamespace(
+            id=1,
+            chain_id=None,
+            leg_number=1,
+            schedule_id="v-sch-1",
+            fleet_id=2,
+            mode="VIRTUAL",
+            departure_pilot_id=42,
+            arrival_pilot_id=42,
+            origin_icao="OTHH",
+            destination_icao="EBLG",
+            status="LOADING",
+            open_for_handoff=False,
+            total_pallets=0,
+            total_weight_kg=0,
+            has_notoc=False,
+            landing_fpm=None,
+            departure_pirep_id=None,
+            arrival_pirep_id=None,
+            departed_at=None,
+            arrived_at=None,
+            created_at="2026-12-28T06:00:00",
+            updated_at="2026-12-28T06:00:00",
+        )
+        fleet = SimpleNamespace(
+            id=2,
+            registration="A7-VFA",
+            mode="VIRTUAL",
+            live_aircraft_id=None,
+            profile=SimpleNamespace(max_range_nm=4970, type_icao="B77F"),
+        )
+        airports = [
+            SimpleNamespace(icao="OTHH", is_active=True),
+            SimpleNamespace(icao="EBLG", is_active=True),
+            SimpleNamespace(icao="EGLL", is_active=True),
+            SimpleNamespace(icao="VABB", is_active=True),
+            SimpleNamespace(icao="WSSS", is_active=True),
+        ]
+        coords = {
+            "OTHH": (25.27, 51.61),
+            "EBLG": (50.64, 5.44),
+            "EGLL": (51.47, -0.45),
+            "VABB": (19.09, 72.87),
+            "WSSS": (1.36, 103.99),
+        }
+
+        # Reject 3 extra legs on top of Leg 1 (= 4 legs > max 3)
+        cargo_db = AsyncMock()
+        cargo_db.execute = AsyncMock(side_effect=[_Res(leg1), _Res(fleet)])
+        with patch("app.services.cargo_service.load_airport_coords", return_value=coords):
+            with self.assertRaises(HTTPException) as ctx:
+                asyncio.run(
+                    plan_future_legs(
+                        cargo_db,
+                        1,
+                        42,
+                        [
+                            {"destination_icao": "EGLL"},
+                            {"destination_icao": "VABB"},
+                            {"destination_icao": "WSSS"},
+                        ],
+                    )
+                )
+        self.assertEqual(ctx.exception.status_code, 400)
+
+        # Allow global roaming 3-leg chain (OTHH -> EBLG -> EGLL -> VABB — no OTHH return!)
+        added = []
+        cargo_db2 = AsyncMock()
+        cargo_db2.add = lambda obj: added.append(obj)
+        cargo_db2.flush = AsyncMock()
+        cargo_db2.commit = AsyncMock()
+        cargo_db2.refresh = AsyncMock()
+        cargo_db2.execute = AsyncMock(
+            side_effect=[
+                _Res(leg1),
+                _Res(fleet),
+                _Res(rows=airports),
+                _Res(leg1),
+                _Res(rows=[leg1]),
+            ]
+        )
+        with patch("app.services.cargo_service.load_airport_coords", return_value=coords):
+            chain = asyncio.run(
+                plan_future_legs(
+                    cargo_db2,
+                    1,
+                    42,
+                    [
+                        {"destination_icao": "EGLL", "open_for_handoff": False},
+                        {"destination_icao": "VABB", "open_for_handoff": True},
+                    ],
+                )
+            )
+        self.assertEqual(len(added), 2)
+        self.assertEqual(added[0].origin_icao, "EBLG")
+        self.assertEqual(added[0].destination_icao, "EGLL")
+        self.assertEqual(added[0].leg_number, 2)
+        self.assertEqual(added[0].status, "PLANNED")
+        self.assertEqual(added[1].origin_icao, "EGLL")
+        self.assertEqual(added[1].destination_icao, "VABB")
+        self.assertEqual(added[1].leg_number, 3)
+        self.assertTrue(added[1].open_for_handoff)
+        self.assertIsNotNone(leg1.chain_id)
+
+
 if __name__ == "__main__":
     unittest.main()

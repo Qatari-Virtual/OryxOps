@@ -714,3 +714,23 @@ Temporary adapter uses `backend/app/services/if_live_client.py` directly until Q
 - [ ] Manual IF v3 UUID paste input removed on `LIVE` dispatch; post-depart card displays SimBrief, FlightAware, and Copy Briefing for both modes.
 - [ ] Backend + frontend tests and `tsc --noEmit` pass cleanly (excluding pre-existing upstream `maplibre-gl` error).
 ```
+
+### `TASK-C5.7` / `TASK-C5.8`: Web PIREP System & Global Roaming 3-Leg Route Chains
+```markdown
+TASK-C5.7 / C5.8: Web PIREP System & 3-Leg Route Chains
+
+## Overview & Operational Context
+Bring Oryxie's CrewCenter PIREP submission/approval workflow into OryxOps Web (reusing `OryxGate.submit_pirep()`) and support planning up to 3 consecutive roaming legs ahead (no OTHH return requirement), with eager IF v3 Cargo schedules on LIVE and cross-leg crew handoffs on both LIVE and VIRTUAL.
+
+## Reference Spec
+- `docs/cargo-pirep-and-multileg-spec.md`
+- Migration: `backend/migrations/006_cargo_v2_multileg_chains.sql`
+
+## Acceptance Criteria (AC)
+- [ ] `POST /api/cargo/manifests/{id}/pirep` submits PIREP(s) via `OryxGate.submit_pirep()` with 50/50 split for dual-pilot `LIVE` legs, blocks duplicates, and clears rejected (`status=2`) links for re-filing.
+- [ ] `POST /api/cargo/manifests/{id}/plan-legs` supports up to 3 legs total per chain (any active airports in range, no `OTHH` return required).
+- [ ] On `LIVE`, `PLANNED` legs create IF v3 timeless Cargo schedules immediately, chained below the assigned block, and `depart_manifest()` updates the existing schedule briefing via `update_schedule()`.
+- [ ] Completing Leg `N` promotes Leg `N+1` to `LOADING` (keeping claim if assigned, or `READY` if `open_for_handoff`).
+- [ ] `/cargo` shows the **Open Legs** tab; `/cargo/flights/:manifestId` renders the **Leg Stepper**, **Plan Next Legs**, and **File PIREP** modal.
+- [ ] Backend + frontend tests and `tsc --noEmit` pass cleanly.
+```

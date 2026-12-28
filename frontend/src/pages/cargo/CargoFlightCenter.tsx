@@ -46,12 +46,18 @@ import {
   projectCargoCoords,
   WORLD_COUNTRY_PATHS,
 } from "@/lib/worldMapPaths";
+import { CargoPirepModal } from "@/components/cargo/CargoPirepModal";
 import {
+  useCancelPlannedCargoLegMutation,
+  useClaimOpenCargoLegMutation,
   useCompleteCargoManifestMutation,
   useDepartCargoManifestMutation,
   useGetCargoDeckQuery,
+  useGetCargoManifestChainQuery,
   useGetCargoManifestDetailQuery,
   useGetCargoManifestRouteOptionsQuery,
+  usePlanCargoFutureLegsMutation,
+  useToggleCargoLegHandoffMutation,
 } from "@/store/api/cargoApi";
 import { useAppSelector } from "@/store/hooks";
 import type {
@@ -86,6 +92,8 @@ function manifestStatusPill(status: ManifestStatus): {
   label: string;
 } {
   switch (status) {
+    case "PLANNED":
+      return { pill: "radar", label: "PLANNED" };
     case "LOADING":
       return { pill: "tod", label: "LOADING" };
     case "IN_FLIGHT":
@@ -571,6 +579,19 @@ export default function CargoFlightCenter() {
     flightawareUrl: string | null;
   }>({ briefing: null, simbriefUrl: null, flightawareUrl: null });
   const [copiedBriefing, setCopiedBriefing] = React.useState(false);
+  const [pirepModalOpen, setPirepModalOpen] = React.useState(false);
+  const [planOpen, setPlanOpen] = React.useState(false);
+  const [nextLegDest, setNextLegDest] = React.useState("");
+  const [nextLegHandoff, setNextLegHandoff] = React.useState(false);
+
+  const { data: chainLegs = [], refetch: refetchChain } = useGetCargoManifestChainQuery(
+    manifestId,
+    { skip: !validManifestId },
+  );
+  const [planFutureLegs, { isLoading: isPlanningLegs }] = usePlanCargoFutureLegsMutation();
+  const [toggleHandoff, { isLoading: isTogglingHandoff }] = useToggleCargoLegHandoffMutation();
+  const [claimOpenLeg, { isLoading: isClaimingOpenLeg }] = useClaimOpenCargoLegMutation();
+  const [cancelPlannedLeg, { isLoading: isCancellingLeg }] = useCancelPlannedCargoLegMutation();
   const [arrivalIcaoInput, setArrivalIcaoInput] = React.useState("");
   const [landingFpmInput, setLandingFpmInput] = React.useState("");
   const [departurePirepIdInput, setDeparturePirepIdInput] = React.useState("");
@@ -1028,8 +1049,246 @@ export default function CargoFlightCenter() {
               <span>Confirm Dispatch &amp; Depart</span>
             </Button>
           )}
+
+          {isInFlightStage && isAssignedPilot && (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => setPirepModalOpen(true)}
+              className="gap-1.5"
+            >
+              <RiFileList3Line className="h-4 w-4" aria-hidden="true" />
+              <span>File PIREP</span>
+            </Button>
+          )}
         </div>
       </header>
+
+      {/* Multi-Leg Chain Stepper (max 3 legs, global roaming — no OTHH return required) */}
+      {(chainLegs.length > 1 || (manifest.leg_number ?? 1) < 3) && (
+        <section
+          aria-label="Route Chain"
+          data-testid="multileg-chain-stepper"
+          className="space-y-2.5 rounded-xl border border-border bg-card p-3"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
+                <RiRouteLine className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
+                <span>Route Chain ({chainLegs.length || 1}/3 legs)</span>
+              </span>
+              {chainLegs.map((leg) => {
+                const isCurrent = leg.id === manifest.id;
+                const pirepBadge =
+                  leg.departure_pirep_status === "APPROVED"
+                    ? "PIREP Approved"
+                    : leg.departure_pirep_status === "REJECTED"
+                      ? "PIREP Rejected"
+                      : leg.departure_pirep_id
+                        ? `PIREP #${leg.departure_pirep_id}`
+                        : null;
+                return (
+                  <div
+                    key={leg.id}
+                    className={cn(
+                      "flex flex-wrap items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-mono",
+                      isCurrent
+                        ? "border-primary bg-primary/10 text-foreground font-bold"
+                        : "border-border bg-muted/25 text-muted-foreground",
+                    )}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => navigate(`/cargo/flights/${leg.id}`)}
+                      className="hover:underline"
+                    >
+                      Leg {leg.leg_number ?? 1}: {leg.origin_icao}&rarr;{leg.destination_icao}
+                    </button>
+                    <Badge variant="outline" className="px-1.5 py-0 text-[9px]">
+                      {leg.status}
+                    </Badge>
+                    {leg.open_for_handoff && (
+                      <Badge variant="tod" className="px-1.5 py-0 text-[9px]">
+                        OPEN
+                      </Badge>
+                    )}
+                    {pirepBadge && (
+                      <Badge
+                        variant={
+                          leg.departure_pirep_status === "APPROVED"
+                            ? "airborne"
+                            : leg.departure_pirep_status === "REJECTED"
+                              ? "stopped"
+                              : "outline"
+                        }
+                        className="px-1.5 py-0 text-[9px]"
+                      >
+                        {pirepBadge}
+                      </Badge>
+                    )}
+                    {leg.status === "PLANNED" &&
+                      currentPilotId === leg.departure_pilot_id && (
+                        <>
+                          <button
+                            type="button"
+                            disabled={isTogglingHandoff}
+                            onClick={() => {
+                              void toggleHandoff({
+                                manifestId: leg.id,
+                                open_for_handoff: !leg.open_for_handoff,
+                              })
+                                .unwrap()
+                                .then(() => void refetchChain())
+                                .catch((err) =>
+                                  setErrorBanner(
+                                    extractApiError(err, "Could not update handoff."),
+                                  ),
+                                );
+                            }}
+                            className="ml-1 underline text-[10px] hover:text-foreground"
+                          >
+                            {leg.open_for_handoff ? "Take Back" : "Open Handoff"}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={isCancellingLeg}
+                            onClick={() => {
+                              void cancelPlannedLeg(leg.id)
+                                .unwrap()
+                                .then(() => void refetchChain())
+                                .catch((err) =>
+                                  setErrorBanner(
+                                    extractApiError(err, "Could not cancel leg."),
+                                  ),
+                                );
+                            }}
+                            className="text-destructive underline text-[10px]"
+                          >
+                            Cancel
+                          </button>
+                        </>
+                      )}
+                    {leg.open_for_handoff &&
+                      (leg.status === "PLANNED" || leg.status === "LOADING") &&
+                      currentPilotId !== leg.departure_pilot_id && (
+                        <button
+                          type="button"
+                          disabled={isClaimingOpenLeg}
+                          onClick={() => {
+                            void claimOpenLeg(leg.id)
+                              .unwrap()
+                              .then(() => {
+                                void refetchChain();
+                                void refetchManifest();
+                              })
+                              .catch((err) =>
+                                setErrorBanner(extractApiError(err, "Could not claim leg.")),
+                              );
+                          }}
+                          className="ml-1 font-bold text-primary underline text-[10px]"
+                        >
+                          Claim Leg
+                        </button>
+                      )}
+                  </div>
+                );
+              })}
+            </div>
+
+            {isDeparturePilot &&
+              (isLoadingStage || isInFlightStage) &&
+              chainLegs.length < 3 &&
+              manifest.destination_icao !== manifest.origin_icao && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => setPlanOpen((prev) => !prev)}
+                  className="h-7 gap-1 px-2.5 text-[11px]"
+                >
+                  <RiRouteLine className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Plan Next Leg</span>
+                </Button>
+              )}
+          </div>
+
+          {planOpen && chainLegs.length < 3 && (
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                const dest = nextLegDest.trim().toUpperCase();
+                if (dest.length !== 4) {
+                  setErrorBanner("Enter a 4-letter destination ICAO for the next leg.");
+                  return;
+                }
+                const lastLeg = chainLegs[chainLegs.length - 1] ?? manifest;
+                void planFutureLegs({
+                  manifestId: lastLeg.id,
+                  legs: [{ destination_icao: dest, open_for_handoff: nextLegHandoff }],
+                })
+                  .unwrap()
+                  .then(() => {
+                    setNextLegDest("");
+                    setNextLegHandoff(false);
+                    setPlanOpen(false);
+                    setStatusNotice(`Planned next leg -> ${dest}.`);
+                    void refetchChain();
+                  })
+                  .catch((err) =>
+                    setErrorBanner(extractApiError(err, "Could not plan next leg.")),
+                  );
+              }}
+              className="flex flex-wrap items-center gap-2 border-t border-border/70 pt-2.5"
+            >
+              <span className="font-mono text-xs text-muted-foreground">
+                From {(chainLegs[chainLegs.length - 1] ?? manifest).destination_icao} &rarr;
+              </span>
+              <Input
+                mono
+                maxLength={4}
+                value={nextLegDest}
+                onChange={(e) => setNextLegDest(e.target.value.toUpperCase())}
+                placeholder="Dest ICAO"
+                aria-label="Next leg destination ICAO"
+                className="h-7 w-28 text-xs"
+              />
+              <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs text-muted-foreground">
+                <input
+                  type="checkbox"
+                  checked={nextLegHandoff}
+                  onChange={(e) => setNextLegHandoff(e.target.checked)}
+                  className="h-3.5 w-3.5 rounded border-border accent-primary"
+                />
+                <span>Open for handoff</span>
+              </label>
+              <Button
+                type="submit"
+                size="sm"
+                loading={isPlanningLegs}
+                className="h-7 px-3 text-xs"
+              >
+                Add Leg
+              </Button>
+            </form>
+          )}
+        </section>
+      )}
+
+      <CargoPirepModal
+        open={pirepModalOpen}
+        onOpenChange={setPirepModalOpen}
+        manifestId={manifest.id}
+        onSubmitted={(res) => {
+          setStatusNotice(
+            res.dual_pilot
+              ? `Submitted PIREPs #${res.departure_pirep_id} (${res.p1_flight_time}) & #${res.arrival_pirep_id} (${res.p2_flight_time}).`
+              : `Submitted PIREP #${res.departure_pirep_id} (${res.p1_flight_time}).`,
+          );
+          void refetchManifest();
+          void refetchChain();
+        }}
+      />
 
       {/* Banners */}
       {errorBanner && (

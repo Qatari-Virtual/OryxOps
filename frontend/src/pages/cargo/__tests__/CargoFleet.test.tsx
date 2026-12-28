@@ -7,6 +7,8 @@ import type { CargoFleetOut } from "@/types/cargo";
 const mockNavigate = vi.fn();
 const mockClaim = vi.fn();
 const mockGetDeck = vi.fn();
+const mockClaimLeg = vi.fn();
+const mockOpenLegs = vi.fn();
 
 const SAMPLE_FLEET: CargoFleetOut[] = [
   {
@@ -84,12 +86,21 @@ vi.mock("@/store/api/cargoApi", () => ({
     isError: false,
     refetch: vi.fn(),
   }),
+  useListOpenCargoLegsQuery: () =>
+    mockOpenLegs() ?? {
+      data: [],
+      refetch: vi.fn(),
+    },
   useGetCargoDeckQuery: (fleetId: number) => mockGetDeck(fleetId) ?? {
     data: undefined,
     isLoading: false,
   },
   useClaimCargoFleetMutation: () => [
     (arg: unknown) => ({ unwrap: () => mockClaim(arg) }),
+    { isLoading: false },
+  ],
+  useClaimOpenCargoLegMutation: () => [
+    (arg: unknown) => ({ unwrap: () => mockClaimLeg(arg) }),
     { isLoading: false },
   ],
 }));
@@ -138,6 +149,45 @@ describe("CargoFleet (TASK-C4.1)", () => {
 
     fireEvent.click(screen.getByRole("button", { name: /open deck/i }));
     expect(mockNavigate).toHaveBeenCalledWith("/cargo/dispatch/2");
+  });
+
+  it("renders Open Legs tab and claims an open handoff leg", async () => {
+    mockOpenLegs.mockReturnValue({
+      data: [
+        {
+          manifest_id: 55,
+          chain_id: "chain-1",
+          leg_number: 2,
+          fleet_id: 2,
+          registration: "A7-VFA",
+          type_icao: "B77F",
+          mode: "VIRTUAL",
+          origin_icao: "EBLG",
+          destination_icao: "VABB",
+          status: "PLANNED",
+          schedule_id: "v-sch-55",
+        },
+      ],
+      refetch: vi.fn(),
+    });
+    mockClaimLeg.mockResolvedValueOnce({ id: 55 });
+
+    render(
+      <MemoryRouter>
+        <CargoFleet />
+      </MemoryRouter>,
+    );
+
+    const openTab = screen.getByRole("tab", { name: /Open Legs \(1\)/i });
+    fireEvent.mouseDown(openTab, { button: 0 });
+    fireEvent.click(openTab);
+
+    expect(await screen.findByText(/EBLG → VABB/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Claim Leg/i }));
+    await waitFor(() => {
+      expect(mockClaimLeg).toHaveBeenCalledWith(55);
+      expect(mockNavigate).toHaveBeenCalledWith("/cargo/flights/55");
+    });
   });
 
   it("renders My Active Cargo Flights strip with OTHH -> TBD and Dispatch Center link", () => {
