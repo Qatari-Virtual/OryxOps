@@ -33,7 +33,29 @@ export const guardsApi = oryxOpsApi.injectEndpoints({
         })),
       providesTags: ["GuardAlerts"],
     }),
+    /** Resolves to when the reminder was sent (ISO 8601). */
+    sendPilotReminder: builder.mutation<string, string>({
+      query: (alertId) => ({
+        url: `/v1/guards/${encodeURIComponent(alertId)}/remind`,
+        method: "POST",
+      }),
+      transformResponse: (response: { reminded_at: string }) => response.reminded_at,
+      // Also after a 429: the list then shows when the other reminder was sent.
+      invalidatesTags: ["GuardAlerts"],
+    }),
+    forceReleaseAirframe: builder.mutation<void, string>({
+      query: (alertId) => ({
+        url: `/v1/guards/${encodeURIComponent(alertId)}/force-release`,
+        method: "POST",
+      }),
+      transformResponse: () => undefined,
+      invalidatesTags: ["GuardAlerts", "AvailableFleet", "ActiveBooking"],
+    }),
   }),
 });
 
-export const { useGetGuardAlertsQuery } = guardsApi;
+export const {
+  useGetGuardAlertsQuery,
+  useSendPilotReminderMutation,
+  useForceReleaseAirframeMutation,
+} = guardsApi;
