@@ -307,8 +307,11 @@ export interface CargoMoveSlotRequest {
   to_slot_code: string;
 }
 
+export type CargoUnloadScope = "selected" | "due" | "all";
+
 export interface CargoUnloadToWarehouseRequest {
-  pallet_ids: string[];
+  pallet_ids?: string[];
+  scope?: CargoUnloadScope;
 }
 
 export interface CargoDepartRequest {

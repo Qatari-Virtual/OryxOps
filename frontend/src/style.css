@@ -294,6 +294,14 @@
     --cargo-tier-aerospace-bg: #DBEAFE;
     --cargo-tier-aerospace-border: #60A5FA;
     --cargo-tier-aerospace-fg: #1E40AF;
+    --cargo-due-bg: #D1FAE5;
+    --cargo-due-border: #059669;
+    --cargo-due-fg: #064E3B;
+    --cargo-hull-fill: #F4F5F7;
+    --cargo-hull-stroke: #64748B;
+    --cargo-hull-wingbox: #CBD5E1;
+    --cargo-door-fill: #FDE68A;
+    --cargo-door-stroke: #B45309;
   }
 
   .dark {
@@ -379,6 +387,14 @@
     --cargo-tier-fresh-fg: #67e8f9;
     --cargo-tier-live-fg: #fcd34d;
     --cargo-tier-aerospace-fg: #a5b4fc;
+    --cargo-due-bg: rgba(16, 185, 129, 0.28);
+    --cargo-due-border: #34D399;
+    --cargo-due-fg: #ECFDF5;
+    --cargo-hull-fill: #141821;
+    --cargo-hull-stroke: #64748B;
+    --cargo-hull-wingbox: #07090D;
+    --cargo-door-fill: rgba(245, 158, 11, 0.28);
+    --cargo-door-stroke: #FBBF24;
 
     --status-error-bg: rgba(244, 63, 94, 0.13);
     --status-error-text: #fca5a5;

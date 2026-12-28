@@ -653,8 +653,102 @@ describe("CargoDispatch (TASK-C4.7)", () => {
     // Switch to flipped UNLOAD mode
     fireEvent.click(screen.getByRole("button", { name: /^Unload$/i }));
     expect(await screen.findByTestId("unload-drop-zone")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /Auto-Unload/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Unload Due/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Unload All/i })).toBeInTheDocument();
     expect(screen.getByTestId("pilot-ribbon-delivered")).toHaveTextContent("DELIVERED · QRV009");
+  });
+
+  it("supports Unload Due (matching destination) and Unload All inside unified Unload panel", async () => {
+    const state = makeInitialState();
+    const duePallet: CargoPalletOut = {
+      ...state.getPallets()[0],
+      pallet_id: "Qrcourier900001",
+      tier_name: "QR COURIER",
+      id_prefix: "Qrcourier",
+      display_name: "Express Courier Box",
+      destination_icao: "OTHH", // matches fleet.current_icao ("OTHH")
+      status: "IN_PLANE",
+      current_fleet_id: 1,
+      current_slot_code: "MD-01",
+    };
+    const thruPallet: CargoPalletOut = {
+      ...state.getPallets()[1],
+      pallet_id: "Qrpharma900002",
+      destination_icao: "EDDF",
+      status: "IN_PLANE",
+      current_fleet_id: 1,
+      current_slot_code: "MD-02",
+    };
+    state.setPallets([duePallet, thruPallet]);
+
+    const unloadBodies: Array<Record<string, unknown>> = [];
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = getRequestUrl(input);
+      const method = getRequestMethod(input, init);
+      const body = await getRequestBody(input, init);
+      if (url.endsWith("/api/cargo/fleet/1/deck") && method === "GET") {
+        return jsonResponse(state.getDeck());
+      }
+      if (url.includes("/api/cargo/warehouse") && method === "GET") {
+        const parsed = new URL(url, "http://localhost");
+        if (parsed.searchParams.get("status") === "DELIVERED") {
+          const delivered = state.getPallets().filter((p) => p.status === "DELIVERED");
+          return jsonResponse({ items: delivered, total: delivered.length, page: 1, page_size: 30 });
+        }
+        const open = state.getPallets().filter((p) => p.status === "OPEN" || p.status === "RESERVED");
+        return jsonResponse({ items: open, total: open.length, page: 1, page_size: 100 });
+      }
+      if (url.endsWith("/api/cargo/fleet/1/unload-to-warehouse") && method === "POST") {
+        unloadBodies.push(body);
+        const scope = body.scope;
+        state.setPallets(
+          state.getPallets().map((p) => {
+            if (p.status !== "IN_PLANE") return p;
+            if (scope === "due" && p.destination_icao !== "OTHH") return p;
+            if (p.destination_icao === "OTHH") {
+              return {
+                ...p,
+                status: "DELIVERED",
+                current_fleet_id: null,
+                current_slot_code: null,
+                delivered_by_pilot_id: 42,
+                delivered_by_callsign: "QRV003",
+              };
+            }
+            return { ...p, status: "OPEN", current_fleet_id: null, current_slot_code: null };
+          }),
+        );
+        return jsonResponse(state.getDeck());
+      }
+      return jsonResponse({}, 404);
+    });
+
+    renderCargoDispatch("1");
+    await screen.findByText(/A7-BFA/i);
+
+    fireEvent.click(screen.getByRole("button", { name: /^Unload$/i }));
+    expect(await screen.findByTestId("unload-unified-panel")).toBeInTheDocument();
+
+    // Due slot highlighted on deck
+    expect(screen.getByTestId("deck-slot-MD-01")).toHaveAttribute("data-due", "true");
+    expect(screen.getByTestId("deck-slot-MD-02")).toHaveAttribute("data-due", "false");
+
+    // Click Unload Due (1) -> marks OP/OTHH pallet DELIVERED and shows delivered card below drop zone
+    fireEvent.click(screen.getByRole("button", { name: /Unload Due \(1\)/i }));
+    await waitFor(() => {
+      expect(unloadBodies[0]).toMatchObject({ scope: "due" });
+    });
+    expect(await screen.findByText(/Express Courier Box/i)).toBeInTheDocument();
+    expect(screen.getByTestId("pilot-ribbon-delivered")).toHaveTextContent("DELIVERED · QRV003");
+    expect(screen.getByText(/Onboard \(1\)/i)).toBeInTheDocument();
+
+    // Click Unload All -> unloads remaining through-cargo pallet
+    fireEvent.click(screen.getByRole("button", { name: /Unload All/i }));
+    await waitFor(() => {
+      expect(unloadBodies[1]).toMatchObject({ scope: "all" });
+    });
+    expect(await screen.findByText(/Onboard \(0\)/i)).toBeInTheDocument();
   });
 
   it("batches identical DELIVERED pallets by delivering pilot and opens summary sheet without Load All", async () => {

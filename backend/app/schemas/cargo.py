@@ -290,7 +290,8 @@ class CargoMoveSlotRequest(BaseModel):
 
 
 class CargoUnloadToWarehouseRequest(BaseModel):
-    pallet_ids: list[str] = Field(..., min_length=1, max_length=37)
+    pallet_ids: list[str] = Field(default_factory=list, max_length=37)
+    scope: Literal["selected", "due", "all"] = "selected"
 
 
 class CargoDepartRequest(BaseModel):

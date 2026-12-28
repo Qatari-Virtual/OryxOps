@@ -474,23 +474,48 @@ export default function CargoDispatch() {
     }
   };
 
-  const handleUnloadToWarehouse = async (palletIds: string[]) => {
-    if (palletIds.length === 0) return;
+  const handleUnloadToWarehouse = async (
+    palletIds: string[],
+    scope?: "selected" | "due" | "all",
+  ) => {
+    if ((!scope || scope === "selected") && palletIds.length === 0) return;
     setErrorBanner(null);
     setStatusNotice(null);
     try {
       await unloadCargoToWarehouse({
         fleetId,
         pallet_ids: palletIds,
+        ...(scope ? { scope } : {}),
       }).unwrap();
-      if (selectedPalletId && palletIds.includes(selectedPalletId)) {
+      if (selectedPalletId && (scope === "all" || palletIds.includes(selectedPalletId))) {
         closeInspectorSheet();
       }
-      setStatusNotice(
-        palletIds.length === 1
-          ? `Returned ${palletIds[0]} to ${currentAirportIcao}.`
-          : `Returned ${palletIds.length} pallets to ${currentAirportIcao}.`,
-      );
+      if (scope === "due") {
+        setStatusNotice(
+          dueCount === 1
+            ? `Delivered 1 pallet at ${currentAirportIcao}.`
+            : `Delivered ${dueCount} pallets at ${currentAirportIcao}.`,
+        );
+      } else if (scope === "all") {
+        setStatusNotice(
+          dueCount > 0
+            ? `Unloaded all pallets at ${currentAirportIcao} (${dueCount} delivered, ${Math.max(0, loadedCount - dueCount)} returned).`
+            : `Returned all ${loadedCount} pallets to ${currentAirportIcao}.`,
+        );
+      } else {
+        const matched = (deck?.loaded_pallets ?? []).filter(
+          (p) =>
+            palletIds.includes(p.pallet_id) &&
+            p.destination_icao.toUpperCase() === currentAirportIcao.toUpperCase(),
+        ).length;
+        setStatusNotice(
+          matched > 0 && matched === palletIds.length
+            ? `Delivered ${matched === 1 ? palletIds[0] : `${matched} pallets`} at ${currentAirportIcao}.`
+            : palletIds.length === 1
+              ? `Returned ${palletIds[0]} to ${currentAirportIcao}.`
+              : `Returned ${palletIds.length} pallets to ${currentAirportIcao}.`,
+        );
+      }
     } catch (err) {
       setErrorBanner(
         formatDispatchError(err, "Could not unload selected cargo back to warehouse."),
@@ -584,6 +609,9 @@ export default function CargoDispatch() {
   const { fleet, manifest } = deck;
   const claimCountdown = formatClaimCountdown(fleet.claim_expires_at, fleet.status);
   const loadedCount = deck.loaded_pallets.length;
+  const dueCount = deck.loaded_pallets.filter(
+    (p) => p.destination_icao.toUpperCase() === currentAirportIcao.toUpperCase(),
+  ).length;
 
   // Global top header bar: clean LOAD | UNLOAD toggle + actions (zero aircraft clutter / clipping)
   const headerBarContent = (
@@ -729,6 +757,8 @@ export default function CargoDispatch() {
       deck={deck}
       selectedPalletId={selectedPalletId}
       activeDragPallet={activeDragPallet}
+      highlightDueForIcao={currentAirportIcao}
+      dimNonDue={opMode === "unload"}
       onSelectPallet={(pallet) => {
         setInspectedBatch(null);
         setSelectedPalletId(pallet.pallet_id);
@@ -888,103 +918,122 @@ export default function CargoDispatch() {
           )}
         </>
       ) : (
-        <>
-          {/* UNLOAD MODE (Flipped): Slim Drop Strip & Batched Delivered Cards Top → Toolbar Middle → Plane Bottom */}
+        <div
+          data-testid="unload-unified-panel"
+          className="flex min-h-0 flex-1 flex-col gap-2"
+        >
+          {/* UNLOAD MODE (Joined): Drop Zone + Batched Delivered Cards + Toolbar in ONE cohesive card above the Deck */}
           {deckViewMode !== "preview" && (
-            <div className="min-h-0 flex-1 space-y-2 overflow-y-auto pr-0.5">
-              {/* Compact single-line Unload Drop Zone (expands cleanly only while actively dragging) */}
-              <div
-                data-testid="unload-drop-zone"
-                onDragOver={(e) => {
-                  e.preventDefault();
-                  if (!unloadDropActive) setUnloadDropActive(true);
-                }}
-                onDragLeave={() => setUnloadDropActive(false)}
-                onDrop={handleDropToUnloadZone}
-                className={cn(
-                  "flex items-center justify-center gap-2 rounded-xl border-2 border-dashed px-3 text-center transition-all",
-                  unloadDropActive
-                    ? "min-h-[76px] border-primary bg-primary/10 text-primary"
-                    : loadedCount === 0
-                      ? "py-2 border-border bg-muted/20 text-muted-foreground"
-                      : "min-h-[54px] border-border bg-muted/20 text-muted-foreground",
+            <Card className="flex min-h-0 flex-1 flex-col overflow-hidden border border-border bg-card">
+              <div className="min-h-0 flex-1 space-y-2 overflow-y-auto p-2.5">
+                {/* Drop Zone */}
+                <div
+                  data-testid="unload-drop-zone"
+                  onDragOver={(e) => {
+                    e.preventDefault();
+                    if (!unloadDropActive) setUnloadDropActive(true);
+                  }}
+                  onDragLeave={() => setUnloadDropActive(false)}
+                  onDrop={handleDropToUnloadZone}
+                  className={cn(
+                    "flex items-center justify-center gap-2 rounded-xl border-2 border-dashed px-3 text-center transition-all",
+                    unloadDropActive
+                      ? "min-h-[76px] border-primary bg-primary/10 text-primary"
+                      : loadedCount === 0
+                        ? "py-3 border-border bg-muted/20 text-muted-foreground"
+                        : "min-h-[54px] border-border bg-muted/20 text-muted-foreground",
+                  )}
+                >
+                  <RiDownloadLine className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  <p className="text-xs font-semibold text-foreground">
+                    {isInFlight
+                      ? `Drop onboard cargo here to prepare delivery at ${manifest?.destination_icao ?? currentAirportIcao}`
+                      : dueCount > 0
+                        ? `Drop highlighted ${currentAirportIcao} cargo here to mark DELIVERED (${dueCount} due)`
+                        : loadedCount > 0
+                          ? `Drop onboard pallets here to return to ${currentAirportIcao}`
+                          : `No pallets loaded on ${fleet.registration}`}
+                  </p>
+                </div>
+
+                {/* Batched Delivered Pallets at This Airport (immediately below drop zone) */}
+                {deliveredBatches.length > 0 && (
+                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6">
+                    {deliveredBatches.map((batch) => (
+                      <DeliveredBatchCard
+                        key={batch.key}
+                        batch={batch}
+                        onSelect={(b) => {
+                          setInspectedBatch(b);
+                          setSelectedPalletId(b.pallets[0]?.pallet_id ?? null);
+                        }}
+                      />
+                    ))}
+                  </div>
                 )}
-              >
-                <RiDownloadLine className="h-4 w-4 shrink-0" aria-hidden="true" />
-                <p className="text-xs font-semibold text-foreground">
-                  {isInFlight
-                    ? `Drop onboard cargo here to prepare delivery at ${manifest?.destination_icao ?? currentAirportIcao}`
-                    : loadedCount > 0
-                      ? `Drop onboard pallets here to return to ${currentAirportIcao}`
-                      : `No pallets loaded on ${fleet.registration}`}
-                </p>
               </div>
 
-              {/* Batched Delivered Pallets at This Airport (e.g. 3 identical by QRV003 = 1 card with 3× badge) */}
-              {deliveredBatches.length > 0 && (
-                <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6">
-                  {deliveredBatches.map((batch) => (
-                    <DeliveredBatchCard
-                      key={batch.key}
-                      batch={batch}
-                      onSelect={(b) => {
-                        setInspectedBatch(b);
-                        setSelectedPalletId(b.pallets[0]?.pallet_id ?? null);
-                      }}
-                    />
-                  ))}
+              {/* Joined Toolbar Footer: Left = Deliver / Onboard, Center = [flag] City Warehouse ICAO, Right = Unload Due + Unload All */}
+              <div className="grid shrink-0 grid-cols-1 items-center gap-2 border-t border-border bg-muted/30 px-3 py-2 sm:grid-cols-[1fr_auto_1fr]">
+                <div className="flex flex-wrap items-center gap-2">
+                  <Badge variant="airborne" className="font-mono text-[11px] font-bold">
+                    Deliver ({deliveredPallets.length})
+                  </Badge>
+                  <Badge variant="outline" className="font-mono text-[11px] font-semibold">
+                    Onboard ({loadedCount})
+                  </Badge>
                 </div>
-              )}
-            </div>
+
+                <div className="flex justify-center">
+                  <AirportLocationBadge icao={currentAirportIcao} />
+                </div>
+
+                <div className="flex flex-wrap items-center justify-end gap-1.5">
+                  {isInFlight && manifest ? (
+                    <Button
+                      type="button"
+                      size="sm"
+                      onClick={() => navigate(`/cargo/flights/${manifest.id}`)}
+                      className="h-7 gap-1.5 px-2.5 text-[11.5px]"
+                    >
+                      <RiFlightLandLine className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>Open Dispatch</span>
+                    </Button>
+                  ) : (
+                    <>
+                      <Button
+                        type="button"
+                        size="sm"
+                        disabled={deckBusy || dueCount === 0}
+                        loading={isUnloading}
+                        onClick={() => void handleUnloadToWarehouse([], "due")}
+                        className="h-7 gap-1.5 bg-[var(--cargo-due-border)] px-2.5 text-[11.5px] font-bold text-white hover:opacity-90"
+                      >
+                        <RiCheckLine className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>Unload Due ({dueCount})</span>
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        disabled={deckBusy || loadedCount === 0}
+                        loading={isUnloading}
+                        onClick={() => void handleUnloadToWarehouse([], "all")}
+                        className="h-7 gap-1.5 px-2.5 text-[11.5px]"
+                      >
+                        <RiMagicLine className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>Unload All</span>
+                      </Button>
+                    </>
+                  )}
+                </div>
+              </div>
+            </Card>
           )}
-
-          {/* Middle Unload Toolbar: Left = Deliver / Onboard, Center = [flag] City Warehouse ICAO, Right = Action */}
-          <div className="grid shrink-0 grid-cols-1 items-center gap-2 rounded-xl border border-border bg-card px-2.5 py-1.5 sm:grid-cols-[1fr_auto_1fr]">
-            <div className="flex flex-wrap items-center gap-2">
-              <Badge variant="airborne" className="font-mono text-[11px] font-bold">
-                Deliver ({deliveredPallets.length})
-              </Badge>
-              <Badge variant="outline" className="font-mono text-[11px] font-semibold">
-                Onboard ({loadedCount})
-              </Badge>
-            </div>
-
-            <div className="flex justify-center">
-              <AirportLocationBadge icao={currentAirportIcao} />
-            </div>
-
-            <div className="flex items-center justify-end gap-1.5">
-              {isInFlight && manifest ? (
-                <Button
-                  type="button"
-                  size="sm"
-                  onClick={() => navigate(`/cargo/flights/${manifest.id}`)}
-                  className="h-7 gap-1.5 px-2.5 text-[11.5px]"
-                >
-                  <RiFlightLandLine className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>Confirm Arrival</span>
-                </Button>
-              ) : (
-                <Button
-                  type="button"
-                  size="sm"
-                  disabled={deckBusy || loadedCount === 0}
-                  loading={isUnloading}
-                  onClick={() =>
-                    void handleUnloadToWarehouse(deck.loaded_pallets.map((p) => p.pallet_id))
-                  }
-                  className="h-7 gap-1.5 px-2.5 text-[11.5px]"
-                >
-                  <RiMagicLine className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>Auto-Unload</span>
-                </Button>
-              )}
-            </div>
-          </div>
 
           {/* Bottom Pinned Plane Structure */}
           <div className="shrink-0">{deckElement}</div>
-        </>
+        </div>
       )}
 
       {/* On-demand Details Sheet (Batch summary without individual pallet clutter, or loaded/delivered slot Inspector) */}

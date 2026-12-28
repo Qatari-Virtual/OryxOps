@@ -867,7 +867,11 @@ async def move_pallet_slot(
 
 
 async def unload_to_warehouse(
-    db: AsyncSession, fleet_id: int, pilot_id: int, pallet_ids: list[str]
+    db: AsyncSession,
+    fleet_id: int,
+    pilot_id: int,
+    pallet_ids: list[str],
+    scope: str = "selected",
 ) -> dict[str, Any]:
     fleet = (
         await db.execute(
@@ -880,45 +884,135 @@ async def unload_to_warehouse(
         raise HTTPException(status_code=403, detail="You do not hold this aircraft claim")
 
     await _require_loading_state(db, fleet)
+    current_icao = (fleet.current_icao or "").upper()
+    norm_scope = (scope or "selected").lower()
     touched_manifest_ids: set[int] = set()
 
-    for pid in pallet_ids:
-        pallet = (
-            await db.execute(
-                select(CargoPallet).where(CargoPallet.pallet_id == pid).with_for_update()
+    if norm_scope == "due":
+        pallets_to_unload = list(
+            (
+                await db.execute(
+                    select(CargoPallet)
+                    .where(
+                        CargoPallet.current_fleet_id == fleet.id,
+                        CargoPallet.destination_icao == current_icao,
+                    )
+                    .with_for_update()
+                )
             )
-        ).scalar_one_or_none()
-        if pallet is None or pallet.current_fleet_id != fleet.id:
-            continue
+            .scalars()
+            .all()
+        )
+    elif norm_scope == "all":
+        pallets_to_unload = list(
+            (
+                await db.execute(
+                    select(CargoPallet)
+                    .where(CargoPallet.current_fleet_id == fleet.id)
+                    .with_for_update()
+                )
+            )
+            .scalars()
+            .all()
+        )
+    elif norm_scope == "selected":
+        if not pallet_ids:
+            raise HTTPException(
+                status_code=400, detail="Select at least one pallet to unload"
+            )
+        pallets_to_unload = []
+        for pid in pallet_ids:
+            pallet = (
+                await db.execute(
+                    select(CargoPallet)
+                    .where(CargoPallet.pallet_id == pid)
+                    .with_for_update()
+                )
+            ).scalar_one_or_none()
+            if pallet is None or pallet.current_fleet_id != fleet.id:
+                continue
+            pallets_to_unload.append(pallet)
+    else:
+        raise HTTPException(
+            status_code=400, detail="Invalid unload scope; expected selected, due, or all"
+        )
+
+    now = datetime.utcnow()
+    for pallet in pallets_to_unload:
         old_loc = _event_slot_loc(fleet.registration, pallet.current_slot_code or "")
         old_manifest_id = pallet.current_manifest_id
-        still_reserved = (
-            pallet.reserved_by_pilot_id is not None
-            and (pallet.reserved_expires_at is None or pallet.reserved_expires_at > datetime.utcnow())
-        )
-        pallet.status = "RESERVED" if still_reserved else "OPEN"
+        is_delivered = (pallet.destination_icao or "").upper() == current_icao
+
+        old_manifest = None
+        if old_manifest_id:
+            old_manifest = (
+                await db.execute(
+                    select(CargoManifest).where(CargoManifest.id == old_manifest_id)
+                )
+            ).scalar_one_or_none()
+        is_loading_manifest = bool(old_manifest is None or old_manifest.status == "LOADING")
+
+        if is_delivered:
+            pallet.status = "DELIVERED"
+            pallet.delivered_at = now
+            pallet.reserved_by_pilot_id = None
+            pallet.reserved_expires_at = None
+            event_type = "DELIVERED"
+            event_note = "Delivered at destination"
+            manifest_action = "DELIVERED"
+        else:
+            still_reserved = (
+                is_loading_manifest
+                and pallet.reserved_by_pilot_id is not None
+                and (pallet.reserved_expires_at is None or pallet.reserved_expires_at > now)
+            )
+            pallet.status = "RESERVED" if still_reserved else "OPEN"
+            if not still_reserved:
+                pallet.reserved_by_pilot_id = None
+                pallet.reserved_expires_at = None
+            event_type = "UNLOADED_OPEN"
+            event_note = (
+                "Removed during loading"
+                if is_loading_manifest
+                else "Offloaded before final destination"
+            )
+            manifest_action = "DROPPED_OPEN"
+
         pallet.current_icao = fleet.current_icao
         pallet.current_fleet_id = None
         pallet.current_slot_code = None
         pallet.current_manifest_id = None
 
         if old_manifest_id:
-            touched_manifest_ids.add(old_manifest_id)
-            await db.execute(
-                delete(CargoManifestItem).where(
-                    CargoManifestItem.manifest_id == old_manifest_id,
-                    CargoManifestItem.pallet_id == pallet.pallet_id,
+            if is_loading_manifest:
+                touched_manifest_ids.add(old_manifest_id)
+                await db.execute(
+                    delete(CargoManifestItem).where(
+                        CargoManifestItem.manifest_id == old_manifest_id,
+                        CargoManifestItem.pallet_id == pallet.pallet_id,
+                    )
                 )
-            )
+            else:
+                item = (
+                    await db.execute(
+                        select(CargoManifestItem).where(
+                            CargoManifestItem.manifest_id == old_manifest_id,
+                            CargoManifestItem.pallet_id == pallet.pallet_id,
+                        )
+                    )
+                ).scalar_one_or_none()
+                if item is not None:
+                    item.unloaded_action = manifest_action
+
         db.add(
             CargoPalletEvent(
                 pallet_id=pallet.pallet_id,
-                event_type="UNLOADED_OPEN",
+                event_type=event_type,
                 actor_pilot_id=pilot_id,
                 manifest_id=old_manifest_id,
                 from_location=old_loc,
                 to_location=fleet.current_icao,
-                note="Removed during loading",
+                note=event_note,
             )
         )
 

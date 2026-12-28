@@ -928,6 +928,127 @@ class TestCargoPirepAndMultiLeg(unittest.TestCase):
 
         asyncio.run(_run())
 
+    def test_unload_to_warehouse_scopes_and_delivery_status(self):
+        from unittest.mock import AsyncMock, patch
+        from app.services.cargo_service import unload_to_warehouse
+
+        class _Res:
+            def __init__(self, one=None, rows=None):
+                self._one = one
+                self._rows = rows or []
+            def scalar_one_or_none(self):
+                return self._one
+            def scalar_one(self):
+                return self._one
+            def scalars(self):
+                return self
+            def all(self):
+                return list(self._rows)
+
+        fleet = SimpleNamespace(
+            id=5,
+            registration="A7-AYU",
+            type_icao="B77F",
+            mode="VIRTUAL",
+            current_icao="OPKC",
+            status="CLAIMED",
+            claimed_by_pilot_id=42,
+            claimed_by_copilot_id=None,
+        )
+        due_pallet = SimpleNamespace(
+            pallet_id="Qrcourier100001",
+            destination_icao="OPKC",
+            current_icao=None,
+            current_fleet_id=5,
+            current_slot_code="MD-01",
+            current_manifest_id=10,
+            status="IN_PLANE",
+            reserved_by_pilot_id=42,
+            reserved_expires_at=None,
+            delivered_at=None,
+        )
+        thru_pallet = SimpleNamespace(
+            pallet_id="Qrpharma100002",
+            destination_icao="EDDF",
+            current_icao=None,
+            current_fleet_id=5,
+            current_slot_code="MD-02",
+            current_manifest_id=10,
+            status="IN_PLANE",
+            reserved_by_pilot_id=None,
+            reserved_expires_at=None,
+            delivered_at=None,
+        )
+        completed_manifest = SimpleNamespace(id=10, status="COMPLETED")
+        due_item = SimpleNamespace(manifest_id=10, pallet_id="Qrcourier100001", unloaded_action="ONBOARD")
+        thru_item = SimpleNamespace(manifest_id=10, pallet_id="Qrpharma100002", unloaded_action="ONBOARD")
+
+        # 1) scope="due" only unloads matching destination OPKC and marks it DELIVERED
+        events_due = []
+        db_due = AsyncMock()
+        db_due.add = lambda obj: events_due.append(obj)
+        db_due.commit = AsyncMock()
+        db_due.execute = AsyncMock(
+            side_effect=[
+                _Res(fleet),                           # SELECT fleet FOR UPDATE
+                _Res(rows=[due_pallet]),               # SELECT due pallets on fleet
+                _Res(completed_manifest),              # SELECT manifest status for due_pallet
+                _Res(due_item),                        # SELECT manifest item to mark DELIVERED
+            ]
+        )
+        with patch("app.services.cargo_service._require_loading_state", new=AsyncMock()), \
+             patch("app.services.cargo_service.get_fleet_deck", new=AsyncMock(return_value={"ok": True})):
+            asyncio.run(unload_to_warehouse(db_due, 5, 42, [], scope="due"))
+
+        self.assertEqual(due_pallet.status, "DELIVERED")
+        self.assertEqual(due_pallet.current_icao, "OPKC")
+        self.assertIsNone(due_pallet.current_fleet_id)
+        self.assertIsNotNone(due_pallet.delivered_at)
+        self.assertIsNone(due_pallet.reserved_by_pilot_id)
+        self.assertEqual(due_item.unloaded_action, "DELIVERED")
+        self.assertEqual(events_due[0].event_type, "DELIVERED")
+        self.assertEqual(events_due[0].actor_pilot_id, 42)
+        # Through-cargo pallet stays untouched onboard
+        self.assertEqual(thru_pallet.status, "IN_PLANE")
+        self.assertEqual(thru_pallet.current_fleet_id, 5)
+
+        # 2) scope="all" marks matching OPKC -> DELIVERED and non-matching EDDF -> OPEN (after COMPLETED flight)
+        due_pallet2 = SimpleNamespace(
+            pallet_id="Qrcourier100003",
+            destination_icao="OPKC",
+            current_icao=None,
+            current_fleet_id=5,
+            current_slot_code="MD-03",
+            current_manifest_id=10,
+            status="IN_PLANE",
+            reserved_by_pilot_id=None,
+            reserved_expires_at=None,
+            delivered_at=None,
+        )
+        events_all = []
+        db_all = AsyncMock()
+        db_all.add = lambda obj: events_all.append(obj)
+        db_all.commit = AsyncMock()
+        db_all.execute = AsyncMock(
+            side_effect=[
+                _Res(fleet),                           # SELECT fleet FOR UPDATE
+                _Res(rows=[due_pallet2, thru_pallet]), # SELECT all pallets on fleet
+                _Res(completed_manifest),              # manifest for due_pallet2
+                _Res(due_item),                        # item for due_pallet2
+                _Res(completed_manifest),              # manifest for thru_pallet
+                _Res(thru_item),                       # item for thru_pallet
+            ]
+        )
+        with patch("app.services.cargo_service._require_loading_state", new=AsyncMock()), \
+             patch("app.services.cargo_service.get_fleet_deck", new=AsyncMock(return_value={"ok": True})):
+            asyncio.run(unload_to_warehouse(db_all, 5, 42, [], scope="all"))
+
+        self.assertEqual(due_pallet2.status, "DELIVERED")
+        self.assertEqual(thru_pallet.status, "OPEN")
+        self.assertEqual(thru_pallet.current_icao, "OPKC")
+        self.assertEqual(thru_item.unloaded_action, "DROPPED_OPEN")
+        self.assertEqual([e.event_type for e in events_all], ["DELIVERED", "UNLOADED_OPEN"])
+
 
 if __name__ == "__main__":
     unittest.main()

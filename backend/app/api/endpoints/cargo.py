@@ -297,7 +297,9 @@ async def unload_cargo_to_warehouse(
     pilot=Depends(get_current_pilot),
     db: AsyncSession = Depends(get_cargo_db),
 ):
-    return await cargo_service.unload_to_warehouse(db, fleet_id, pilot.id, body.pallet_ids)
+    return await cargo_service.unload_to_warehouse(
+        db, fleet_id, pilot.id, body.pallet_ids, scope=body.scope
+    )
 
 
 @router.get("/manifests/{manifest_id}/route-options", response_model=CargoManifestRouteOptionsOut)
