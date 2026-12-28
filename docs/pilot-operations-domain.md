@@ -129,7 +129,7 @@ stateDiagram-v2
 ```
 
 ### Key Operational Rules (MVP Scope)
-0. **Staff Add Schedules, Pilots Pick Them:** Bookings are for approved schedules added by staff. Pilots never choose their own routes, and booking never creates a schedule.
+0. **Staff Add Schedules, Pilots Pick Them:** `POST /api/v1/bookings` only accepts approved schedules added by staff, and never creates one. `POST /api/v1/fleet/{aircraft_id}/claim` does not enforce this yet: it also claims an aircraft without a schedule, and still accepts a route from the pilot.
 1. **Available Aircraft Definition:** stopped aircraft, and aircraft on the ground with a route that has no crew (the rules of Oryxie's "See Available Flights").
 2. **AP+ / TOD Stopped-Flight Takeover:** Pilots using Autopilot+ (AP+) often leave the simulator during cruise; if they do not return by Top of Descent (TOD), **OryxGate** explicitly flags the flight as `stopped`. Flagged aircraft trigger Discord alerts and become eligible for release/takeover so other pilots are not blocked.
 3. **2-Leg Booking Takeoff Enforcement (`X` Hours Rule):** When a pilot books **2 consecutive legs**, they must **take off in the aircraft within `X` hours** (configurable deadline). If no takeoff is detected by OryxGate before the deadline expires, the multi-leg reservation is automatically cancelled/released back to the available pool.
@@ -146,6 +146,7 @@ stateDiagram-v2
 | 2 schedules that are not consecutive: different aircraft, `leg1.arrival != leg2.departure`, leg 2 departs before leg 1 arrives, or the aircraft has another approved schedule in between | `400` |
 | Schedule does not exist | `404` |
 | A schedule is not approved, has already departed, or its departure time has passed | `409` |
+| The first schedule departs more than `X - 1` hours from now (5 by default), for 1 leg as well as 2 | `409` |
 | A schedule is already booked | `409` |
 | Pilot already has an active booking, other than the one created by claiming this aircraft | `409` |
 | The aircraft is claimed by another pilot, not parked, or not at the departure airport | `409` |
@@ -162,11 +163,13 @@ stateDiagram-v2
 - If a later step fails, the local claim and booking are left as they were and the old schedule is claimed again in OryxGate.
 - The takeoff deadline counts from the booking, not from the claim.
 
+**Booking window:** the takeoff deadline counts from the booking, so a flight booked further ahead would be released before it departs. Oryxie's takeoff window monitor also counts from the assignment (6 h at a hub, 12 h elsewhere) and covers 1-leg bookings. A flight therefore opens for booking `X - 1` hours before its departure; the last hour is for a late takeoff. This also keeps a flight weeks ahead from locking the aircraft for everyone flying it sooner.
+
 Releasing the airframe closes its open takeoff monitors, so an old deadline cannot release the next pilot's booking.
 
 **Enforcement:** a background worker started with the backend checks expired deadlines. If no takeoff in the booked aircraft is found in OryxGate, it releases the aircraft and both legs. A takeoff in another fleet aircraft does not count. When OryxGate sends no aircraft ID, or an unknown one, the flight counts only if it departed from the first leg's airport (a flight with neither ID nor departure airport also counts, so an airborne pilot is not released). Monitors without a 2-leg OryxOps booking are ignored, because other services write to the same table. A failed OryxGate call changes nothing and is retried in the next cycle.
 
-**Configuration:** `TAKEOFF_DEADLINE_HOURS` (whole hours, minimum 1, default 6) and `TAKEOFF_GUARD_INTERVAL_SECONDS` (default 60, 0 turns enforcement off). The worker also needs `ORYXGATE_API_TOKEN`.
+**Configuration:** `TAKEOFF_DEADLINE_HOURS` (whole hours, minimum 2, default 6; keep it at or below Oryxie's 6 h hub window) and `TAKEOFF_GUARD_INTERVAL_SECONDS` (default 60, 0 turns enforcement off). The worker also needs `ORYXGATE_API_TOKEN`.
 
 **Response (`201`), the dispatch briefing:** `aircraft_id`, `registration`, `aircraft_icao`, `booked_at`, `takeoff_deadline_at` (null for 1 leg), `route` (whole booking, e.g. `OTHH-EGLL-OTHH`) and `legs[]`. The top-level `callsign`, `cruise_flight_level`, `ete_minutes`, `ete` and `block_fuel_kg` describe the first leg, the next flight to dispatch; `legs[]` repeats them for every leg.
 

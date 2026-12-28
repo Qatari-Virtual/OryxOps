@@ -43,6 +43,9 @@ logger = logging.getLogger(__name__)
 
 MAX_LEGS = 2
 
+# A flight can be booked once it departs at least this long before the takeoff deadline ends.
+TAKEOFF_MARGIN_HOURS = 1
+
 # Planning assumptions for the briefing; the real load is only known at dispatch.
 PLANNING_LOAD_PERCENT = 80
 CONTINGENCY_FACTOR = 1.05
@@ -207,7 +210,23 @@ async def _load_schedules(
             )
     if len(schedules) == 2:
         await _check_consecutive(db, *schedules)
+    _check_booking_window(schedules[0], now)
     return schedules
+
+
+def _check_booking_window(first: LiveFlightSchedule, now: datetime) -> None:
+    """Refuse a flight too far ahead: it would be released before it departs.
+
+    The deadline counts from the booking, here and in Oryxie's takeoff window monitor, which
+    also covers 1-leg bookings. The aircraft would also stay locked for every flight before it.
+    """
+    window_hours = settings.takeoff_deadline_hours - TAKEOFF_MARGIN_HOURS
+    if first.scheduled_departure > now + timedelta(hours=window_hours):
+        raise _error(
+            status.HTTP_409_CONFLICT,
+            f"Schedule {first.departure}-{first.arrival} can be booked from "
+            f"{window_hours} hours before departure",
+        )
 
 
 async def _check_consecutive(

@@ -10,7 +10,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 from sqlalchemy.orm import Session
 
 from app.models.guard_alert import GroundTakeoffMonitorState
-from app.models.live_models import LiveAircraft, LiveFlightBooking
+from app.models.live_models import LiveAircraft, LiveFlightBooking, LiveFlightSchedule
 from app.schemas.telemetry import PilotFlightHistoryItem, PilotFlightsData
 from app.services.guards import enforce_takeoff_deadline_guard
 from app.services.oryxgate import OryxGateNotFoundError, OryxGateTimeoutError
@@ -71,6 +71,29 @@ class TakeoffGuardTests(unittest.TestCase):
         self.run_guard()  # already closed: not released twice
         self.gate.release_aircraft.assert_awaited_once()
         self.assertEqual(self.api.book([11, 12], pilot_id=2).status_code, 201)
+
+    def test_a_booking_is_never_released_before_its_departure(self):
+        """Whatever can be booked departs while the deadline is still running."""
+        for minutes in range(15, 24 * 60, 45):
+            off_blocks = datetime.utcnow() + timedelta(minutes=minutes)
+            self.api.update(
+                LiveFlightSchedule,
+                11,
+                scheduled_departure=off_blocks,
+                scheduled_arrival=off_blocks + timedelta(hours=7),
+            )
+            self.api.update(
+                LiveFlightSchedule,
+                12,
+                scheduled_departure=off_blocks + timedelta(hours=9),
+                scheduled_arrival=off_blocks + timedelta(hours=15),
+            )
+            with self.subTest(departs_in_minutes=minutes):
+                if self.api.book([11, 12]).status_code != 201:
+                    self.assertGreater(minutes, 5 * 60 - 1)
+                    continue
+                self.assertEqual(self.run_guard(hours=minutes / 60).released_bookings, 0)
+                self.api.client().post("/api/v1/fleet/if-ac-1/release", json={})
 
     def test_only_a_takeoff_in_the_booked_aircraft_counts(self):
         self.api.update(LiveAircraft, 1, if_organization_aircraft_id="org-ac-1")
