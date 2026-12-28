@@ -62,7 +62,7 @@
 ## Medium
 
 - [ ] **9. Generator audit webhook logs wrong key (`spawned_pallets`)**
-  - **File:** `backend/app/api/endpoints/cargo.py` (line 387)
+  - **File:** `backend/app/api/endpoints/cargo.py` (line 718)
   - **Issue:** Reads `result.get("spawned_pallets")`, but `run_generator` returns `"pallets_created"`. The count is always `None` in Discord.
   - **Fix:** Change to `result.get("pallets_created")` (and optionally include `batches_created` and `skipped_reason`).
 
@@ -125,11 +125,41 @@
 - [ ] **18. SQLAlchemy column unsigned types**
   - `backend/app/models/cargo_models.py` uses signed `SmallInteger`/`Integer`/`BigInteger` instead of MySQL unsigned types (`SMALLINT(unsigned=True)` / `INTEGER(unsigned=True)`). Only affects `Base.metadata.create_all`; actual DDL comes from `002_cargo_v2.sql`.
 
+- [ ] **19. Stale `Forward 1–6 / Aft 7–10` label in `VerticalDeckPreview`** *(Medium — added 2026-12-28)*
+  - **File:** `frontend/src/components/cargo/B77FDeckMap.tsx` (line 532)
+  - **Issue:** After switching Lower Deck to a **`5 / 5`** split (`BF`: `LD-01`..`LD-05`, `BA`: `LD-06`..`LD-10`), `VerticalDeckPreview` still displays `Lower Deck Belly Hold (10 Slots · Forward 1–6 / Aft 7–10)` and renders all 10 slots in one flat grid without separating `BF` and `BA`.
+  - **Fix:** Update label to `Forward 1–5 / Aft 6–10` (or `BF 1–5 / BA 6–10`) and optionally split into Forward/Aft sub-groups.
+
+- [ ] **20. Oversized lower-deck pallets can straddle the `LD-05` → `LD-06` wingbox gap** *(Medium — added 2026-12-28)*
+  - **Files:** `backend/app/services/cargo_packing.py` (`expand_slot_footprint`, `pick_auto_pack_slot`), `frontend/src/components/cargo/B77FDeckMap.tsx` (lines 636–637, 1325–1415)
+  - **Issue:** Backend treats `LD-01`..`LD-10` as a single contiguous list. A pallet with `slots_required = 2` placed at `LD-05` expands to `["LD-05", "LD-06"]` across the physical wingbox divider. On the frontend, `lowerFwdSlots.filter` / `lowerAftSlots.filter` clamp each bay independently, so the pallet no longer spans visually as a unified block across both holds.
+  - **Fix:** Enforce bay-boundary validation on lower deck (`["LD-01".."LD-05"]` and `["LD-06".."LD-10"]` separately) in `cargo_packing.py` and `B77FDeckMap.getBlockedReason` (or restrict oversized pallets to `MAIN_ONLY`).
+
+- [ ] **21. `MAIN DECK` / `LOWER DECK` toggle lacks live occupied counts and auto-switching** *(Medium / UX — added 2026-12-28)*
+  - **File:** `frontend/src/components/cargo/B77FDeckMap.tsx` (lines 638, 1063–1090)
+  - **Issue:** In `Split` and `Zoom` views, tab pills only display total capacity (`Main Deck (27)`, `Lower Deck (10)`) rather than occupied counts (e.g. `12/27`, `4/10`), and viewing `LOWER DECK` while dragging/arming a `MAIN_ONLY`/DG pallet or running Auto-Pack leaves the pilot on the locked/hidden deck without switching.
+  - **Fix:** Show occupied counts on both deck tabs and auto-switch to `MAIN` when arming or dragging a `MAIN_ONLY`/DG pallet (or when selecting a loaded slot on the hidden deck).
+
+- [ ] **22. Duplicate lower-deck door `<rect>` elements in SVG mask & overlay** *(Low / Hygiene — added 2026-12-28)*
+  - **Files:** `frontend/public/airframes/B77F-lower-fuselage.svg`, `frontend/src/components/cargo/B77FDeckHull.tsx` (lines 180–213)
+  - **Issue:** The two starboard lower-deck cargo doors are drawn both inside the masked `B77F-lower-fuselage.svg` (`fill="currentColor"`) and again as themed SVG `<rect>` overlays in `B77FLowerDeckHull`, doubling the stroke underneath.
+  - **Fix:** Remove the two `<rect>` elements from `B77F-lower-fuselage.svg` so the masked file holds strictly the outer fuselage outline and `B77FLowerDeckHull` owns the door styling.
+
+- [ ] **23. Unused legacy raster `b77f-blueprint.png` & stale JSDoc comment** *(Low / Hygiene — added 2026-12-28)*
+  - **Files:** `frontend/public/assets/cargo/b77f-blueprint.png` (116 KB), `frontend/src/components/cargo/B77FDeckHull.tsx` (line 65)
+  - **Issue:** `b77f-blueprint.png` has zero remaining references in `frontend/src` (superseded by `frontend/public/airframes/B77F*.svg`). `B77FLowerDeckHull`'s JSDoc still says `` `WING BOX` `` even though the center divider text was removed.
+  - **Fix:** Remove `b77f-blueprint.png` once confirmed unneeded, and update the JSDoc to "unlabeled hatched wingbox divider".
+
+- [ ] **24. Missing unit tests for deck tab toggle & `5 + 5` lower-deck split** *(Low / Test Coverage — added 2026-12-28)*
+  - **File:** `frontend/src/components/cargo/__tests__/B77FDeckMap.test.tsx`
+  - **Issue:** Existing tests verify rendering of all 37 slots, but do not click `deck-tab-lower` / `deck-tab-main` to assert visibility toggling or assert that `BF` contains `LD-01`..`LD-05` (5 slots) and `BA` contains `LD-06`..`LD-10` (5 slots).
+  - **Fix:** Add targeted tests covering tab switching and the `5 + 5` bay grouping.
+
 ---
 
 ## Verified Clean
 - Zero raw Unicode emojis and zero `lucide-react` imports in cargo UI TSX files.
-- All 24 template `image_id`s in `004_cargo_v2_seed_fleet_and_templates.sql` match the 24 `.webp` files in `backend/app/assets/cargo/`.
-- `frontend/public/assets/cargo/b77f-blueprint.png` exists.
+- All 24 template `image_id`s in `004_cargo_v2_seed_fleet_and_templates.sql` match `.webp` files in `backend/app/assets/cargo/` (**41** `.webp` files live on disk as of 2026-12-28).
+- Official Boeing 777F CAD SVGs exist in `frontend/public/airframes/` (`B77F.svg`, `B77F-fuselage.svg`, `B77F-lower-fuselage.svg`). *(Legacy `b77f-blueprint.png` still exists; see #23.)*
 - `resolve_cargo_asset_path` properly blocks path traversal.
 - `enrich_fleet_with_oryxgate` matches all current `LiveAircraft` schema fields in `backend/app/schemas/telemetry.py`.

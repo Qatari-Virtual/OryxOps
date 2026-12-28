@@ -348,4 +348,43 @@ describe("B77FDeckMap (TASK-C4.3)", () => {
     fireEvent.click(screen.getByTestId("deck-slot-MD-01"));
     expect(onSelectPallet).toHaveBeenCalledWith(loaded[0]);
   });
+
+  it("renders custom B777F Main & Lower Deck SVG hulls with cargo doors and center wingbox gap", () => {
+    render(<B77FDeckMap deck={makeDeck([])} compact />);
+
+    expect(screen.getByTestId("b77f-main-deck-hull")).toBeInTheDocument();
+    expect(screen.getByTestId("b77f-main-cargo-door")).toBeInTheDocument();
+    expect(screen.getByTestId("b77f-lower-deck-hull")).toBeInTheDocument();
+    expect(screen.getByTestId("b77f-lower-wingbox-gap")).toBeInTheDocument();
+    expect(screen.getByTestId("b77f-lower-cargo-door-fwd")).toBeInTheDocument();
+    expect(screen.getByTestId("b77f-lower-cargo-door-aft")).toBeInTheDocument();
+  });
+
+  it("highlights onboard pallets matching current airport destination with data-due=true", () => {
+    const duePallet = makePallet({
+      pallet_id: "Qrcourier100010",
+      id_prefix: "Qrcourier",
+      tier_name: "QR Courier",
+      current_slot_code: "MD-01",
+      destination_icao: "KJFK", // matches makeDeck().fleet.current_icao
+    });
+    const thruPallet = makePallet({
+      pallet_id: "Qrpharma100011",
+      id_prefix: "Qrpharma",
+      tier_name: "QR Pharma",
+      current_slot_code: "MD-02",
+      destination_icao: "EDDF",
+    });
+
+    render(
+      <B77FDeckMap
+        deck={makeDeck([duePallet, thruPallet])}
+        compact
+        highlightDueForIcao="KJFK"
+      />,
+    );
+
+    expect(screen.getByTestId("deck-slot-MD-01")).toHaveAttribute("data-due", "true");
+    expect(screen.getByTestId("deck-slot-MD-02")).toHaveAttribute("data-due", "false");
+  });
 });

@@ -83,3 +83,35 @@
 | `POST /api/cargo/manifests/{id}/claim-leg` | Claim an open handoff leg |
 | `DELETE /api/cargo/manifests/{id}/leg` | Cancel a `PLANNED` leg (deletes IF v3 schedule on `LIVE`) |
 | `GET /api/cargo/open-legs` | List all legs currently `open_for_handoff = true` for `/cargo` **Open Legs** tab |
+| `POST /api/cargo/fleet/{fleet_id}/unload-to-warehouse` | Unload onboard pallets by `scope` (`"selected"` \| `"due"` \| `"all"`). Matching destination -> `DELIVERED`; non-matching -> `OPEN` (or `RESERVED` during `LOADING` if still held) |
+
+---
+
+## 5. Load / Unload Bay — Custom SVG Hulls & Destination-Aware Unloading
+
+### Unload Semantics (`POST /api/cargo/fleet/{fleet_id}/unload-to-warehouse`)
+- Request body: `{ "pallet_ids": string[], "scope": "selected" | "due" | "all" }` (defaults to `"selected"` for backward compatibility).
+  - **`"due"`:** unloads only onboard pallets where `destination_icao == fleet.current_icao`.
+  - **`"all"`:** unloads every onboard pallet at `fleet.current_icao`.
+  - **`"selected"`:** unloads only the requested `pallet_ids` currently on `fleet_id`.
+- Per-pallet state transition:
+  - **`destination_icao == fleet.current_icao`:** marks pallet **`DELIVERED`** (`delivered_at = now`, clears `reserved_by_pilot_id`/`reserved_expires_at`, logs `DELIVERED` event with `actor_pilot_id = pilot_id`, updates `CargoManifestItem.unloaded_action = "DELIVERED"` on non-`LOADING` manifests or removes from `LOADING` manifests). Immediately appears in the green batched `DELIVERED` cards below the drop zone.
+  - **`destination_icao != fleet.current_icao`:** returns pallet to `fleet.current_icao` warehouse as **`OPEN`** (preserves `RESERVED` only if unloaded pre-takeoff while still under an active reservation). Logs `UNLOADED_OPEN` event.
+
+### Unload UI (`CargoDispatch.tsx`)
+- **Unified joined panel:** Drop zone, batched `DELIVERED` cards, and the middle toolbar (`Deliver (N)` · `Onboard (M)` | `[FLAG] <City> Warehouse <ICAO>` | `Unload Due (D)` + `Unload All`) live together in one cohesive card above the deck map with no empty dead gap.
+- **2 Auto-Unload Buttons:**
+  - **`Unload Due (N)`** — calls `unload-to-warehouse` with `scope: "due"` (disabled when `N === 0`).
+  - **`Unload All`** — calls `unload-to-warehouse` with `scope: "all"` (disabled when onboard count is `0`).
+- **Destination-Due Highlight (`B77FDeckMap.tsx`):**
+  - Onboard pallets where `destination_icao === current_icao` receive high-contrast due-to-unload styling (`--cargo-due-bg`, `--cargo-due-border`, `--cargo-due-fg`, crisp `DUE` indicator dot, `data-due="true"`) across Split, Zoom, and Preview views. In **Unload mode**, non-due through-cargo pallets dim slightly (`opacity-60`) so pallets due at the current station stand out immediately.
+
+### Boeing 777F ACAP CAD Hulls (`B77FDeckHull.tsx` & `frontend/public/airframes/`)
+- Replaces the legacy static raster PNG (`b77f-blueprint.png`) and hand-coded hull paths with crisp theme-aware vector blueprints derived from the **official Boeing 777-200LR/-300ER/-F ACAP Manual (Rev G, Section 2.2.3, p. 19)**:
+  - `frontend/public/airframes/B77F.svg` — full wingspan reference vector (no grid lines, text, or dimension arrows).
+  - `frontend/public/airframes/B77F-fuselage.svg` — cropped Main Deck fuselage (`viewBox="244 315 352 63"`, closed nose radome tip, no dorsal fin spine behind slot 27, no lower-deck dashed door stubs).
+  - `frontend/public/airframes/B77F-lower-fuselage.svg` — matching top-down Lower Deck outer fuselage sharing the **exact same closed contour and `viewBox`**, so nose, body, and tail align pixel-for-pixel when toggling decks.
+- Rendered via CSS `mask-image` + `--cargo-hull-stroke` (no `dark:invert` hacks) with SVG overlays for `--cargo-door-*` indicators.
+- **Main Deck (`MD 27`):** Cockpit windshield panes, nose hatch, wing roots, 6-wheel gear bogies, horizontal stabilizer roots, and aft-port Main Deck cargo door outline with clean `MAIN CARGO DOOR` text label (no yellow overlay box covering slots 22/24).
+- **Lower Deck (`LD 10`):** Top-down diagram `B` layout matching Main Deck's outer hull, with `B` nose label, **Forward Hold (`BF`: 5 slots, `L1`–`L5`)**, **unlabeled** hatched center wingbox divider, **Aft Hold (`BA`: 5 slots, `L6`–`L10`, chamfered aft corners)**, and **2 starboard lower cargo doors**.
+- **Deck Switcher & Viewport (`B77FDeckMap.tsx`):** `Split` and `Zoom` views provide **`MAIN DECK (27)`** / **`LOWER DECK (10)`** toggle buttons so one deck renders at a time with full width (`Split`: `width: 100%`, no horizontal scroll; `Zoom`: `min-w-[1260px]` without fixed `h-[168px]` vertical clipping). The `ANY_DECK` / `MAIN_ONLY` badge sits bottom-right, clear of the tail tip.

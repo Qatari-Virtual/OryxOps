@@ -21,6 +21,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { StatusPill, type FlightStatus } from "@/components/ui/status-pill";
+import { B77FLowerDeckHull, B77FMainDeckHull } from "./B77FDeckHull";
 import { getCargoAssetUrl } from "@/store/api/cargoApi";
 import { cn } from "@/lib/utils";
 import type { CargoDeckOut, CargoFleetOut, CargoPalletOut } from "@/types/cargo";
@@ -59,6 +60,8 @@ export interface B77FDeckMapProps {
   compact?: boolean;
   viewMode?: DeckViewMode;
   onViewModeChange?: (mode: DeckViewMode) => void;
+  highlightDueForIcao?: string;
+  dimNonDue?: boolean;
   className?: string;
 }
 
@@ -183,6 +186,8 @@ interface DeckSlotButtonProps {
   blockedReason: string | null;
   hasActiveDrag: boolean;
   isArmedMode?: boolean;
+  isDueHere?: boolean;
+  dimWhenNotDue?: boolean;
   compact?: boolean;
   enlarged?: boolean;
   mergedLabel?: string;
@@ -202,6 +207,8 @@ function DeckSlotButton({
   blockedReason,
   hasActiveDrag,
   isArmedMode = false,
+  isDueHere = false,
+  dimWhenNotDue = false,
   compact = false,
   enlarged = false,
   mergedLabel,
@@ -224,6 +231,7 @@ function DeckSlotButton({
       data-testid={`deck-slot-${slotCode}`}
       data-slot-code={slotCode}
       data-slot-span={mergedLabel && occupant ? String(occupant.span) : "1"}
+      data-due={pallet ? (isDueHere ? "true" : "false") : undefined}
       data-blocked={isBlocked ? "true" : "false"}
       aria-disabled={isBlocked || undefined}
       aria-label={
@@ -264,8 +272,11 @@ function DeckSlotButton({
         compact ? "min-h-[30px] px-1" : "min-h-0 px-0.5",
         pallet
           ? cn(
-              "cursor-pointer border shadow-xs hover:-translate-y-px",
-              getTierStyle(pallet.id_prefix),
+              "cursor-pointer shadow-xs hover:-translate-y-px",
+              isDueHere
+                ? "border-2 border-[var(--cargo-due-border)] bg-[var(--cargo-due-bg)] text-[var(--cargo-due-fg)] ring-2 ring-[var(--cargo-due-border)]/45 shadow-sm"
+                : cn("border", getTierStyle(pallet.id_prefix)),
+              dimWhenNotDue && !isDueHere && "opacity-55 hover:opacity-100",
               !occupant?.isAnchor && "opacity-85 border-dashed",
               isSelected && "ring-2 ring-primary shadow-sm",
             )
@@ -284,6 +295,14 @@ function DeckSlotButton({
           className="pointer-events-none absolute -top-6 left-1/2 z-30 -translate-x-1/2 whitespace-nowrap rounded-md bg-primary px-1.5 py-0.5 font-mono text-[9px] font-bold tracking-wider text-primary-foreground shadow-sm"
         >
           DROP · {label}
+        </span>
+      )}
+      {pallet && isDueHere && (
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute top-0.5 left-0.5 rounded bg-[var(--cargo-due-border)] px-1 py-0 font-mono text-[6.5px] font-black leading-[1.3] tracking-tight text-white uppercase shadow-xs"
+        >
+          DUE
         </span>
       )}
       {pallet && (pallet.is_dangerous_goods || pallet.effective_deck_rule === "MAIN_ONLY") && (
@@ -339,6 +358,7 @@ function DeckSlotButton({
             <div>
               {pallet.tier_name} · {pallet.display_name} ({pallet.weight_kg.toLocaleString("en-US")} kg →{" "}
               {pallet.destination_icao})
+              {isDueHere ? " · DUE HERE" : ""}
             </div>
           </div>
         ) : (
@@ -357,12 +377,16 @@ function VerticalDeckPreview({
   lowerSlots,
   slotOccupancy,
   selectedPalletId,
+  highlightDueForIcao,
+  dimNonDue = false,
   onSelectPallet,
 }: {
   mainSlots: string[];
   lowerSlots: string[];
   slotOccupancy: Map<string, { pallet: CargoPalletOut; isAnchor: boolean; span: number; footprint: string[] }>;
   selectedPalletId: string | null;
+  highlightDueForIcao?: string;
+  dimNonDue?: boolean;
   onSelectPallet?: (pallet: CargoPalletOut) => void;
 }) {
   const pairedMainSlots = mainSlots.slice(0, 26);
@@ -397,6 +421,11 @@ function VerticalDeckPreview({
     const occ = slotOccupancy.get(slotCode);
     const pallet = occ?.pallet ?? null;
     const isSelected = Boolean(pallet && pallet.pallet_id === selectedPalletId);
+    const isDueHere = Boolean(
+      pallet &&
+        highlightDueForIcao &&
+        pallet.destination_icao.toUpperCase() === highlightDueForIcao.toUpperCase(),
+    );
 
     if (!pallet) {
       return (
@@ -415,10 +444,14 @@ function VerticalDeckPreview({
         key={slotCode}
         type="button"
         data-testid={`deck-slot-${slotCode}`}
+        data-due={isDueHere ? "true" : "false"}
         onClick={() => onSelectPallet?.(pallet)}
         className={cn(
-          "flex min-h-[74px] w-full items-center gap-3 rounded-xl border p-2.5 text-left transition-all hover:border-primary/60",
-          getTierStyle(pallet.id_prefix),
+          "flex min-h-[74px] w-full items-center gap-3 rounded-xl p-2.5 text-left transition-all hover:border-primary/60",
+          isDueHere
+            ? "border-2 border-[var(--cargo-due-border)] bg-[var(--cargo-due-bg)] text-[var(--cargo-due-fg)] ring-2 ring-[var(--cargo-due-border)]/45 shadow-sm"
+            : cn("border", getTierStyle(pallet.id_prefix)),
+          dimNonDue && !isDueHere && "opacity-55 hover:opacity-100",
           isSelected && "ring-2 ring-primary shadow-sm",
         )}
       >
@@ -437,6 +470,11 @@ function VerticalDeckPreview({
             <span className="truncate text-[10px] font-semibold uppercase opacity-85">
               {pallet.tier_name}
             </span>
+            {isDueHere && (
+              <span className="rounded bg-[var(--cargo-due-border)] px-1.5 py-0 font-mono text-[9px] font-black text-white uppercase">
+                DUE
+              </span>
+            )}
             {(pallet.is_dangerous_goods || pallet.effective_deck_rule === "MAIN_ONLY") && (
               <span className="rounded bg-destructive/15 px-1 py-0 font-mono text-[9px] font-bold text-destructive">
                 {pallet.is_dangerous_goods ? "DG" : "MAIN"}
@@ -528,6 +566,8 @@ export default function B77FDeckMap({
   compact = false,
   viewMode: controlledViewMode,
   onViewModeChange,
+  highlightDueForIcao,
+  dimNonDue = false,
   className,
 }: B77FDeckMapProps) {
   const [internalViewMode, setInternalViewMode] = React.useState<DeckViewMode>(
@@ -571,6 +611,9 @@ export default function B77FDeckMap({
 
   const maxPayloadKg = Math.max(1, deck.max_payload_kg || 102000);
   const payloadPercent = Math.min(100, Math.round((deck.total_weight_kg / maxPayloadKg) * 100));
+  const normalizedDueIcao = highlightDueForIcao?.trim().toUpperCase() || "";
+  const isPalletDueHere = (pallet: CargoPalletOut | null | undefined): boolean =>
+    Boolean(pallet && normalizedDueIcao && pallet.destination_icao.toUpperCase() === normalizedDueIcao);
 
   const destinationBreakdown = React.useMemo(() => {
     const counts = new Map<string, number>();
@@ -590,8 +633,9 @@ export default function B77FDeckMap({
   );
   const tailSlotCode = mainSlots[26] ?? null;
 
-  const lowerFwdSlots = lowerSlots.slice(0, 6);
-  const lowerAftSlots = lowerSlots.slice(6, 10);
+  const lowerFwdSlots = lowerSlots.slice(0, 5);
+  const lowerAftSlots = lowerSlots.slice(5, 10);
+  const [activeDeck, setActiveDeck] = React.useState<"MAIN" | "LOWER">("MAIN");
 
   const getBlockedReason = (slotCode: string): string | null => {
     if (!draggingPallet) return null;
@@ -981,6 +1025,8 @@ export default function B77FDeckMap({
               lowerSlots={lowerSlots}
               slotOccupancy={slotOccupancy}
               selectedPalletId={selectedPalletId}
+              highlightDueForIcao={highlightDueForIcao}
+              dimNonDue={dimNonDue}
               onSelectPallet={onSelectPallet}
             />
           ) : (
@@ -1013,8 +1059,40 @@ export default function B77FDeckMap({
                 </div>
               ) : null}
 
+              {/* Deck switcher + Split: full nose-to-tail plane fits without scroll */}
+              {(isCompactLayout || isEnlarged) && (
+                <div className="mb-1 flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    data-testid="deck-tab-main"
+                    onClick={() => setActiveDeck("MAIN")}
+                    className={cn(
+                      "rounded-md border px-2.5 py-0.5 font-mono text-[10px] font-bold tracking-wider uppercase transition-colors",
+                      activeDeck === "MAIN"
+                        ? "border-primary bg-primary text-primary-foreground"
+                        : "border-border bg-background/60 text-muted-foreground hover:text-foreground",
+                    )}
+                  >
+                    Main Deck ({mainSlots.length})
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="deck-tab-lower"
+                    onClick={() => setActiveDeck("LOWER")}
+                    className={cn(
+                      "rounded-md border px-2.5 py-0.5 font-mono text-[10px] font-bold tracking-wider uppercase transition-colors",
+                      activeDeck === "LOWER"
+                        ? "border-primary bg-primary text-primary-foreground"
+                        : "border-border bg-background/60 text-muted-foreground hover:text-foreground",
+                    )}
+                  >
+                    Lower Deck ({lowerSlots.length})
+                  </button>
+                </div>
+              )}
+
               {/* Split: full nose-to-tail plane fits without scroll; Zoom: enlarged scrollable plane inside the exact same box height */}
-              <div className={cn((isCompactLayout || isEnlarged) && "flex items-center gap-2")}>
+              <div className={cn((isCompactLayout || isEnlarged) && (activeDeck === "MAIN" ? "flex items-center gap-2" : "hidden"))}>
                 {(isCompactLayout || isEnlarged) && (
                   <span
                     aria-hidden="true"
@@ -1026,7 +1104,7 @@ export default function B77FDeckMap({
                 <div
                   className={cn(
                     isEnlarged
-                      ? "flex h-[168px] min-w-0 flex-1 items-center overflow-x-auto overflow-y-hidden"
+                      ? "flex min-w-0 flex-1 items-center overflow-x-auto overflow-y-hidden py-1"
                       : isCompactLayout
                         ? "flex min-w-0 flex-1 items-center justify-center"
                         : "w-full",
@@ -1036,23 +1114,19 @@ export default function B77FDeckMap({
                     className={cn(
                       "relative",
                       isEnlarged
-                        ? "min-w-[1440px] shrink-0"
+                        ? "min-w-[1260px] shrink-0"
                         : isCompactLayout
-                          ? "w-full max-w-[920px]"
+                          ? "w-full max-w-[960px]"
                           : "mx-auto w-full",
                     )}
                     style={{
-                      aspectRatio: "1648 / 280",
+                      aspectRatio: "352 / 63",
                       ...(isCompactLayout
-                        ? { width: "min(100%, clamp(740px, 148vh, 1080px))" }
+                        ? { width: "100%" }
                         : {}),
                     }}
                   >
-                    <img
-                src="/assets/cargo/b77f-blueprint.png"
-                alt="Boeing 777F Top-Down Blueprint"
-                className="pointer-events-none block h-full w-full select-none object-contain dark:invert-[0.92] dark:hue-rotate-180 dark:brightness-95 dark:contrast-115 dark:opacity-90"
-              />
+                    <B77FMainDeckHull />
 
               <div
                 className="absolute z-10 flex items-center gap-1"
@@ -1115,6 +1189,8 @@ export default function B77FDeckMap({
                           blockedReason={getBlockedReason(slotCode)}
                           hasActiveDrag={Boolean(draggingPallet)}
                           isArmedMode={isArmedMode}
+                          isDueHere={isPalletDueHere(occupant?.pallet)}
+                          dimWhenNotDue={dimNonDue}
                           enlarged={isEnlarged}
                           onSelect={onSelectPallet}
                           onDragStartPallet={handleDragStartPallet}
@@ -1150,6 +1226,8 @@ export default function B77FDeckMap({
                       blockedReason={getBlockedReason(tailSlotCode)}
                       hasActiveDrag={Boolean(draggingPallet)}
                       isArmedMode={isArmedMode}
+                      isDueHere={isPalletDueHere(slotOccupancy.get(tailSlotCode)?.pallet)}
+                      dimWhenNotDue={dimNonDue}
                       enlarged={isEnlarged || isCompactLayout}
                       onSelect={onSelectPallet}
                       onDragStartPallet={handleDragStartPallet}
@@ -1169,12 +1247,14 @@ export default function B77FDeckMap({
               {/* End blueprint flex row */}
               </div>
 
-            {/* Lower Deck Belly Hold (10 Slots: Forward 1-6 + Aft 7-10) */}
+            {/* Lower Deck Belly Hold — Top-down diagram B (BF 5 + BA 5) */}
             <div
               className={cn(
                 isCompactLayout || isEnlarged
-                  ? "flex items-center gap-2"
-                  : "mt-3 flex flex-col gap-1.5 pl-[12.6%]",
+                  ? activeDeck === "LOWER"
+                    ? "flex items-center gap-2 pt-0.5"
+                    : "hidden"
+                  : "mt-3 flex flex-col gap-1.5",
               )}
             >
               {isCompactLayout || isEnlarged ? (
@@ -1182,13 +1262,64 @@ export default function B77FDeckMap({
                   LD {lowerSlots.length}
                 </span>
               ) : (
-                <span className="text-[10.5px] font-bold tracking-wider text-muted-foreground uppercase">
-                  LOWER DECK BELLY HOLD ({lowerSlots.length} SLOTS · FORWARD 1–6 · AFT 7–10 · ANY ONLY)
-                </span>
+                <div className="flex flex-wrap items-center justify-between gap-2 pl-[12.6%]">
+                  <span className="text-[10.5px] font-bold tracking-wider text-muted-foreground uppercase">
+                    LOWER DECK BELLY HOLD ({lowerSlots.length} SLOTS &middot; BF 1–5 / BA 6–10 &middot; ANY ONLY)
+                  </span>
+                  {isDragMainOnly ? (
+                    <Badge
+                      data-testid="lower-deck-guard-badge"
+                      variant="stopped"
+                      className="gap-1.5 px-2.5 py-0.5 text-xs font-semibold"
+                    >
+                      <RiLockLine className="h-3.5 w-3.5" />
+                      <span>Locked for MAIN_ONLY</span>
+                    </Badge>
+                  ) : (
+                    <Badge
+                      data-testid="lower-deck-guard-badge"
+                      variant="airborne"
+                      className="gap-1.5 px-2.5 py-0.5 text-xs font-semibold"
+                    >
+                      <RiCheckLine className="h-3.5 w-3.5" />
+                      <span>Available for ANY_DECK</span>
+                    </Badge>
+                  )}
+                </div>
               )}
-              <div className={cn("flex items-center gap-2", isCompactLayout || isEnlarged ? "min-w-0 flex-1" : "flex-wrap gap-3")}>
-                <div className={cn("flex flex-1 items-center gap-1 rounded-lg border border-border bg-muted/60", isCompactLayout || isEnlarged ? "p-1" : "gap-1.5 p-1.5")}>
-                  <div className="grid flex-[6] grid-cols-6 gap-1.5">
+
+              <div
+                className={cn(
+                  isEnlarged
+                    ? "flex min-w-0 flex-1 items-center overflow-x-auto overflow-y-hidden py-1"
+                    : isCompactLayout
+                      ? "flex min-w-0 flex-1 items-center justify-center"
+                      : "w-full",
+                )}
+              >
+                <div
+                  className={cn(
+                    "relative",
+                    isEnlarged
+                      ? "min-w-[1260px] shrink-0"
+                      : isCompactLayout
+                        ? "w-full max-w-[960px]"
+                        : "mx-auto w-full",
+                  )}
+                  style={{
+                    aspectRatio: "352 / 63",
+                    ...(isCompactLayout
+                      ? { width: "100%" }
+                      : {}),
+                  }}
+                >
+                  <B77FLowerDeckHull />
+
+                  {/* Forward Lower Hold (BF: L1–L5) */}
+                  <div
+                    className="absolute z-10 grid grid-cols-5 gap-1"
+                    style={{ left: "14.1%", width: "24.1%", top: "28.5%", height: "38.5%" }}
+                  >
                     {(() => {
                       const hidden = new Set<string>();
                       return lowerFwdSlots.map((slotCode) => {
@@ -1219,6 +1350,8 @@ export default function B77FDeckMap({
                             blockedReason={getBlockedReason(slotCode)}
                             hasActiveDrag={Boolean(draggingPallet)}
                             isArmedMode={isArmedMode}
+                            isDueHere={isPalletDueHere(occupant?.pallet)}
+                            dimWhenNotDue={dimNonDue}
                             enlarged={isEnlarged}
                             onSelect={onSelectPallet}
                             onDragStartPallet={handleDragStartPallet}
@@ -1235,14 +1368,11 @@ export default function B77FDeckMap({
                     })()}
                   </div>
 
+                  {/* Aft Lower Hold (BA: L6–L10) */}
                   <div
-                    className="flex h-7 w-7 shrink-0 items-center justify-center border-x border-dashed border-border text-[9px] font-bold text-muted-foreground select-none"
-                    title="Center Wing Box"
+                    className="absolute z-10 grid grid-cols-5 gap-1"
+                    style={{ left: "49.4%", width: "23.6%", top: "28.5%", height: "38.5%" }}
                   >
-                    WB
-                  </div>
-
-                  <div className="grid flex-[4] grid-cols-4 gap-1.5">
                     {(() => {
                       const hidden = new Set<string>();
                       return lowerAftSlots.map((slotCode) => {
@@ -1273,6 +1403,8 @@ export default function B77FDeckMap({
                             blockedReason={getBlockedReason(slotCode)}
                             hasActiveDrag={Boolean(draggingPallet)}
                             isArmedMode={isArmedMode}
+                            isDueHere={isPalletDueHere(occupant?.pallet)}
+                            dimWhenNotDue={dimNonDue}
                             enlarged={isEnlarged}
                             onSelect={onSelectPallet}
                             onDragStartPallet={handleDragStartPallet}
@@ -1288,27 +1420,32 @@ export default function B77FDeckMap({
                       });
                     })()}
                   </div>
-                </div>
 
-                {isDragMainOnly ? (
-                  <Badge
-                    data-testid="lower-deck-guard-badge"
-                    variant="stopped"
-                    className="gap-1.5 px-2.5 py-1 text-xs font-semibold"
-                  >
-                    <RiLockLine className="h-3.5 w-3.5" />
-                    <span>Locked for MAIN_ONLY</span>
-                  </Badge>
-                ) : (
-                  <Badge
-                    data-testid="lower-deck-guard-badge"
-                    variant="airborne"
-                    className="gap-1.5 px-2.5 py-1 text-xs font-semibold"
-                  >
-                    <RiCheckLine className="h-3.5 w-3.5" />
-                    <span>Available for ANY_DECK</span>
-                  </Badge>
-                )}
+                  {/* Subtle inline lower-deck rule badge (bottom-right, clear of tail tip) */}
+                  {(isCompactLayout || isEnlarged) && (
+                    <div className="pointer-events-none absolute right-2 bottom-1 z-10">
+                      {isDragMainOnly ? (
+                        <Badge
+                          data-testid="lower-deck-guard-badge"
+                          variant="stopped"
+                          className="gap-1 px-2 py-0.5 text-[10px] font-semibold"
+                        >
+                          <RiLockLine className="h-3 w-3" />
+                          <span className="hidden lg:inline">MAIN_ONLY</span>
+                        </Badge>
+                      ) : (
+                        <Badge
+                          data-testid="lower-deck-guard-badge"
+                          variant="airborne"
+                          className="gap-1 px-2 py-0.5 text-[10px] font-semibold"
+                        >
+                          <RiCheckLine className="h-3 w-3" />
+                          <span className="hidden lg:inline">ANY_DECK</span>
+                        </Badge>
+                      )}
+                    </div>
+                  )}
+                </div>
               </div>
             </div>
             </div>

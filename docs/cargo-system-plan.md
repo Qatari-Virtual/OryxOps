@@ -156,7 +156,8 @@ See full specs in `docs/cargo-route-dispatch-spec.md` and `docs/cargo-pirep-and-
 The experiment starts with one fixed aircraft model: **Boeing 777F**.
 
 - **Main Deck:** `27` pallet slots — tall ceiling (`3.0 m`), required for `MAIN_ONLY` cargo (horses, cars, jet engines, heavy machinery, Dangerous Goods).
-- **Lower Deck (Belly):** `10` pallet slots — lower ceiling (`1.63 m`), `ANY` cargo only.
+- **Lower Deck (Belly):** `10` pallet slots — lower ceiling (`1.63 m`), `ANY` cargo only. Displayed top-down (diagram `B`) as **Forward Hold (`BF`: `LD-01`..`LD-05`)** + **unlabeled hatched wingbox divider** + **Aft Hold (`BA`: `LD-06`..`LD-10`)**.
+- **Airframe Blueprints:** Official Boeing 777-200LR/-300ER/-F ACAP Rev G (p. 19) CAD vectors in `frontend/public/airframes/` (`B77F.svg`, `B77F-fuselage.svg`, `B77F-lower-fuselage.svg`).
 - **Total:** `37` pallet slots | `~100,000–102,000 kg` max payload.
 
 More aircraft types (other freighters or passenger belly cargo) can be added later simply by inserting a new row in the aircraft profiles table.
