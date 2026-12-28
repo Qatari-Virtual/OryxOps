@@ -202,6 +202,7 @@ export default function App() {
 
           {/* Admin Routes - Requires Admin Permission or Executive Callsign */}
           <Route path="/admin" element={<AdminRoute><Admin /></AdminRoute>} />
+          <Route path="/admin/infinite-flight" element={<Navigate to="/admin/settings" replace />} />
           <Route path="/admin/track" element={<StaffRoute><LiveTracker /></StaffRoute>} />
           <Route path="/admin/pilots" element={<AdminRoute><AdminPilots /></AdminRoute>} />
           <Route path="/admin/crew-roster" element={<Navigate to="/admin/pilots" replace />} />

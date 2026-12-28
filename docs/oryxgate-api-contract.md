@@ -565,3 +565,15 @@ Returns the health and validity status of all signed-in organization admin token
   }
 }
 ```
+
+## Infinite Flight admin logins (`TASK-7.18`)
+
+OryxOps' token must be listed in OryxGate's `IF_LOGIN_API_TOKENS` (OryxGate `GATE-9`).
+
+| OryxOps (admins only) | OryxGate |
+| :--- | :--- |
+| `GET /api/v1/admin/infinite-flight/status` | `GET /api/v1/auth/if/status` |
+| `POST /api/v1/admin/infinite-flight/login` | `GET /api/v1/auth/if/login?pilot_id=<signed-in admin>&redirect_uri=<IF_REDIRECT_URI>` |
+| `POST /api/v1/admin/infinite-flight/callback` | `GET /api/v1/auth/if/callback` |
+
+No token value passes through OryxOps.
