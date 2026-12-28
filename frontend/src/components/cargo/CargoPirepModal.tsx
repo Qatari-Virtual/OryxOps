@@ -1,5 +1,5 @@
 import * as React from "react";
-import { RiAlertLine, RiCheckLine, RiFileList3Line, RiPlaneLine } from "@remixicon/react";
+import { RiAlertLine, RiCheckLine, RiFileList3Line, RiLockLine, RiPlaneLine } from "@remixicon/react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -13,6 +13,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import {
+  useGetCargoManifestLandingCheckQuery,
   useGetCargoPirepSuggestionQuery,
   useSubmitCargoManifestPirepMutation,
 } from "@/store/api/cargoApi";
@@ -22,7 +23,7 @@ interface CargoPirepModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   manifestId: number;
-  onSubmitted?: (result: CargoPirepSubmitOut) => void;
+  onSubmitted?: (result: CargoPirepSubmitOut, landingFpm: number | null) => void;
 }
 
 function fmtMins(mins: number): string {
@@ -41,6 +42,9 @@ export function CargoPirepModal({
   const { data: suggestion, isFetching } = useGetCargoPirepSuggestionQuery(manifestId, {
     skip: !open || manifestId <= 0,
   });
+  const { data: landingCheck } = useGetCargoManifestLandingCheckQuery(manifestId, {
+    skip: !open || manifestId <= 0,
+  });
   const [submitPirep, { isLoading: isSubmitting }] = useSubmitCargoManifestPirepMutation();
 
   const [selectedFlightId, setSelectedFlightId] = React.useState<string | null>(null);
@@ -49,7 +53,16 @@ export function CargoPirepModal({
   const [hours, setHours] = React.useState("0");
   const [minutes, setMinutes] = React.useState("0");
   const [fuelUsed, setFuelUsed] = React.useState("0");
+  const [landingFpm, setLandingFpm] = React.useState("");
   const [errorMsg, setErrorMsg] = React.useState<string | null>(null);
+
+  const isLandingRateFromApi = typeof landingCheck?.landing_fpm === "number";
+
+  React.useEffect(() => {
+    if (isLandingRateFromApi && landingCheck?.landing_fpm != null) {
+      setLandingFpm(String(Math.round(Math.abs(landingCheck.landing_fpm))));
+    }
+  }, [isLandingRateFromApi, landingCheck?.landing_fpm]);
 
   const applyFlightOption = React.useCallback((fl: CargoRecentFlightOption) => {
     setSelectedFlightId(fl.flight_id);
@@ -108,6 +121,10 @@ export function CargoPirepModal({
       setErrorMsg("Date must use YYYY-MM-DD format.");
       return;
     }
+    const parsedFpm =
+      landingFpm.trim() !== ""
+        ? Math.round(Math.abs(Number.parseFloat(landingFpm)))
+        : null;
     try {
       const res = await submitPirep({
         manifestId,
@@ -116,7 +133,7 @@ export function CargoPirepModal({
         fuel_used: Number.parseFloat(fuelUsed || "0") || 0,
         flight_num: flightNum.trim().toUpperCase() || undefined,
       }).unwrap();
-      onSubmitted?.(res);
+      onSubmitted?.(res, Number.isFinite(parsedFpm) ? parsedFpm : null);
       onOpenChange(false);
     } catch (err) {
       const detail =
@@ -258,7 +275,7 @@ export function CargoPirepModal({
             </div>
           </div>
 
-          <div className="grid grid-cols-3 gap-3">
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
             <div className="space-y-1">
               <label htmlFor="pirep-hours" className="block text-xs font-semibold text-muted-foreground">
                 Hours
@@ -300,7 +317,49 @@ export function CargoPirepModal({
                 onChange={(e) => setFuelUsed(e.target.value)}
               />
             </div>
+            <div className="space-y-1">
+              <label
+                htmlFor="pirep-landing-fpm"
+                className="flex items-center justify-between gap-1 text-xs font-semibold text-muted-foreground"
+              >
+                <span>Landing (fpm)</span>
+                {isLandingRateFromApi && (
+                  <span
+                    className="inline-flex items-center gap-0.5 rounded bg-muted px-1 py-0.5 font-mono text-[9px] font-bold text-foreground"
+                    title="Auto-filled from telemetry and locked"
+                  >
+                    <RiLockLine className="h-2.5 w-2.5" aria-hidden="true" />
+                    API
+                  </span>
+                )}
+              </label>
+              <Input
+                id="pirep-landing-fpm"
+                data-testid="pirep-landing-fpm-input"
+                mono
+                type="number"
+                min={0}
+                max={2000}
+                placeholder="e.g. 180"
+                value={landingFpm}
+                readOnly={isLandingRateFromApi}
+                disabled={isLandingRateFromApi}
+                onChange={(e) => {
+                  if (!isLandingRateFromApi) setLandingFpm(e.target.value);
+                }}
+                className={cn(isLandingRateFromApi && "cursor-not-allowed opacity-80")}
+              />
+            </div>
           </div>
+
+          {typeof landingCheck?.governing_max_fpm === "number" && (
+            <p className="font-mono text-[10.5px] text-muted-foreground">
+              Max allowed landing rate for this cargo:{" "}
+              <span className="font-bold text-foreground">
+                -{Math.abs(landingCheck.governing_max_fpm)} fpm
+              </span>
+            </p>
+          )}
 
           {suggestion?.dual_pilot && totalMinutes > 0 && (
             <div className="rounded-lg border border-border bg-muted/25 px-3 py-2 text-[11px] text-muted-foreground">

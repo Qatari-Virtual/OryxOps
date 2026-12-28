@@ -27,6 +27,14 @@ import { ShimmerInput } from "@/components/kokonut/shimmer-input";
 import PaperManifestSheet from "@/components/cargo/PaperManifestSheet";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Progress } from "@/components/ui/progress";
@@ -573,6 +581,8 @@ export default function CargoFlightCenter() {
   }>({ briefing: null, simbriefUrl: null, flightawareUrl: null });
   const [copiedBriefing, setCopiedBriefing] = React.useState(false);
   const [pirepModalOpen, setPirepModalOpen] = React.useState(false);
+  const [flightResultOpen, setFlightResultOpen] = React.useState(false);
+  const [manualLandingFpm, setManualLandingFpm] = React.useState<number | null>(null);
   const [planOpen, setPlanOpen] = React.useState(false);
   const [nextLegDest, setNextLegDest] = React.useState("");
   const [nextLegHandoff, setNextLegHandoff] = React.useState(false);
@@ -581,7 +591,11 @@ export default function CargoFlightCenter() {
     manifestId,
     { skip: !validManifestId },
   );
-  const { data: liveLandingCheck } = useGetCargoManifestLandingCheckQuery(manifestId, {
+  const {
+    data: liveLandingCheck,
+    refetch: refetchLandingCheck,
+    isFetching: isLandingFetching,
+  } = useGetCargoManifestLandingCheckQuery(manifestId, {
     skip: !manifest || (manifest.status !== "IN_FLIGHT" && manifest.status !== "AWAITING_PIREP"),
   });
   const [planFutureLegs, { isLoading: isPlanningLegs }] = usePlanCargoFutureLegsMutation();
@@ -1014,14 +1028,44 @@ export default function CargoFlightCenter() {
           )}
 
           {isInFlightStage && isAssignedPilot && manifest.status === "AWAITING_PIREP" && (
-            <Badge
-              data-testid="awaiting-approval-card"
-              variant="tod"
-              className="h-8 gap-1.5 px-3 font-mono text-xs"
-            >
-              <RiAlertLine className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Waiting for Staff Approval</span>
-            </Badge>
+            <div className="flex items-center gap-1.5">
+              <Badge
+                data-testid="awaiting-approval-card"
+                variant="tod"
+                className="h-8 gap-1.5 px-3 font-mono text-xs"
+              >
+                <RiAlertLine className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>
+                  {manifest.departure_pirep_status === "APPROVED"
+                    ? "PIREP Approved"
+                    : manifest.departure_pirep_status === "REJECTED"
+                      ? "PIREP Rejected"
+                      : "Waiting for Staff Approval"}
+                </span>
+              </Badge>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                data-testid="refresh-pirep-status-btn"
+                onClick={async () => {
+                  const res = await refetchManifest();
+                  void refetchChain();
+                  void refetchLandingCheck();
+                  const latest = res.data;
+                  if (latest?.departure_pirep_status === "APPROVED") {
+                    setFlightResultOpen(true);
+                  }
+                }}
+                className="h-8 gap-1.5 px-2.5 text-xs"
+              >
+                <RiRefreshLine
+                  className={cn("h-3.5 w-3.5", isLandingFetching && "animate-spin")}
+                  aria-hidden="true"
+                />
+                <span>Refresh</span>
+              </Button>
+            </div>
           )}
 
           {isInFlightStage && isAssignedPilot && manifest.status !== "AWAITING_PIREP" && (
@@ -1042,7 +1086,8 @@ export default function CargoFlightCenter() {
         open={pirepModalOpen}
         onOpenChange={setPirepModalOpen}
         manifestId={manifest.id}
-        onSubmitted={(res) => {
+        onSubmitted={(res, submittedFpm) => {
+          setManualLandingFpm(submittedFpm);
           setStatusNotice(
             res.dual_pilot
               ? `Submitted PIREPs #${res.departure_pirep_id} (${res.p1_flight_time}) & #${res.arrival_pirep_id} (${res.p2_flight_time}).`
@@ -1050,8 +1095,131 @@ export default function CargoFlightCenter() {
           );
           void refetchManifest();
           void refetchChain();
+          void refetchLandingCheck();
+          setFlightResultOpen(true);
         }}
       />
+
+      {/* Flight Result Dialog (PIREP approval status + landing rate pass/fail) */}
+      <Dialog open={flightResultOpen} onOpenChange={setFlightResultOpen}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <RiPlaneLine className="h-4 w-4 text-primary" aria-hidden="true" />
+              <span>Flight Result</span>
+            </DialogTitle>
+            <DialogDescription>
+              {manifest.origin_icao} &rarr; {manifest.destination_icao} &middot; PIREP status and landing rate check.
+            </DialogDescription>
+          </DialogHeader>
+
+          {(() => {
+            const effectiveFpm =
+              typeof liveLandingCheck?.landing_fpm === "number"
+                ? Math.round(Math.abs(liveLandingCheck.landing_fpm))
+                : manualLandingFpm;
+            const maxFpm =
+              typeof liveLandingCheck?.governing_max_fpm === "number"
+                ? Math.abs(liveLandingCheck.governing_max_fpm)
+                : null;
+            const isPass =
+              liveLandingCheck?.status === "PASS" ||
+              liveLandingCheck?.status === "OK" ||
+              (effectiveFpm != null && maxFpm != null && effectiveFpm <= maxFpm);
+            const isFail =
+              liveLandingCheck?.status === "FAIL" ||
+              (effectiveFpm != null && maxFpm != null && effectiveFpm > maxFpm);
+            const pirepStatus = manifest.departure_pirep_status ?? "PENDING";
+
+            return (
+              <div className="space-y-3">
+                {/* PIREP Status Row */}
+                <div className="flex items-center justify-between rounded-xl border border-border bg-muted/30 px-3.5 py-2.5">
+                  <div>
+                    <p className="font-mono text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+                      PIREP Status
+                    </p>
+                    <p className="font-mono text-xs font-semibold text-foreground">
+                      {manifest.departure_pirep_id ? `#${manifest.departure_pirep_id}` : "Pending"}
+                      {manifest.arrival_pirep_id &&
+                      manifest.arrival_pirep_id !== manifest.departure_pirep_id
+                        ? ` · #${manifest.arrival_pirep_id}`
+                        : ""}
+                    </p>
+                  </div>
+                  <Badge
+                    variant={
+                      pirepStatus === "APPROVED"
+                        ? "airborne"
+                        : pirepStatus === "REJECTED"
+                          ? "stopped"
+                          : "tod"
+                    }
+                    className="font-mono text-[11px]"
+                  >
+                    {pirepStatus}
+                  </Badge>
+                </div>
+
+                {/* Landing Rate Result Row */}
+                <div
+                  className={cn(
+                    "flex items-center justify-between rounded-xl border px-3.5 py-3",
+                    isFail
+                      ? "border-destructive/40 bg-destructive/10"
+                      : isPass
+                        ? "border-emerald-500/40 bg-emerald-500/10"
+                        : "border-border bg-muted/30",
+                  )}
+                >
+                  <div>
+                    <p className="font-mono text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+                      Landing Rate
+                    </p>
+                    <p className="font-mono text-base font-bold text-foreground tabular-nums">
+                      {effectiveFpm != null ? `-${effectiveFpm} fpm` : "Not recorded"}
+                    </p>
+                    {maxFpm != null && (
+                      <p className="font-mono text-[10.5px] text-muted-foreground">
+                        Limit: -{maxFpm} fpm
+                      </p>
+                    )}
+                  </div>
+                  <Badge
+                    variant={isFail ? "stopped" : isPass ? "airborne" : "outline"}
+                    className="font-mono text-xs font-bold"
+                  >
+                    {isFail ? "FAILED" : isPass ? "PASSED" : "PENDING"}
+                  </Badge>
+                </div>
+              </div>
+            );
+          })()}
+
+          <DialogFooter className="gap-2 sm:justify-between">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                void refetchManifest();
+                void refetchChain();
+                void refetchLandingCheck();
+              }}
+              className="gap-1.5"
+            >
+              <RiRefreshLine
+                className={cn("h-3.5 w-3.5", isLandingFetching && "animate-spin")}
+                aria-hidden="true"
+              />
+              <span>Check Again</span>
+            </Button>
+            <Button type="button" size="sm" onClick={() => setFlightResultOpen(false)}>
+              Close
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       {/* Banners */}
       {errorBanner && (
