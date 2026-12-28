@@ -5,7 +5,7 @@ import { RiAlertLine, RiArrowDownSLine, RiArrowRightLine, RiCalendarScheduleLine
 import { PilotAvatar } from "@/components/ops/PilotAvatar";
 import { ShimmerInput } from "@/components/kokonut/shimmer-input";
 import { Airport } from "@/components/ops/Airport";
-import { LandingTimeline, Timeline, aircraftPhoto, flightPhases, formatDuration } from "@/components/ops/FlightAssignment";
+import { LandingTimeline, Timeline, aircraftPhoto, formatDuration, timeAhead } from "@/components/ops/FlightAssignment";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -44,17 +44,6 @@ const SCHEDULES_AHEAD = 6;
 /** Choices about creating schedules, which only staff are told about. */
 const STAFF_ONLY = new Set(["schedules", "scheduled"]);
 
-/** Milliseconds to the current flight's top of descent and arrival, both estimated as on the timeline. */
-function ahead(item: FleetAircraft): { tod: number; arrival: number } | null {
-  const flight = item.state === "flying" ? item.flights.find((option) => option.current) : undefined;
-  if (!flight || flight.durationSeconds === null || flight.progressPercent === null) return null;
-  const flown = (flight.progressPercent / 100) * flight.durationSeconds;
-  return {
-    tod: (flightPhases(flight.durationSeconds).topOfDescent * 60 - flown) * 1000,
-    arrival: (flight.durationSeconds - flown) * 1000,
-  };
-}
-
 const timeOf = (iso: string | null) => (iso === null ? null : Date.parse(iso));
 
 /** What each sort puts first: the lowest number. Null is for aircraft it does not apply to. */
@@ -63,13 +52,13 @@ const SORTS = {
   tod: {
     label: "Closest to TOD",
     value: (item: FleetAircraft) => {
-      const tod = ahead(item)?.tod;
+      const tod = timeAhead(item)?.tod;
       if (tod === undefined) return null;
       // Those past it come after every one still to reach it.
       return tod > 0 ? tod : Number.MAX_SAFE_INTEGER / 2 - tod;
     },
   },
-  arrival: { label: "Landing soonest", value: (item: FleetAircraft) => ahead(item)?.arrival ?? null },
+  arrival: { label: "Landing soonest", value: (item: FleetAircraft) => timeAhead(item)?.arrival ?? null },
   ground: { label: "Longest on ground", value: (item: FleetAircraft) => timeOf(item.groundSince) },
   takeoff: { label: "Takeoff due soonest", value: (item: FleetAircraft) => timeOf(item.takeoffDeadlineAt) },
   stopped: { label: "Longest stopped", value: (item: FleetAircraft) => timeOf(item.stoppedSince) },
@@ -189,7 +178,7 @@ function where(item: FleetAircraft): string {
 
 /** The time the list is sorted by, where the row does not already show it. */
 function coming(item: FleetAircraft, sort: Sort): string | null {
-  const times = sort === "tod" || sort === "arrival" ? ahead(item) : null;
+  const times = sort === "tod" || sort === "arrival" ? timeAhead(item) : null;
   if (!times) return null;
   if (sort === "arrival") return `Lands in ${span(times.arrival)}`;
   return times.tod > 0 ? `TOD in ${span(times.tod)}` : "Past TOD";

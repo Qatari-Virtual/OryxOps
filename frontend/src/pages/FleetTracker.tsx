@@ -19,7 +19,7 @@ import {
 
 import { AircraftGlyph, KIND_SIZE, aircraftKind } from "@/components/ops/AircraftGlyph";
 import { Airport } from "@/components/ops/Airport";
-import { aircraftPhoto, formatDuration, useNow } from "@/components/ops/FlightAssignment";
+import { aircraftPhoto, formatDuration, timeAhead, useNow } from "@/components/ops/FlightAssignment";
 import { PilotAvatar } from "@/components/ops/PilotAvatar";
 import { TrackerMap, type Focus, type Pin } from "@/components/ops/TrackerMap";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -349,14 +349,22 @@ function RegistrationLink({ registration }: { registration: string }) {
 }
 
 /** What the pilot has to do about a booking now, if anything. */
-function todo({ item, ahead, airborne }: Booking, now: number): string | null {
-  if (airborne) return item.state === "stopped" ? "Stopped at TOD, rejoin to land" : null;
+function todo({ item, ahead, airborne }: Booking, now: number): { text: string; urgent: boolean } | null {
+  if (airborne) {
+    if (item.state === "stopped") return { text: "Stopped at TOD, rejoin to land", urgent: true };
+    const tod = timeAhead(item)?.tod;
+    if (tod === undefined) return null;
+    return tod > 0
+      ? { text: `Take control in ${formatDuration(tod / 1000)}`, urgent: tod <= TAKE_CONTROL_SOON }
+      : { text: "At TOD, take control now", urgent: true };
+  }
   if (ahead.length > 0 || item.state !== "ground" || !item.takeoffDeadlineAt) return null;
   const left = Date.parse(item.takeoffDeadlineAt) - now;
-  return left > 0 ? `Take off within ${formatDuration(left / 1000)}` : "Takeoff window over";
+  return { text: left > 0 ? `Take off within ${formatDuration(left / 1000)}` : "Takeoff window over", urgent: true };
 }
 
 const WARNING = "text-amber-700 dark:text-amber-400";
+const TAKE_CONTROL_SOON = 30 * 60_000;
 
 function BookingCard({ booking, open, onToggle, onFocus }: { booking: Booking; open: boolean; onToggle: () => void; onFocus: () => void }) {
   const { item, ahead, mine, airborne, mismatch } = booking;
@@ -373,8 +381,8 @@ function BookingCard({ booking, open, onToggle, onFocus }: { booking: Booking; o
         <span className="whitespace-nowrap text-sm font-black tracking-tight">
           <RegistrationLink registration={item.registration} />
         </span>
-        <span className={cn("ml-auto text-right text-xs font-semibold", action ? WARNING : "text-muted-foreground")}>
-          {action ?? STATES[stateOf(item)]}
+        <span className={cn("ml-auto text-right text-xs font-semibold", action?.urgent ? WARNING : "text-muted-foreground")}>
+          {action?.text ?? STATES[stateOf(item)]}
         </span>
         {toggle}
       </article>
@@ -399,8 +407,8 @@ function BookingCard({ booking, open, onToggle, onFocus }: { booking: Booking; o
         </button>
         <span className="-mr-1.5 -mt-1 flex self-start">{toggle}</span>
       </div>
-      <p className={cn("mb-2 mt-3 text-sm font-extrabold", action && WARNING)}>
-        {action ??
+      <p className={cn("mb-2 mt-3 text-sm font-extrabold", action?.urgent && WARNING)}>
+        {action?.text ??
           (airborne
             ? "You are flying now"
             : ahead.length === 0
