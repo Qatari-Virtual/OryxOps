@@ -7,24 +7,34 @@
 
 ## 1. Web PIREP System (Mirrors `Oryxie` `fleet_pirep_cog.py` + `christmas_service.py`)
 
-### Operational Flow
+### Operational Flow (Updated — PIREP-Gated Arrival, Identical for `LIVE` & `VIRTUAL`)
 1. **Auto-Detect Flight Details (`GET /api/cargo/manifests/{manifest_id}/pirep-suggestion`)**
-   - Pre-fills `origin_icao`, `destination_icao`, `aircraft_type` (`B77F`), `flight_num` (`QTR8xxx`), `date` (UTC today), and `pilot_id` / optional `copilot_id`.
-   - Attempts to fetch the pilot's recent flights via **`OryxGate.get_pilot_flights()`** (matching origin/destination) to pre-fill flight duration (`HH:MM`). Always supports manual override when no match is returned.
+   - Pre-fills `origin_icao`, `destination_icao`, `aircraft_type` (`B77F`), **`flight_num` (`QC<callsign_digits> <registration>`, e.g. `QC002 A7-BFA`)**, `date` (UTC today), and `pilot_id` / optional `copilot_id`.
+   - **`LIVE` mode (`fleet.live_aircraft_id`):** calls IF PublicApi v3 **`GET /live/aircraft/{aircraftId}/flights`** (5-min in-memory TTL cache, matching `Oryxie` `fleet_pirep_cog.py`) to populate the ACARS-style **Recent Completed Flights** picker (`originIcao`, `destinationIcao`, `callsign`, `flightTimeMinutes`, UTC date).
+   - **`VIRTUAL` mode (or fallback):** calls IF PublicApi v3 **`GET /users/{userId}/flights`** (5-min in-memory TTL cache) returning `totalTime`, `fuelUsedKg`, and recent flights.
+   - Exact route matches are sorted first with a `MATCH` badge and auto-selected.
 2. **Submit PIREP (`POST /api/cargo/manifests/{manifest_id}/pirep`)**
    - Validates caller is assigned Captain (`departure_pilot_id`) or Co-Pilot (`arrival_pilot_id`).
    - Blocks duplicate submission when `departure_pirep_id` (or `arrival_pirep_id` for Pilot 2) is already linked.
+   - Always submits under CrewCenter's **`ROTW (or Events)`** aircraft (`aircraft_id = 11`).
+   - If OryxGate returns `pirep_id: null` after saving, `_resolve_pirep_id()` safely looks up the newest matching row in `pireps` (`pilotid`, `departure`, `arrival`).
    - **`LIVE` mode:** Allows dual-pilot submission with **50/50 duration split** (`split_duration_minutes`) — submitting Pilot 1 -> `departure_pirep_id` and Pilot 2 -> `arrival_pirep_id` via **`OryxGate.submit_pirep()`**.
    - **`VIRTUAL` mode:** Single pilot only (`arrival_pilot_id = departure_pilot_id`); submits via **`OryxGate.submit_pirep()`**.
    - Moves manifest status from `IN_FLIGHT` -> `AWAITING_PIREP`.
-3. **Approval Sync & Rejected Link Recovery**
-   - Reads `pireps.status` from the main DB (`0 = PENDING`, `1 = APPROVED`, `2 = REJECTED`) whenever fetching manifest/chain detail.
-   - If **`status == 2` (REJECTED)**, clears the stored `departure_pirep_id` / `arrival_pirep_id` link automatically so the pilot can fix details and re-file immediately inside the **File PIREP** modal!
+3. **Approval Sync, Bay Unlock & Rejected Link Recovery**
+   - `GET /api/cargo/manifests/{id}` and `GET /api/cargo/manifests/{id}/chain` call `sync_manifest_pirep_statuses()` on every load/refresh, reading `pireps.status` from the main DB (`0 = PENDING`, `1 = APPROVED`, `2 = REJECTED`).
+   - **`status == 1` (APPROVED):** moves the aircraft to `destination_icao` (`status = "CLAIMED"`), marks the manifest `COMPLETED`, and **keeps all cargo onboard** so the pilot opens **`Open Load / Unload Bay`** to visually unload arriving cargo and load the next leg.
+   - **`status == 2` (REJECTED):** clears the stored `departure_pirep_id` / `arrival_pirep_id` link automatically so the pilot can fix details and re-file immediately inside the **File PIREP** modal!
+4. **Live Hardest-Landing Check (`GET /api/cargo/manifests/{manifest_id}/landing-check`)**
+   - Read-only, non-persisted check derived from IF PublicApi v3 `landingStats[]` (5-min in-memory TTL cache, `429 Retry-After`).
+   - Go-arounds produce no `landingStats` entry; multiple landings (bounces/touch-and-go) select the **hardest** (`max |verticalSpeed| × 196.850394` fpm).
+   - Compares live against onboard cargo's strictest `max_landing_fpm` (`PASS` / `FAIL` / `OK` / `UNAVAILABLE`).
 
-### UI (`CargoPirepModal.tsx`)
-- Reusable modal opened from `/cargo/flights/:manifestId` during `IN_FLIGHT` / `AWAITING_PIREP`.
-- Shows route, callsign, aircraft, auto-detected duration (`hours` + `minutes`), date, optional fuel used, and dual-pilot split summary (`LIVE` only).
-- Live PIREP status pill (`Pending` / `Approved` / `Rejected — Re-file`) on both the active flight card and each Leg Stepper card.
+### UI (`CargoPirepModal.tsx`, `CargoFlightCenter.tsx`, `PaperManifestSheet.tsx`)
+- **`CargoFlightCenter.tsx`:** single clean Hero Header (big flags + `Origin → Destination` with city names, `LIVE`/`VIRTUAL`, status pill, `Open in SimBrief`, and **1 single `File PIREP` button** / `Waiting for Staff Approval` pill). Route Chain / FlightAware / Copy Briefing / premature `Confirm Arrival` form removed from `IN_FLIGHT`.
+- **`CargoFleet.tsx`:** `IN FLIGHT` cards display **`Open Dispatch →`** routing straight to `/cargo/flights/:manifestId`.
+- **`PaperManifestSheet.tsx`:** always-white paper **AIR CARGO MANIFEST** (light & dark mode via `.oryx-paper-sheet`), grouped by **Cargo Type** (no destination column, no raw pallet IDs), compact slot ranges (`MD 1–6`, `LD L1–L10`), NOTOC with strictest governing `max_landing_fpm` from DB, new `QRV_Cargo_Logo.webp`, and isolated `@media print` A4 PDF output.
+- **`CargoDispatch.tsx` / `WarehouseBayGrid.tsx`:** centered **`[FLAG] <City> Warehouse <ICAO>`** badge between left counts and right action button.
 - Zero Unicode emojis; `@remixicon/react` icons only.
 
 ---
@@ -64,8 +74,9 @@
 ## 4. API Endpoints
 | Endpoint | Purpose |
 | :--- | :--- |
-| `GET /api/cargo/manifests/{id}/pirep-suggestion` | Pre-fill PIREP details from manifest + `OryxGate` recent flights |
-| `POST /api/cargo/manifests/{id}/pirep` | Submit Cargo PIREP(s) via `OryxGate.submit_pirep()` (dual-pilot 50/50 split on `LIVE`) |
+| `GET /api/cargo/manifests/{id}/pirep-suggestion` | Pre-fill PIREP details (`LIVE` org aircraft log / `VIRTUAL` user logbook, 5-min TTL cache) |
+| `GET /api/cargo/manifests/{id}/landing-check` | Non-persisted hardest-landing check from IF v3 `landingStats[]` (5-min TTL cache) |
+| `POST /api/cargo/manifests/{id}/pirep` | Submit Cargo PIREP(s) via `OryxGate.submit_pirep()` (`aircraft_id=11`, dual-pilot 50/50 split on `LIVE`) |
 | `GET /api/cargo/manifests/{id}/chain` | Return all legs in the manifest's chain + synced CrewCenter PIREP statuses |
 | `POST /api/cargo/manifests/{id}/plan-legs` | Plan up to 2 future legs ahead (max 3 total; eager IF v3 schedules on `LIVE`) |
 | `POST /api/cargo/manifests/{id}/handoff` | Open/close a `PLANNED`/`LOADING` leg for another pilot to claim |

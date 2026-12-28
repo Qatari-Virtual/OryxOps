@@ -118,6 +118,7 @@ def serialize_pallet(pallet: CargoPallet) -> dict[str, Any]:
         "slots_required": pallet.slots_required,
         "effective_deck_rule": eff_rule,
         "notoc_code": tier.notoc_code or ("CAO" if pallet.is_dangerous_goods else None),
+        "max_landing_fpm": tier.max_landing_fpm,
         "is_q_prime": pallet.is_q_prime,
         "is_dangerous_goods": pallet.is_dangerous_goods,
         "status": pallet.status,

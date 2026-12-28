@@ -227,20 +227,26 @@ export function AirportLocationBadge({ icao }: { icao?: string }) {
   return (
     <span
       data-testid="toolbar-airport-badge"
-      className="inline-flex h-7 shrink-0 items-center gap-1.5 rounded-lg border border-primary/40 bg-primary/10 px-2.5 text-xs font-extrabold text-foreground shadow-xs"
+      className="inline-flex h-8 shrink-0 items-center gap-2 rounded-lg border-2 border-primary/50 bg-primary/12 px-3 text-sm font-extrabold text-foreground shadow-xs"
     >
       {flagUrl && !flagErr ? (
         <img
           src={flagUrl}
           alt={icao}
-          className="h-3.5 w-5 rounded-[2px] object-cover ring-1 ring-black/15"
+          className="h-4 w-6 rounded-[2px] object-cover ring-1 ring-black/20"
           onError={() => setFlagErr(true)}
         />
       ) : (
-        <RiMapPin2Line className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
+        <RiMapPin2Line className="h-4 w-4 text-primary" aria-hidden="true" />
       )}
-      {meta?.city && <span className="hidden sm:inline">{meta.city}</span>}
-      <span className="font-mono text-primary">{icao}</span>
+      {meta?.city && (
+        <span className="hidden tracking-tight sm:inline">
+          {meta.city} Warehouse
+        </span>
+      )}
+      <span className="rounded bg-primary px-1.5 py-0.5 font-mono text-xs font-extrabold tracking-wide text-primary-foreground">
+        {icao}
+      </span>
     </span>
   );
 }
@@ -651,10 +657,9 @@ export default function WarehouseBayGrid({
 
   return (
     <div className={cn("space-y-2 pb-2", className)}>
-      {/* Single ultra-slim bar: [flag] City · ICAO + Reserved / Available tabs + optional active hold chip + Auto-Pack */}
-      <div className="sticky top-0 z-10 flex items-center justify-between gap-2 rounded-xl border border-border bg-card/95 px-2 py-1 backdrop-blur-md">
+      {/* Single ultra-slim bar: Left = Reserved / Available, Center = [flag] City Warehouse ICAO, Right = Auto-Pack */}
+      <div className="sticky top-0 z-10 grid grid-cols-1 items-center gap-2 rounded-xl border border-border bg-card/95 px-2.5 py-1.5 backdrop-blur-md sm:grid-cols-[1fr_auto_1fr]">
         <div className="flex flex-wrap items-center gap-2">
-          <AirportLocationBadge icao={airportIcao} />
           <Tabs
             value={effectiveTab}
             onValueChange={(value) => setUserTab(value as StagingTab)}
@@ -690,16 +695,22 @@ export default function WarehouseBayGrid({
           )}
         </div>
 
-        <Button
-          type="button"
-          size="sm"
-          disabled={busy || filteredLoadableIds.length === 0 || !onAutoPack}
-          onClick={() => onAutoPack?.(filteredLoadableIds)}
-          className="h-7 shrink-0 gap-1.5 px-2.5 text-[11.5px]"
-        >
-          <RiMagicLine className="h-3.5 w-3.5" aria-hidden="true" />
-          <span>Auto-Pack</span>
-        </Button>
+        <div className="flex justify-center">
+          <AirportLocationBadge icao={airportIcao} />
+        </div>
+
+        <div className="flex justify-end">
+          <Button
+            type="button"
+            size="sm"
+            disabled={busy || filteredLoadableIds.length === 0 || !onAutoPack}
+            onClick={() => onAutoPack?.(filteredLoadableIds)}
+            className="h-7 shrink-0 gap-1.5 px-2.5 text-[11.5px]"
+          >
+            <RiMagicLine className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>Auto-Pack</span>
+          </Button>
+        </div>
       </div>
 
       {/* Tight Cargo Card Grid (minimal side dead space, more cards visible above the fold) */}

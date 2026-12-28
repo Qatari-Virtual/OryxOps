@@ -225,6 +225,7 @@ class CargoPalletOut(BaseModel):
     slots_required: int
     effective_deck_rule: DeckRule
     notoc_code: str | None = None
+    max_landing_fpm: int | None = None
     is_q_prime: bool
     is_dangerous_goods: bool
     status: PalletStatus
@@ -380,6 +381,17 @@ class CargoOpenLegOut(BaseModel):
     schedule_id: str
 
 
+class CargoRecentFlightOption(BaseModel):
+    flight_id: str
+    callsign: str | None = None
+    origin_icao: str | None = None
+    destination_icao: str | None = None
+    flight_date: str | None = None
+    duration_minutes: int | None = None
+    fuel_used_kg: float | None = None
+    matches_route: bool = False
+
+
 class CargoPirepSuggestionOut(BaseModel):
     manifest_id: int
     flight_num: str
@@ -388,17 +400,19 @@ class CargoPirepSuggestionOut(BaseModel):
     aircraft_icao: str
     flight_date: str
     suggested_minutes: int | None = None
+    suggested_fuel_kg: float | None = None
     dual_pilot: bool = False
     departure_pilot_id: int
     arrival_pilot_id: int
-    source: Literal["ORYXGATE", "MANUAL"] = "MANUAL"
+    source: Literal["ORYXGATE", "IF_V3", "MANUAL"] = "MANUAL"
+    recent_flights: list[CargoRecentFlightOption] = Field(default_factory=list)
 
 
 class CargoPirepSubmitRequest(BaseModel):
     total_minutes: int = Field(..., gt=0, le=24 * 60)
     flight_date: str = Field(..., min_length=10, max_length=10)
     fuel_used: float = Field(0.0, ge=0.0)
-    flight_num: str | None = Field(None, min_length=2, max_length=16)
+    flight_num: str | None = Field(None, min_length=2, max_length=32)
     multiplier: str | None = Field(None, max_length=16)
 
 
@@ -504,3 +518,20 @@ class CargoCleanupRunOut(BaseModel):
     pallets_expired: int
     claims_auto_released: int
     old_pallets_deleted: int
+
+
+class CargoLandingCheckOut(BaseModel):
+    """Live, non-persisted landing check derived from IF PublicApi v3 landingStats."""
+
+    manifest_id: int
+    available: bool
+    landing_fpm: int | None = None
+    landing_count: int = 0
+    max_g_force: float | None = None
+    governing_max_fpm: int | None = None
+    status: Literal["PASS", "FAIL", "OK", "UNAVAILABLE"] = "UNAVAILABLE"
+    flight_id: str | None = None
+    origin_icao: str | None = None
+    destination_icao: str | None = None
+    timestamp: str | None = None
+    selection_rule: str = "HARDEST"

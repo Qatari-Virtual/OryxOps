@@ -57,8 +57,22 @@ async def suggest_pirep_details(
         await db.execute(select(CargoFleet).where(CargoFleet.id == manifest.fleet_id))
     ).scalar_one()
 
+    import re
+
     aircraft_icao = fleet.profile.type_icao if fleet.profile else "B77F"
     flight_num = default_cargo_callsign(manifest.id)
+    try:
+        from app.models.live_models import Pilot
+
+        caller_row = (
+            await main_db.execute(select(Pilot).where(Pilot.id == caller_pilot_id))
+        ).scalar_one_or_none()
+        raw_cs = str(getattr(caller_row, "callsign", "") or "").strip().upper()
+        digits = re.sub(r"\D+", "", raw_cs)
+        if digits and getattr(fleet, "registration", None):
+            flight_num = f"QC{digits} {fleet.registration.upper()}"
+    except Exception:
+        pass
     today_utc = datetime.now(timezone.utc).strftime("%Y-%m-%d")
     dual_pilot = (
         manifest.mode == "LIVE"
@@ -66,31 +80,118 @@ async def suggest_pirep_details(
     )
 
     suggested_minutes: int | None = None
+    suggested_fuel_kg: float | None = None
     suggested_date = today_utc
     source = "MANUAL"
+    recent_flights: list[dict[str, Any]] = []
 
-    if oryxgate is not None:
-        try:
-            from app.models.live_models import Pilot
+    try:
+        from app.models.live_models import Pilot
+        from app.services.if_live_client import IFTokenManager
 
-            pilot_row = (
-                await main_db.execute(select(Pilot).where(Pilot.id == caller_pilot_id))
-            ).scalar_one_or_none()
-            if_uid = str(pilot_row.ifuserid).strip() if (pilot_row and pilot_row.ifuserid) else ""
-            if if_uid:
-                flights_data = await oryxgate.get_pilot_flights(if_uid, limit=15)
-                flights = getattr(flights_data, "flights", None) or []
-                for fl in flights:
-                    orig = str(getattr(fl, "origin_airport", "") or getattr(fl, "origin", "") or "").upper()
-                    dest = str(getattr(fl, "destination_airport", "") or getattr(fl, "destination", "") or "").upper()
-                    if orig == manifest.origin_icao.upper() and dest == manifest.destination_icao.upper():
-                        dur = getattr(fl, "total_time", None) or getattr(fl, "duration_minutes", None)
-                        if isinstance(dur, (int, float)) and dur > 0:
-                            suggested_minutes = int(round(dur))
-                            source = "ORYXGATE"
-                            break
-        except Exception as exc:
-            logger.debug("OryxGate flight suggestion unavailable for manifest %s: %s", manifest_id, exc)
+        pilot_row = (
+            await main_db.execute(select(Pilot).where(Pilot.id == caller_pilot_id))
+        ).scalar_one_or_none()
+        if_uid = str(pilot_row.ifuserid).strip() if (pilot_row and pilot_row.ifuserid) else ""
+
+        target_orig = manifest.origin_icao.upper()
+        target_dest = manifest.destination_icao.upper()
+        parsed_options: list[dict[str, Any]] = []
+
+        # 1. LIVE mode: match Oryxie (`fleet_pirep_cog.py`) via org aircraft flight log
+        live_ac_id = str(getattr(fleet, "live_aircraft_id", "") or "").strip()
+        if manifest.mode == "LIVE" and live_ac_id:
+            if_client = await IFTokenManager().get_any_admin_client(main_db)
+            async with if_client:
+                ac_flights = await if_client.list_aircraft_flights(live_ac_id, page=1, page_size=10)
+
+            for fl in ac_flights:
+                if not isinstance(fl, dict):
+                    continue
+                # status: 0=Active, 1=Completed, 2=Cancelled
+                if fl.get("status") not in (1, "1", "Completed", None):
+                    continue
+                fo = str(fl.get("originIcao") or "").upper() or None
+                fd = str(fl.get("destinationIcao") or "").upper() or None
+                raw_time = fl.get("flightTimeMinutes")
+                dur_mins = (
+                    int(round(float(raw_time)))
+                    if isinstance(raw_time, (int, float)) and float(raw_time) > 0
+                    else None
+                )
+                raw_ts = str(fl.get("actualDepartureUtc") or fl.get("actualArrivalUtc") or "")
+                fdate = raw_ts[:10] if len(raw_ts) >= 10 else today_utc
+                matches = bool(fo and fd and fo == target_orig and fd == target_dest)
+
+                parsed_options.append(
+                    {
+                        "flight_id": str(fl.get("id") or ""),
+                        "callsign": str(fl.get("callsign") or "") or None,
+                        "origin_icao": fo,
+                        "destination_icao": fd,
+                        "flight_date": fdate,
+                        "duration_minutes": dur_mins,
+                        "fuel_used_kg": None,
+                        "matches_route": matches,
+                    }
+                )
+
+        # 2. VIRTUAL mode (or fallback when no live_aircraft_id): user flight logbook
+        elif if_uid:
+            if_client = await IFTokenManager().get_any_admin_client(main_db)
+            async with if_client:
+                raw_flights = await if_client.get_user_flights(if_uid, page=1)
+
+            for fl in raw_flights[:10]:
+                if not isinstance(fl, dict):
+                    continue
+                fo = str(fl.get("originAirport") or "").upper() or None
+                fd = str(fl.get("destinationAirport") or "").upper() or None
+                raw_time = fl.get("totalTime")
+                dur_mins = (
+                    int(round(float(raw_time)))
+                    if isinstance(raw_time, (int, float)) and float(raw_time) > 0
+                    else None
+                )
+                raw_fuel = fl.get("fuelUsedKg")
+                fuel_kg = (
+                    round(float(raw_fuel), 1)
+                    if isinstance(raw_fuel, (int, float)) and float(raw_fuel) >= 0
+                    else None
+                )
+                raw_created = str(fl.get("created") or "")
+                fdate = raw_created[:10] if len(raw_created) >= 10 else today_utc
+                matches = bool(fo and fd and fo == target_orig and fd == target_dest)
+
+                parsed_options.append(
+                    {
+                        "flight_id": str(fl.get("id") or ""),
+                        "callsign": str(fl.get("callsign") or "") or None,
+                        "origin_icao": fo,
+                        "destination_icao": fd,
+                        "flight_date": fdate,
+                        "duration_minutes": dur_mins,
+                        "fuel_used_kg": fuel_kg,
+                        "matches_route": matches,
+                    }
+                )
+
+        if parsed_options:
+            # Sort exact route matches first, then preserve newest-first order
+            parsed_options.sort(key=lambda item: (0 if item["matches_route"] else 1))
+            recent_flights = parsed_options[:5]
+
+            exact = next(
+                (item for item in recent_flights if item["matches_route"] and item["duration_minutes"]),
+                None,
+            )
+            if exact is not None:
+                suggested_minutes = exact["duration_minutes"]
+                suggested_fuel_kg = exact["fuel_used_kg"]
+                suggested_date = exact["flight_date"] or today_utc
+                source = "IF_V3"
+    except Exception as exc:
+        logger.debug("IF v3 flight suggestion unavailable for manifest %s: %s", manifest_id, exc)
 
     return {
         "manifest_id": manifest.id,
@@ -100,10 +201,12 @@ async def suggest_pirep_details(
         "aircraft_icao": aircraft_icao,
         "flight_date": suggested_date,
         "suggested_minutes": suggested_minutes,
+        "suggested_fuel_kg": suggested_fuel_kg,
         "dual_pilot": dual_pilot,
         "departure_pilot_id": manifest.departure_pilot_id,
         "arrival_pilot_id": manifest.arrival_pilot_id,
         "source": source,
+        "recent_flights": recent_flights,
     }
 
 
@@ -118,6 +221,7 @@ async def submit_cargo_pirep(
     fuel_used: float = 0.0,
     flight_num: str | None = None,
     multiplier: str | None = None,
+    main_db: AsyncSession | None = None,
 ) -> dict[str, Any]:
     """Submit CrewCenter PIREP(s) via OryxGate and link IDs onto the Cargo manifest."""
     if total_minutes <= 0:
@@ -155,25 +259,52 @@ async def submit_cargo_pirep(
     ).scalar_one()
     ac_icao = (fleet.profile.type_icao if fleet.profile else "B77F").upper()
 
-    try:
-        catalog = await oryxgate.get_aircraft_catalog()
-    except Exception as exc:
-        raise HTTPException(
-            status_code=502, detail=f"Could not fetch aircraft catalog from OryxGate: {exc}"
-        ) from exc
-
-    aircraft_id = catalog.get(ac_icao) or catalog.get("B77L") or catalog.get("B77F")
-    if not aircraft_id:
-        raise HTTPException(
-            status_code=400,
-            detail=f"Aircraft type '{ac_icao}' is not mapped in OryxGate aircraft catalog",
-        )
+    # Cargo PIREPs always submit under CrewCenter's "ROTW (or Events)" aircraft (id=11)
+    aircraft_id = 11
 
     clean_flt = (flight_num or default_cargo_callsign(manifest.id)).strip().upper()
     p1_mins, p2_mins = split_duration_minutes(total_minutes, dual_pilot=dual_pilot)
 
     submitted_dep_id = manifest.departure_pirep_id
     submitted_arr_id = manifest.arrival_pirep_id
+
+    logger.info(
+        "Submitting Cargo PIREP via OryxGate: manifest=%s pilot=%s flight_num=%r %s->%s time=%s date=%s aircraft_id=%s fuel=%s",
+        manifest.id,
+        manifest.departure_pilot_id,
+        clean_flt,
+        manifest.origin_icao.upper(),
+        manifest.destination_icao.upper(),
+        format_hhmm(p1_mins),
+        flight_date,
+        aircraft_id,
+        fuel_used,
+    )
+
+    async def _resolve_pirep_id(raw_id: Any, target_pilot_id: int) -> int | None:
+        if raw_id is not None and not isinstance(raw_id, bool):
+            try:
+                return int(raw_id)
+            except (TypeError, ValueError):
+                pass
+        if main_db is not None:
+            row = (
+                await main_db.execute(
+                    text(
+                        "SELECT id FROM pireps "
+                        "WHERE pilotid = :pid AND departure = :dep AND arrival = :arr "
+                        "ORDER BY id DESC LIMIT 1"
+                    ),
+                    {
+                        "pid": target_pilot_id,
+                        "dep": manifest.origin_icao.upper(),
+                        "arr": manifest.destination_icao.upper(),
+                    },
+                )
+            ).first()
+            if row is not None:
+                return int(row[0])
+        return None
 
     try:
         if submitted_dep_id is None:
@@ -188,7 +319,10 @@ async def submit_cargo_pirep(
                 fuel_used=max(0.0, float(fuel_used)),
                 multiplier=multiplier,
             )
-            submitted_dep_id = int(p1_res.pirep_id)
+            submitted_dep_id = await _resolve_pirep_id(
+                getattr(p1_res, "pirep_id", None),
+                manifest.departure_pilot_id,
+            )
 
         if dual_pilot and submitted_arr_id is None and p2_mins > 0:
             p2_res = await oryxgate.submit_pirep(
@@ -202,7 +336,10 @@ async def submit_cargo_pirep(
                 fuel_used=max(0.0, float(fuel_used)),
                 multiplier=multiplier,
             )
-            submitted_arr_id = int(p2_res.pirep_id)
+            submitted_arr_id = await _resolve_pirep_id(
+                getattr(p2_res, "pirep_id", None),
+                manifest.arrival_pilot_id,
+            )
     except HTTPException:
         raise
     except Exception as exc:
@@ -285,7 +422,31 @@ async def sync_manifest_pirep_statuses(
                 m.arrival_pirep_id = None
                 dirty = True
 
+        # When staff approves the PIREP on an AWAITING_PIREP manifest, move the
+        # aircraft to the arrival airport and unlock the Load/Unload Bay while
+        # keeping all cargo onboard for visual unloading & next-leg loading.
+        if getattr(m, "status", None) == "AWAITING_PIREP":
+            dep_approved = entry["departure_pirep_status"] == "APPROVED"
+            arr_needed = arr_id is not None and int(arr_id) != int(dep_id or -1)
+            arr_approved = (not arr_needed) or entry["arrival_pirep_status"] == "APPROVED"
+            if dep_approved and arr_approved:
+                fleet = (
+                    await db.execute(select(CargoFleet).where(CargoFleet.id == m.fleet_id))
+                ).scalar_one_or_none()
+                if fleet is not None:
+                    fleet.current_icao = (m.destination_icao or fleet.current_icao).upper()
+                    fleet.status = "CLAIMED"
+                m.status = "COMPLETED"
+                if getattr(m, "arrived_at", None) is None:
+                    m.arrived_at = datetime.now(timezone.utc).replace(tzinfo=None)
+                dirty = True
+
     if dirty:
         await db.commit()
+        for m in manifests:
+            try:
+                await db.refresh(m)
+            except Exception:
+                pass
 
     return result_map

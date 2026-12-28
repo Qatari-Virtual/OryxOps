@@ -406,11 +406,16 @@ export default function CargoWarehouse() {
       {/* Top Page Header & List / Map Switch */}
       <header className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
         <div>
-          <div className="flex flex-wrap items-center gap-2.5">
-            <RiStackLine
-              size={26}
-              className="flex-shrink-0 text-primary"
-              aria-hidden="true"
+          <div className="flex flex-wrap items-center gap-3">
+            <img
+              src="/assets/cargo/QRV_Cargo_Logo.webp"
+              alt="Qatari Virtual Cargo"
+              className="h-10 w-auto shrink-0 object-contain dark:hidden"
+            />
+            <img
+              src="/assets/cargo/QRV_Cargo_Logo_White.webp"
+              alt="Qatari Virtual Cargo"
+              className="hidden h-10 w-auto shrink-0 object-contain dark:block"
             />
             <h1 className="text-2xl font-extrabold tracking-tight text-foreground sm:text-3xl">
               Global Warehouse

@@ -223,6 +223,25 @@ function ActiveCargoFlightCard({ frame }: { frame: CargoFleetOut }) {
   );
 }
 
+function InFlightDispatchButton({ fleetId }: { fleetId: number }) {
+  const navigate = useNavigate();
+  const { data: deck } = useGetCargoDeckQuery(fleetId);
+  const target = deck?.manifest?.id
+    ? `/cargo/flights/${deck.manifest.id}`
+    : `/cargo/dispatch/${fleetId}`;
+
+  return (
+    <Button
+      variant="secondary"
+      className="w-full gap-2"
+      onClick={() => navigate(target)}
+    >
+      <span>Open Dispatch</span>
+      <RiArrowRightLine size={16} aria-hidden="true" />
+    </Button>
+  );
+}
+
 export default function CargoFleet() {
   const navigate = useNavigate();
   const currentPilotId = useAppSelector((state) => state.auth.user?.id);
@@ -302,11 +321,16 @@ export default function CargoFleet() {
     <div className="mx-auto max-w-6xl space-y-6 px-4 py-8 sm:px-6">
       <header className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
         <div>
-          <div className="flex items-center gap-2.5">
-            <RiBox3Line
-              size={28}
-              className="flex-shrink-0 text-primary"
-              aria-hidden="true"
+          <div className="flex flex-wrap items-center gap-3">
+            <img
+              src="/assets/cargo/QRV_Cargo_Logo.webp"
+              alt="Qatari Virtual Cargo"
+              className="h-11 w-auto shrink-0 object-contain dark:hidden"
+            />
+            <img
+              src="/assets/cargo/QRV_Cargo_Logo_White.webp"
+              alt="Qatari Virtual Cargo"
+              className="hidden h-11 w-auto shrink-0 object-contain dark:block"
             />
             <h1 className="text-3xl font-extrabold tracking-tight text-foreground sm:text-4xl">
               Cargo Fleet
@@ -585,6 +609,8 @@ export default function CargoFleet() {
                       <span>Claim &amp; Load</span>
                       <RiArrowRightLine size={16} aria-hidden="true" />
                     </Button>
+                  ) : isMine && frame.status === "IN_FLIGHT" ? (
+                    <InFlightDispatchButton fleetId={frame.id} />
                   ) : isMine ? (
                     <Button
                       variant="secondary"

@@ -403,7 +403,7 @@ describe("CargoFlightCenter (TASK-C5.3)", () => {
     renderFlightCenter(42, "10");
 
     // 1. LOADING: Smart Route Selector + out-of-range lock + map arc + outcome preview
-    expect(await screen.findByText(/Manifest #10/i)).toBeInTheDocument();
+    expect((await screen.findAllByText(/OTHH/i)).length).toBeGreaterThanOrEqual(1);
     const kjfkBtn = await screen.findByTestId("route-option-KJFK");
     expect(kjfkBtn).toBeDisabled();
     expect(kjfkBtn).toHaveTextContent(/Out of range \(5,820 nm > 4,970 nm max\)/i);
@@ -416,17 +416,17 @@ describe("CargoFlightCenter (TASK-C5.3)", () => {
     expect(within(outcome).getByText("1 deliver")).toBeInTheDocument();
     expect(within(outcome).getByText("1 stay onboard / drop open")).toBeInTheDocument();
 
-    // 2. Clipboard real error handling + retry success with plural "2 pallets"
-    const copyBtn = screen.getByRole("button", { name: /Copy Payload for SimBrief/i });
+    // 2. Paper Manifest Copy Payload real error handling + retry success with plural "2 pallets"
+    const copyBtn = screen.getByRole("button", { name: /Copy Payload/i });
     fireEvent.click(copyBtn);
-    expect(await screen.findByText(/Could not write to clipboard automatically/i)).toBeInTheDocument();
+    expect(await screen.findByText(/Could not copy automatically/i)).toBeInTheDocument();
 
     fireEvent.click(copyBtn);
     await waitFor(() => {
       expect(writeTextMock).toHaveBeenLastCalledWith(
         expect.stringContaining("2 pallets"),
       );
-      expect(screen.getByText(/Copied Payload for SimBrief/i)).toBeInTheDocument();
+      expect(screen.getByText(/Copied Payload/i)).toBeInTheDocument();
     });
 
     // 3. Verify manual UUID input is gone and Callsign input is present; depart with LIVE co-pilot ID
@@ -448,39 +448,22 @@ describe("CargoFlightCenter (TASK-C5.3)", () => {
       });
     });
 
-    // 4. IN_FLIGHT: Pilot-friendly status badges (zero DB:/OryxGate:/Schedule UUID jargon) + Dispatch Links + Arrival Card
+    // 4. IN_FLIGHT: Single clean hero header (no Route Chain, no FlightAware, no Copy Briefing, exactly 1 File PIREP button)
     expect(await screen.findByTestId("live-status-badge")).toHaveTextContent(
       /AIRBORNE · QTR8102/i,
     );
     expect(screen.queryByText(/OryxGate:/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/DB:/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/Schedule ID:/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Route Chain/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Plan Next Leg/i)).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /FlightAware/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Copy Briefing/i })).not.toBeInTheDocument();
     expect(screen.getByRole("link", { name: /Open in SimBrief/i })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /FlightAware/i })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /Copy Briefing/i })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /Open Unload Bay/i })).toBeInTheDocument();
-
-    fireEvent.change(screen.getByLabelText(/Landing Rate \(fpm\)/i), {
-      target: { value: "-210" },
-    });
-    fireEvent.click(screen.getByLabelText("Carry over Qrlive1000001"));
-    fireEvent.click(screen.getByRole("button", { name: /Confirm Arrival/i }));
-
-    await waitFor(() => {
-      const completeCall = fetchCalls.find((c) => c.url.endsWith("/complete"));
-      expect(completeCall?.body).toEqual({
-        arrival_icao: "EBLG",
-        landing_fpm: -210,
-        carry_over_pallet_ids: ["Qrlive1000001"],
-      });
-    });
-
-    // 5. COMPLETED: Read-only post-flight summary with per-pallet landing checks
-    const summary = await screen.findByTestId("post-flight-summary");
-    expect(within(summary).getByText("DELIVERED")).toBeInTheDocument();
-    expect(within(summary).getByText("CARRIED_OVER")).toBeInTheDocument();
-    expect(within(summary).getByText("PASS")).toBeInTheDocument();
-    expect(within(summary).getByText("FAIL")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Confirm Arrival/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Open Unload Bay/i })).not.toBeInTheDocument();
+    expect(screen.queryByText(/Keep Onboard for Next Leg/i)).not.toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: /File PIREP/i })).toHaveLength(1);
   });
 
   it("hides Confirm Dispatch & Depart button when viewed by co-pilot instead of departure pilot", async () => {

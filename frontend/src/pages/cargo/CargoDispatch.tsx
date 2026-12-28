@@ -938,10 +938,9 @@ export default function CargoDispatch() {
             </div>
           )}
 
-          {/* Middle Unload Toolbar */}
-          <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-card px-2.5 py-1.5">
+          {/* Middle Unload Toolbar: Left = Deliver / Onboard, Center = [flag] City Warehouse ICAO, Right = Action */}
+          <div className="grid shrink-0 grid-cols-1 items-center gap-2 rounded-xl border border-border bg-card px-2.5 py-1.5 sm:grid-cols-[1fr_auto_1fr]">
             <div className="flex flex-wrap items-center gap-2">
-              <AirportLocationBadge icao={currentAirportIcao} />
               <Badge variant="airborne" className="font-mono text-[11px] font-bold">
                 Deliver ({deliveredPallets.length})
               </Badge>
@@ -950,7 +949,11 @@ export default function CargoDispatch() {
               </Badge>
             </div>
 
-            <div className="flex items-center gap-1.5">
+            <div className="flex justify-center">
+              <AirportLocationBadge icao={currentAirportIcao} />
+            </div>
+
+            <div className="flex items-center justify-end gap-1.5">
               {isInFlight && manifest ? (
                 <Button
                   type="button"
