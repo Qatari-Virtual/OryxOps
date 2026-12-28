@@ -354,6 +354,8 @@ export const cargoApi = oryxOpsApi.injectEndpoints({
       invalidatesTags: (_result, _err, { manifestId }) => [
         { type: "CargoManifest", id: manifestId },
         { type: "CargoManifest", id: `CHAIN-${manifestId}` },
+        { type: "CargoFleet", id: "LIST" },
+        { type: "CargoDeck" },
       ],
     }),
   }),

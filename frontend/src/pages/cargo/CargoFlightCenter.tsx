@@ -68,7 +68,8 @@ import {
   usePlanCargoFutureLegsMutation,
   useToggleCargoLegHandoffMutation,
 } from "@/store/api/cargoApi";
-import { useAppSelector } from "@/store/hooks";
+import { oryxOpsApi } from "@/store/api/oryxOpsApi";
+import { useAppDispatch, useAppSelector } from "@/store/hooks";
 import type {
   CargoLiveStatusOut,
   CargoPalletOut,
@@ -537,6 +538,7 @@ function RouteOptionCard({ option, selected, onSelect }: RouteOptionCardProps) {
 export default function CargoFlightCenter() {
   const { manifestId: manifestIdParam } = useParams<{ manifestId: string }>();
   const navigate = useNavigate();
+  const dispatch = useAppDispatch();
   const currentUser = useAppSelector((state) => state.auth.user);
 
   const manifestId = Number(manifestIdParam);
@@ -591,6 +593,26 @@ export default function CargoFlightCenter() {
     manifestId,
     { skip: !validManifestId },
   );
+  const invalidateAfterApproval = React.useCallback(() => {
+    dispatch(
+      oryxOpsApi.util.invalidateTags([
+        { type: "CargoFleet", id: "LIST" },
+        { type: "CargoDeck", id: fleetId },
+        { type: "CargoWarehouse", id: "LIST" },
+      ]),
+    );
+    if (fleetId > 0) void refetchDeck();
+  }, [dispatch, fleetId, refetchDeck]);
+
+  React.useEffect(() => {
+    if (
+      manifest?.status === "COMPLETED" ||
+      manifest?.departure_pirep_status === "APPROVED"
+    ) {
+      invalidateAfterApproval();
+    }
+  }, [manifest?.status, manifest?.departure_pirep_status, invalidateAfterApproval]);
+
   const {
     data: liveLandingCheck,
     refetch: refetchLandingCheck,
@@ -1071,6 +1093,7 @@ export default function CargoFlightCenter() {
                   void refetchLandingCheck();
                   const latest = res.data;
                   if (latest?.departure_pirep_status === "APPROVED") {
+                    invalidateAfterApproval();
                     setFlightResultOpen(true);
                   } else if (latest?.departure_pirep_status === "REJECTED") {
                     setStatusNotice(
@@ -1197,7 +1220,7 @@ export default function CargoFlightCenter() {
                     isFail
                       ? "border-destructive/40 bg-destructive/10"
                       : isPass
-                        ? "border-emerald-500/40 bg-emerald-500/10"
+                        ? "border-[var(--status-approved-border)] bg-[var(--status-approved-bg)]"
                         : "border-border bg-muted/30",
                   )}
                 >
@@ -1230,10 +1253,13 @@ export default function CargoFlightCenter() {
               type="button"
               variant="outline"
               size="sm"
-              onClick={() => {
-                void refetchManifest();
+              onClick={async () => {
+                const res = await refetchManifest();
                 void refetchChain();
                 void refetchLandingCheck();
+                if (res.data?.departure_pirep_status === "APPROVED") {
+                  invalidateAfterApproval();
+                }
               }}
               className="gap-1.5"
             >
@@ -1243,9 +1269,32 @@ export default function CargoFlightCenter() {
               />
               <span>Check Again</span>
             </Button>
-            <Button type="button" size="sm" onClick={() => setFlightResultOpen(false)}>
-              Close
-            </Button>
+            <div className="flex items-center gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setFlightResultOpen(false)}
+              >
+                Close
+              </Button>
+              {manifest.status === "COMPLETED" && (
+                <Button
+                  type="button"
+                  size="sm"
+                  data-testid="goto-unload-bay-btn"
+                  onClick={() => {
+                    invalidateAfterApproval();
+                    setFlightResultOpen(false);
+                    navigate(`/cargo/dispatch/${manifest.fleet_id}`);
+                  }}
+                  className="gap-1.5 bg-brand text-white hover:bg-brand-dark"
+                >
+                  <RiBox3Line className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Go to Unload Bay ({manifest.destination_icao})</span>
+                </Button>
+              )}
+            </div>
           </DialogFooter>
         </DialogContent>
       </Dialog>

@@ -62,8 +62,8 @@ export function B77FMainDeckHull({ className }: { className?: string }) {
  * - Uses the exact same closed Boeing 777F outer fuselage contour as `B77FMainDeckHull`
  *   so nose, body, and tail align pixel-for-pixel when toggling decks.
  * - Clean interior: `B` nose marker, Forward hold (`BF`, 5 slots: L1–L5), center hatched
- *   `WING BOX`, Aft hold (`BA`, 5 slots: L6–L10 with chamfered aft corners), and 2
- *   starboard lower cargo doors styled with `--cargo-door-*` tokens.
+ *   wingbox divider (unlabeled), Aft hold (`BA`, 5 slots: L6–L10 with chamfered aft corners),
+ *   and 2 starboard lower cargo doors styled with `--cargo-door-*` tokens.
  */
 export function B77FLowerDeckHull({ className }: { className?: string }) {
   return (
