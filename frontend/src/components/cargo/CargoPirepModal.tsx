@@ -56,7 +56,17 @@ export function CargoPirepModal({
   const [landingFpm, setLandingFpm] = React.useState("");
   const [errorMsg, setErrorMsg] = React.useState<string | null>(null);
 
-  const isLandingRateFromApi = typeof landingCheck?.landing_fpm === "number";
+  const recentFlights = suggestion?.recent_flights ?? [];
+  const selectedFlight = React.useMemo(
+    () => recentFlights.find((f) => f.flight_id === selectedFlightId) ?? null,
+    [recentFlights, selectedFlightId],
+  );
+  const hasRouteMismatch = Boolean(selectedFlight && !selectedFlight.matches_route);
+  const isRouteMatch = selectedFlight
+    ? Boolean(selectedFlight.matches_route)
+    : suggestion?.source === "IF_V3" || suggestion?.source === "ORYXGATE";
+  const isLandingRateFromApi =
+    isRouteMatch && typeof landingCheck?.landing_fpm === "number";
 
   React.useEffect(() => {
     if (isLandingRateFromApi && landingCheck?.landing_fpm != null) {
@@ -98,11 +108,7 @@ export function CargoPirepModal({
     setErrorMsg(null);
   }, [suggestion]);
 
-  const recentFlights = suggestion?.recent_flights ?? [];
-  const isAutoDetected =
-    suggestion?.source === "IF_V3" ||
-    suggestion?.source === "ORYXGATE" ||
-    Boolean(selectedFlightId);
+  const isAutoDetected = isRouteMatch;
 
   const totalMinutes =
     (Number.parseInt(hours || "0", 10) || 0) * 60 +
@@ -207,9 +213,13 @@ export function CargoPirepModal({
                             <span>
                               {fl.origin_icao ?? "—"} &rarr; {fl.destination_icao ?? "—"}
                             </span>
-                            {fl.matches_route && (
+                            {fl.matches_route ? (
                               <Badge variant="airborne" className="px-1.5 py-0 text-[9px]">
                                 MATCH
+                              </Badge>
+                            ) : (
+                              <Badge variant="stopped" className="px-1.5 py-0 text-[9px]">
+                                MISMATCH
                               </Badge>
                             )}
                           </div>
@@ -234,6 +244,20 @@ export function CargoPirepModal({
                   );
                 })}
               </div>
+            </div>
+          )}
+
+          {hasRouteMismatch && selectedFlight && suggestion && (
+            <div
+              role="alert"
+              className="flex items-center gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-700 dark:text-amber-300"
+            >
+              <RiAlertLine className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>
+                Selected flight ({selectedFlight.origin_icao ?? "—"} &rarr;{" "}
+                {selectedFlight.destination_icao ?? "—"}) does not match required route (
+                {suggestion.departure} &rarr; {suggestion.arrival}). Landing rate stays manual.
+              </span>
             </div>
           )}
 
@@ -352,14 +376,12 @@ export function CargoPirepModal({
             </div>
           </div>
 
-          {typeof landingCheck?.governing_max_fpm === "number" && (
-            <p className="font-mono text-[10.5px] text-muted-foreground">
-              Max allowed landing rate for this cargo:{" "}
-              <span className="font-bold text-foreground">
-                -{Math.abs(landingCheck.governing_max_fpm)} fpm
-              </span>
-            </p>
-          )}
+          <p className="font-mono text-[10.5px] text-muted-foreground">
+            Max allowed landing rate:{" "}
+            <span className="font-bold text-foreground">
+              -{Math.abs(landingCheck?.governing_max_fpm ?? 500)} fpm
+            </span>
+          </p>
 
           {suggestion?.dual_pilot && totalMinutes > 0 && (
             <div className="rounded-lg border border-border bg-muted/25 px-3 py-2 text-[11px] text-muted-foreground">

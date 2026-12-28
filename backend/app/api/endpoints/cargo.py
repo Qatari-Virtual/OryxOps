@@ -583,12 +583,13 @@ async def get_manifest_landing_check(
         .options(selectinload(CargoPallet.product))
         .where(CargoPallet.current_manifest_id == manifest.id)
     )
-    governing_max_fpm: int | None = None
+    # Universal law: max landing rate is 500 fpm; stricter cargo limits override lower.
+    DEFAULT_MAX_LANDING_FPM = 500
+    governing_max_fpm: int = DEFAULT_MAX_LANDING_FPM
     for p in pal_res.scalars().all():
         limit = p.product.max_landing_fpm if p.product else None
-        if isinstance(limit, int) and limit > 0:
-            if governing_max_fpm is None or limit < governing_max_fpm:
-                governing_max_fpm = limit
+        if isinstance(limit, int) and limit > 0 and limit < governing_max_fpm:
+            governing_max_fpm = limit
 
     target_pilot_id = manifest.arrival_pilot_id or manifest.departure_pilot_id
     pilot_row = (

@@ -1027,6 +1027,23 @@ export default function CargoFlightCenter() {
             </a>
           )}
 
+          {manifest.status === "COMPLETED" && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              data-testid="view-flight-result-btn"
+              onClick={() => {
+                void refetchLandingCheck();
+                setFlightResultOpen(true);
+              }}
+              className="h-8 gap-1.5 px-3 text-xs"
+            >
+              <RiCheckLine className="h-3.5 w-3.5 text-emerald-500" aria-hidden="true" />
+              <span>Flight Result</span>
+            </Button>
+          )}
+
           {isInFlightStage && isAssignedPilot && manifest.status === "AWAITING_PIREP" && (
             <div className="flex items-center gap-1.5">
               <Badge
@@ -1127,11 +1144,13 @@ export default function CargoFlightCenter() {
             const effectiveFpm =
               typeof liveLandingCheck?.landing_fpm === "number"
                 ? Math.round(Math.abs(liveLandingCheck.landing_fpm))
-                : manualLandingFpm;
+                : typeof manifest.landing_fpm === "number"
+                  ? Math.round(Math.abs(manifest.landing_fpm))
+                  : manualLandingFpm;
             const maxFpm =
               typeof liveLandingCheck?.governing_max_fpm === "number"
                 ? Math.abs(liveLandingCheck.governing_max_fpm)
-                : null;
+                : 500;
             const isPass =
               liveLandingCheck?.status === "PASS" ||
               liveLandingCheck?.status === "OK" ||
