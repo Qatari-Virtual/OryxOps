@@ -4,6 +4,7 @@ import { RiAlertLine, RiCheckLine, RiTimeLine } from "@remixicon/react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
+import RequestChart from "@/components/admin/RequestChart";
 import { cn } from "@/lib/utils";
 import {
   errorText,
@@ -81,9 +82,12 @@ export default function InfiniteFlightSection() {
             </p>
           )}
 
-          <Card className="flex flex-wrap gap-x-10 gap-y-3 p-4">
-            <Stat label="Working logins" value={`${data.valid_admins} of ${data.admins.length}`} />
-            <Stat label="Requests in the last minute" value={`${data.requests_last_minute} of ${data.effective_rpm_limit}`} />
+          <Card className="flex flex-col gap-4 p-4 sm:flex-row sm:gap-8">
+            <div className="flex flex-wrap gap-x-10 gap-y-3 sm:flex-col">
+              <Stat label="Working logins" value={`${data.valid_admins} of ${data.admins.length}`} />
+              <Stat label="Requests in the last minute" value={`${data.requests_last_minute} of ${data.effective_rpm_limit}`} />
+            </div>
+            <RequestChart limit={data.effective_rpm_limit} />
           </Card>
 
           <Card className="divide-y divide-border px-4">

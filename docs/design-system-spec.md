@@ -651,5 +651,6 @@ Admins only, linked in the sidebar as `Settings` (`RiSettings3Line`). `API Acces
 - **Section header:** `API Access`, with `Connect my account` when the signed-in admin has no login.
 - **Warning:** a rose alert when no login works.
 - **Totals:** working logins, and requests in the last minute against the combined limit.
+- **Request chart:** beside the totals (below them on phones). Bars in the primary colour, one per bucket, refreshed every minute. Ranges `30 min` (default), `1 hour`, `12 hours`, `24 hours`, `1 week`, `1 month`, `1 year`; longer ranges use bigger buckets. A dashed limit line on the per-minute ranges. Hover or tap a bar for its time and count; a hidden table carries the same numbers.
 - **One row per login:** callsign and name (`You` for yourself); `Connected`, `Login needed` (with OryxGate's reason) or `Waiting for login`, each with a Remix icon; cooldown, requests, token time and last update. `Sign in again` only on your own broken row. No disconnect.
 - **Callback (`/oauth/if-callback`):** sends the code once, says whether it worked, and links back.
