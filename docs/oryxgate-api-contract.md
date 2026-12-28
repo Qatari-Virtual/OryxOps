@@ -576,4 +576,6 @@ OryxOps' token must be listed in OryxGate's `IF_LOGIN_API_TOKENS` (OryxGate `GAT
 | `POST /api/v1/admin/infinite-flight/login` | `GET /api/v1/auth/if/login?pilot_id=<signed-in admin>&redirect_uri=<IF_REDIRECT_URI>` |
 | `POST /api/v1/admin/infinite-flight/callback` | `GET /api/v1/auth/if/callback` |
 
+`GET /api/v1/admin/infinite-flight/history?range=30m|1h|12h|24h|7d|30d|365d` proxies `GET /api/v1/auth/if/history`.
+
 No token value passes through OryxOps.
