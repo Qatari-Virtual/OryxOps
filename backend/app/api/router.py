@@ -1,6 +1,6 @@
 from fastapi import APIRouter
 
-from app.api import bookings as bookings_v1, fleet_ops, guards, telemetry
+from app.api import admin_if, bookings as bookings_v1, fleet_ops, guards, telemetry
 from app.api.endpoints import (
     admin,
     aircraft,
@@ -48,3 +48,4 @@ api_router.include_router(telemetry.router)
 api_router.include_router(fleet_ops.router)
 api_router.include_router(guards.router)
 api_router.include_router(bookings_v1.router)
+api_router.include_router(admin_if.router)
