@@ -749,10 +749,9 @@ export default function CargoDispatch() {
               const opened = await openCargoManifest(fleetId).unwrap();
               navigate(`/cargo/flights/${opened.id}`);
             } catch (err) {
-              setFeedbackBanner({
-                kind: "error",
-                text: extractApiError(err, "Could not open dispatch manifest."),
-              });
+              setErrorBanner(
+                formatDispatchError(err, "Could not open dispatch manifest."),
+              );
             }
           }}
           className="h-8 gap-1.5 px-3 text-xs font-semibold"

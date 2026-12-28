@@ -776,7 +776,6 @@ export default function CargoFlightCenter() {
   const canConfirmDepart =
     isLoadingStage &&
     isDeparturePilot &&
-    totalPalletsCount > 0 &&
     selectedDestIcao.length === 4 &&
     !isSelectedOrigin &&
     !isSelectedOutOfRange;
