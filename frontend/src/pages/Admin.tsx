@@ -1,5 +1,4 @@
 import { useEffect, useState, useMemo } from "react";
-import { Link } from "react-router-dom";
 import { useAppDispatch, useAppSelector } from "../store/hooks";
 import { canManageRates } from "../lib/access";
 import { useCurrency } from "../hooks/useCurrency";
@@ -778,8 +777,7 @@ export function SettingsTab() {
 
   return (
     <div className="space-y-6">
-      <h2 className="text-2xl font-bold text-brand">Settings</h2>
-
+      
       <div className="bg-white rounded-2xl border border-brand-border shadow-sm p-6">
         <div className="space-y-3">
           {settings.map((s) => {
@@ -884,7 +882,7 @@ export function SettingsTab() {
       {/* Infinite Flight Integration */}
       <div className="bg-white rounded-2xl border border-brand-border shadow-sm p-6">
         <div className="flex items-center justify-between mb-4">
-          <h3 className="text-xl font-bold text-brand">Infinite Flight Live</h3>
+          <h3 className="text-xl font-bold text-brand">Aircraft sync</h3>
           <span
             className={`text-xs font-bold px-3 py-1 rounded-full ${
               ifStatus?.connected
@@ -903,9 +901,6 @@ export function SettingsTab() {
         )}
 
         <div className="flex flex-wrap gap-3 mb-4">
-          <Link to="/admin/infinite-flight" className="px-4 py-2 rounded-xl border border-border font-medium">
-            Manage logins
-          </Link>
           {ifStatus?.connected && (
             <>
               <button

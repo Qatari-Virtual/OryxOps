@@ -46,8 +46,8 @@ export default function IFCallback() {
           <p className="text-sm text-muted-foreground">Signing in to Infinite Flight…</p>
         )}
         {(problem || result.isSuccess) && (
-          <Link to="/admin/infinite-flight" className={buttonVariants({ size: "sm" })}>
-            Back to logins
+          <Link to="/admin/settings" className={buttonVariants({ size: "sm" })}>
+            Back to Settings
           </Link>
         )}
       </Card>

@@ -29,7 +29,7 @@ async def _get_if_client(db: AsyncSession, pilot: Pilot) -> IFLiveClient:
     except Exception:
         raise HTTPException(
             status_code=401,
-            detail="IF token expired or revoked. Sign in again on the Infinite Flight admin page.",
+            detail="IF token expired or revoked. Sign in again under Settings.",
         )
     await client.open()
     return client
