@@ -448,34 +448,29 @@ describe("CargoFlightCenter (TASK-C5.3)", () => {
       });
     });
 
-    // 4. IN_FLIGHT: Separate DB status + OryxGate live badge + Dispatch Links Card + complete form
-    expect(await screen.findByTestId("oryxgate-live-badge")).toHaveTextContent(
-      /OryxGate: AIRBORNE · QTR8102/i,
+    // 4. IN_FLIGHT: Pilot-friendly status badges (zero DB:/OryxGate:/Schedule UUID jargon) + Dispatch Links + Arrival Card
+    expect(await screen.findByTestId("live-status-badge")).toHaveTextContent(
+      /AIRBORNE · QTR8102/i,
     );
-    expect(screen.getByText("DB: IN FLIGHT")).toBeInTheDocument();
+    expect(screen.queryByText(/OryxGate:/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/DB:/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Schedule ID:/i)).not.toBeInTheDocument();
     expect(screen.getByRole("link", { name: /Open in SimBrief/i })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /FlightAware/i })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Copy Briefing/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Open Unload Bay/i })).toBeInTheDocument();
 
     fireEvent.change(screen.getByLabelText(/Landing Rate \(fpm\)/i), {
       target: { value: "-210" },
     });
-    fireEvent.change(screen.getByLabelText(/Departure PIREP ID/i), {
-      target: { value: "9042" },
-    });
-    fireEvent.change(screen.getByLabelText(/Arrival PIREP ID/i), {
-      target: { value: "9048" },
-    });
     fireEvent.click(screen.getByLabelText("Carry over Qrlive1000001"));
-    fireEvent.click(screen.getByRole("button", { name: /Complete Flight & Unload/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Confirm Arrival/i }));
 
     await waitFor(() => {
       const completeCall = fetchCalls.find((c) => c.url.endsWith("/complete"));
       expect(completeCall?.body).toEqual({
         arrival_icao: "EBLG",
         landing_fpm: -210,
-        departure_pirep_id: 9042,
-        arrival_pirep_id: 9048,
         carry_over_pallet_ids: ["Qrlive1000001"],
       });
     });
@@ -540,7 +535,7 @@ describe("CargoFlightCenter (TASK-C5.3)", () => {
 
     expect(await screen.findByText(/Read-only view/i)).toBeInTheDocument();
     expect(
-      screen.queryByRole("button", { name: /Complete Flight & Unload/i }),
+      screen.queryByRole("button", { name: /Confirm Arrival/i }),
     ).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Load Bay/i })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Cargo Fleet/i })).toBeInTheDocument();

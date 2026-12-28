@@ -178,7 +178,7 @@ function ActiveCargoFlightCard({ frame }: { frame: CargoFleetOut }) {
             My Active Cargo Flight
           </span>
           <Badge variant="outline" className="font-mono text-[10px]">
-            {frame.registration} &middot; {manifest.schedule_id}
+            {frame.registration}
           </Badge>
           <Badge
             variant={manifest.status === "LOADING" ? "tod" : "airborne"}
@@ -316,7 +316,7 @@ export default function CargoFleet() {
             </Badge>
           </div>
           <p className="mt-1 text-sm text-muted-foreground">
-            Pick a ready <span className="font-mono">LIVE</span> (OryxGate) or{" "}
+            Pick a ready <span className="font-mono">LIVE</span> or{" "}
             <span className="font-mono">VIRTUAL</span> freighter to claim and load pallets.
           </p>
         </div>
@@ -558,7 +558,7 @@ export default function CargoFleet() {
                     )}
                     {frame.live_status?.state && (
                       <span className="inline-flex items-center gap-1 font-mono text-white/75">
-                        Gate: {frame.live_status.state}
+                        {frame.live_status.state.replace(/_/g, " ")}
                       </span>
                     )}
                   </div>

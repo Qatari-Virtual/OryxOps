@@ -115,7 +115,9 @@ describe("CargoFleet (TASK-C4.1)", () => {
 
     expect(screen.getByText("A7-BFA")).toBeInTheDocument();
     expect(screen.getByText("A7-VFA")).toBeInTheDocument();
-    expect(screen.getByText(/Gate: ON_GROUND/i)).toBeInTheDocument();
+    expect(screen.getByText(/ON GROUND/i)).toBeInTheDocument();
+    expect(screen.queryByText(/Gate:/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/OryxGate/i)).not.toBeInTheDocument();
 
     const liveTab = screen.getByRole("tab", { name: "LIVE" });
     fireEvent.mouseDown(liveTab, { button: 0 });
