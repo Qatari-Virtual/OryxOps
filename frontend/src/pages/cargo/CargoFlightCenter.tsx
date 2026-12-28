@@ -1037,10 +1037,10 @@ export default function CargoFlightCenter() {
                 <RiAlertLine className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>
                   {manifest.departure_pirep_status === "APPROVED"
-                    ? "PIREP Approved"
+                    ? `PIREP Approved${manifest.departure_pirep_id ? ` #${manifest.departure_pirep_id}` : ""}`
                     : manifest.departure_pirep_status === "REJECTED"
-                      ? "PIREP Rejected"
-                      : "Waiting for Staff Approval"}
+                      ? `PIREP Rejected${manifest.departure_pirep_id ? ` #${manifest.departure_pirep_id}` : ""}`
+                      : `Waiting for Staff Approval${manifest.departure_pirep_id ? ` (#${manifest.departure_pirep_id})` : ""}`}
                 </span>
               </Badge>
               <Button
@@ -1055,6 +1055,16 @@ export default function CargoFlightCenter() {
                   const latest = res.data;
                   if (latest?.departure_pirep_status === "APPROVED") {
                     setFlightResultOpen(true);
+                  } else if (latest?.departure_pirep_status === "REJECTED") {
+                    setStatusNotice(
+                      `PIREP${latest.departure_pirep_id ? ` #${latest.departure_pirep_id}` : ""} was rejected — please re-file.`,
+                    );
+                  } else if (latest?.departure_pirep_id) {
+                    setStatusNotice(
+                      `PIREP #${latest.departure_pirep_id} is still pending staff approval.`,
+                    );
+                  } else {
+                    setStatusNotice("No linked PIREP ID found yet — try again in a moment.");
                   }
                 }}
                 className="h-8 gap-1.5 px-2.5 text-xs"
