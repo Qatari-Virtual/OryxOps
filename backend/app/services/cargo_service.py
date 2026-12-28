@@ -269,6 +269,33 @@ async def _require_loading_state(db: AsyncSession, fleet: CargoFleet) -> CargoMa
     return manifest
 
 
+async def open_manifest_for_fleet(
+    db: AsyncSession,
+    fleet_id: int,
+    pilot_id: int,
+) -> CargoManifest:
+    """Return the active manifest for a claimed fleet, or open a new LOADING one
+    (attaching any carried-over onboard pallets, or allowing an empty ferry flight)."""
+    fleet = await _get_fleet_with_profile(db, fleet_id, for_update=True)
+    if fleet.status == "IN_FLIGHT":
+        existing = await _get_active_manifest_for_fleet(db, fleet.id)
+        if existing is not None:
+            return existing
+    if fleet.mode == "RETIRED":
+        raise HTTPException(status_code=409, detail="Aircraft is RETIRED")
+    if fleet.status != "CLAIMED":
+        raise HTTPException(
+            status_code=409,
+            detail=f"Aircraft must be CLAIMED to open dispatch (current status: {fleet.status})",
+        )
+    if pilot_id not in (fleet.claimed_by_pilot_id, fleet.claimed_by_copilot_id):
+        raise HTTPException(status_code=403, detail="Only the assigned crew can dispatch this aircraft")
+    manifest = await _get_or_create_loading_manifest(db, fleet, pilot_id)
+    await db.commit()
+    await db.refresh(manifest)
+    return manifest
+
+
 async def _get_or_create_loading_manifest(
     db: AsyncSession, fleet: CargoFleet, pilot_id: int
 ) -> CargoManifest:
@@ -1242,8 +1269,7 @@ async def depart_manifest(
         .scalars()
         .all()
     )
-    if not pallets:
-        raise HTTPException(status_code=400, detail="Cannot depart with 0 loaded pallets")
+    # Empty (0-pallet) ferry / repositioning flights are allowed.
 
     active_airports = {
         ap.icao: ap

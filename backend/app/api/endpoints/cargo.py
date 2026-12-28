@@ -290,6 +290,16 @@ async def move_cargo_slot(
     )
 
 
+@router.post("/fleet/{fleet_id}/open-manifest", response_model=CargoManifestOut)
+async def open_cargo_manifest(
+    fleet_id: int,
+    pilot=Depends(get_current_pilot),
+    db: AsyncSession = Depends(get_cargo_db),
+):
+    """Return active manifest for fleet or create a new LOADING manifest (supports ferry/empty & carry-over)."""
+    return await cargo_service.open_manifest_for_fleet(db, fleet_id, pilot.id)
+
+
 @router.post("/fleet/{fleet_id}/unload-to-warehouse", response_model=CargoDeckOut)
 async def unload_cargo_to_warehouse(
     fleet_id: int,

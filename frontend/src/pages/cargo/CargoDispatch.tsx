@@ -54,6 +54,7 @@ import {
   useListWarehousePalletsQuery,
   useLoadCargoOntoDeckMutation,
   useMoveCargoSlotMutation,
+  useOpenCargoManifestMutation,
   useReleaseCargoFleetMutation,
   useUnloadCargoToWarehouseMutation,
 } from "@/store/api/cargoApi";
@@ -342,6 +343,7 @@ export default function CargoDispatch() {
 
   const [claimCargoFleet, { isLoading: isClaiming }] = useClaimCargoFleetMutation();
   const [releaseCargoFleet, { isLoading: isReleasing }] = useReleaseCargoFleetMutation();
+  const [openCargoManifest, { isLoading: isOpeningManifest }] = useOpenCargoManifestMutation();
   const [loadCargoOntoDeck, { isLoading: isLoadingCargo }] = useLoadCargoOntoDeckMutation();
   const [moveCargoSlot, { isLoading: isMovingSlot }] = useMoveCargoSlotMutation();
   const [unloadCargoToWarehouse, { isLoading: isUnloading }] =
@@ -736,14 +738,27 @@ export default function CargoDispatch() {
         <Button
           type="button"
           size="sm"
-          disabled={!manifest || (!isInFlight && loadedCount === 0)}
-          onClick={() => {
-            if (manifest) navigate(`/cargo/flights/${manifest.id}`);
+          disabled={!validFleetId || isOpeningManifest}
+          loading={isOpeningManifest}
+          onClick={async () => {
+            if (manifest) {
+              navigate(`/cargo/flights/${manifest.id}`);
+              return;
+            }
+            try {
+              const opened = await openCargoManifest(fleetId).unwrap();
+              navigate(`/cargo/flights/${opened.id}`);
+            } catch (err) {
+              setFeedbackBanner({
+                kind: "error",
+                text: extractApiError(err, "Could not open dispatch manifest."),
+              });
+            }
           }}
           className="h-8 gap-1.5 px-3 text-xs font-semibold"
         >
           <RiFlightTakeoffLine className="h-3.5 w-3.5" aria-hidden="true" />
-          <span>{loadedCount > 0 ? `Dispatch (${loadedCount})` : "Dispatch"}</span>
+          <span>{loadedCount > 0 ? `Dispatch (${loadedCount})` : "Dispatch (Ferry)"}</span>
         </Button>
       </div>
     </div>

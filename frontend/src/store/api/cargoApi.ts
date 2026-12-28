@@ -200,6 +200,23 @@ export const cargoApi = oryxOpsApi.injectEndpoints({
       ],
     }),
 
+    openCargoManifest: builder.mutation<CargoManifestOut, number>({
+      query: (fleetId) => ({
+        url: `/cargo/fleet/${fleetId}/open-manifest`,
+        method: "POST",
+      }),
+      invalidatesTags: (result, _err, fleetId) => [
+        { type: "CargoDeck", id: fleetId },
+        { type: "CargoFleet", id: fleetId },
+        ...(result
+          ? [
+              { type: "CargoManifest" as const, id: result.id },
+              { type: "CargoManifest" as const, id: `CHAIN-${result.id}` },
+            ]
+          : []),
+      ],
+    }),
+
     departCargoManifest: builder.mutation<
       CargoManifestOut,
       { manifestId: number } & CargoDepartRequest
@@ -376,6 +393,7 @@ export const {
   useLazyGetCargoDeckQuery,
   useLoadCargoOntoDeckMutation,
   useMoveCargoSlotMutation,
+  useOpenCargoManifestMutation,
   useUnloadCargoToWarehouseMutation,
   useDepartCargoManifestMutation,
   useCompleteCargoManifestMutation,
