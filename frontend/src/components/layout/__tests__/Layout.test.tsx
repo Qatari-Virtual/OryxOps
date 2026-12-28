@@ -28,6 +28,7 @@ const STAFF_NAV = [
   ["Cargo Admin", "/cargo/admin"],
   ["Guard Console", "/admin/track"],
 ];
+const ADMIN_NAV = [...STAFF_NAV, ["Settings", "/admin/settings"]];
 
 const pilot: AuthUser = { id: 1, callsign: "QRV123", name: "Test Pilot", has_pilot_access: true };
 
@@ -92,7 +93,7 @@ describe("Layout desktop navigation", () => {
     "adds the Guard Console and Cargo Admin for staff (%o)",
     (role) => {
       renderLayout({ user: { ...pilot, ...role } });
-      expect(navEntries(desktopNav())).toEqual(STAFF_NAV);
+      expect(navEntries(desktopNav())).toEqual("is_staff" in role ? STAFF_NAV : ADMIN_NAV);
     },
   );
 
@@ -130,7 +131,7 @@ describe("Layout mobile drawer", () => {
     renderLayout({ user: { ...pilot, is_admin: true } });
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     const drawer = await openDrawer();
-    expect(navEntries(within(drawer).getByRole("navigation"))).toEqual(STAFF_NAV);
+    expect(navEntries(within(drawer).getByRole("navigation"))).toEqual(ADMIN_NAV);
   });
 
   it("keeps labels visible even when the desktop sidebar is collapsed", async () => {

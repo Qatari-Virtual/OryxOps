@@ -12,6 +12,7 @@ import {
   RiPlaneLine,
   RiRocket2Fill,
   RiShieldCheckLine,
+  RiSettings3Line,
   RiStackLine,
   RiSunLine,
   type RemixiconComponentType,
@@ -19,7 +20,7 @@ import {
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { cn } from "@/lib/utils";
 import { useAppSelector } from "../../store/hooks";
-import { hasPilotAccess as checkPilotAccess, isExecutive as checkIsExecutive, isStaff as checkIsStaff } from "../../lib/access";
+import { hasPilotAccess as checkPilotAccess, isAdmin as checkIsAdmin, isExecutive as checkIsExecutive, isStaff as checkIsStaff } from "../../lib/access";
 import { signOut } from "../../lib/sso";
 import { useCurrency } from "../../hooks/useCurrency";
 import { api } from "../../api/client";
@@ -44,6 +45,10 @@ const cargoNavItems: NavItem[] = [
 
 const staffNavItems: NavItem[] = [
   { path: "/admin/track", label: "Guard Console", icon: RiShieldCheckLine },
+];
+
+const adminNavItems: NavItem[] = [
+  { path: "/admin/settings", label: "Settings", icon: RiSettings3Line },
 ];
 
 const cargoAdminNavItems: NavItem[] = [
@@ -127,6 +132,7 @@ function SidebarContent({ user, theme, navLabel, collapsed = false }: SidebarCon
         {isStaff && (
           <div className="pt-3 mt-3 border-t border-border space-y-1">
             <NavLinks items={staffNavItems} collapsed={collapsed} />
+            {checkIsAdmin(user) && <NavLinks items={adminNavItems} collapsed={collapsed} />}
           </div>
         )}
       </nav>
