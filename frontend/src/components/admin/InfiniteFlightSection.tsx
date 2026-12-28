@@ -38,7 +38,7 @@ function Stat({ label, value }: { label: string; value: string }) {
   );
 }
 
-/** The Infinite Flight logins section of Settings. */
+/** API Access in Settings: the Infinite Flight logins. */
 export default function InfiniteFlightSection() {
   const { data, error, isLoading } = useGetIfLoginsQuery(undefined, { pollingInterval: POLL_MS });
   const [startLogin, start] = useStartIfLoginMutation();
@@ -57,9 +57,9 @@ export default function InfiniteFlightSection() {
   const problem = start.error ? errorText(start.error) : error && !data ? errorText(error) : null;
 
   return (
-    <section aria-labelledby="infinite-flight" className="space-y-4">
+    <section aria-labelledby="api-access" className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 id="infinite-flight" className="text-lg font-bold text-foreground">Infinite Flight</h2>
+        <h2 id="api-access" className="text-lg font-bold text-foreground">API Access</h2>
         {data && !mine && signInButton("Connect my account")}
       </div>
 

@@ -62,7 +62,7 @@ function show(node: React.ReactNode, url = "/") {
 
 afterEach(() => vi.unstubAllGlobals());
 
-describe("Infinite Flight section of Settings", () => {
+describe("API Access section of Settings", () => {
   it("lists who is signed in and the rate limit in use", async () => {
     backend(status([admin(1, "QRV001"), admin(2, "QRV002", { is_pending: true })]));
     show(<InfiniteFlightSection />);
