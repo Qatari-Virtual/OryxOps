@@ -377,13 +377,6 @@ async def sync_manifest_pirep_statuses(
     Automatically clears rejected (`status == 2`) links on the manifest so the
     pilot can fix details and re-file immediately (mirrors Oryxie).
     """
-    pirep_ids: set[int] = set()
-    for m in manifests:
-        if getattr(m, "departure_pirep_id", None) is not None:
-            pirep_ids.add(int(m.departure_pirep_id))
-        if getattr(m, "arrival_pirep_id", None) is not None:
-            pirep_ids.add(int(m.arrival_pirep_id))
-
     result_map: dict[int, dict[str, str | None]] = {
         int(m.id): {
             "departure_pirep_status": None,
@@ -391,7 +384,72 @@ async def sync_manifest_pirep_statuses(
         }
         for m in manifests
     }
+
+    dirty = False
+
+    # Self-heal AWAITING_PIREP manifests whose departure_pirep_id/arrival_pirep_id
+    # ended up NULL (e.g. OryxGate returned pirep_id=None before CrewCenter commit).
+    for m in manifests:
+        if getattr(m, "status", None) != "AWAITING_PIREP":
+            continue
+        dep_orig = (getattr(m, "origin_icao", None) or "").upper()
+        arr_dest = (getattr(m, "destination_icao", None) or "").upper()
+        if not dep_orig or not arr_dest:
+            continue
+        departed_at = getattr(m, "departed_at", None)
+        min_date = departed_at.date() if departed_at is not None else None
+
+        async def _find_latest_pirep_id(target_pilot_id: int) -> int | None:
+            if min_date is not None:
+                row = (
+                    await main_db.execute(
+                        text(
+                            "SELECT id FROM pireps "
+                            "WHERE pilotid = :pid AND departure = :dep AND arrival = :arr "
+                            "AND date >= :min_date "
+                            "ORDER BY id DESC LIMIT 1"
+                        ),
+                        {"pid": target_pilot_id, "dep": dep_orig, "arr": arr_dest, "min_date": min_date},
+                    )
+                ).first()
+            else:
+                row = (
+                    await main_db.execute(
+                        text(
+                            "SELECT id FROM pireps "
+                            "WHERE pilotid = :pid AND departure = :dep AND arrival = :arr "
+                            "ORDER BY id DESC LIMIT 1"
+                        ),
+                        {"pid": target_pilot_id, "dep": dep_orig, "arr": arr_dest},
+                    )
+                ).first()
+            return int(row[0]) if row is not None else None
+
+        if getattr(m, "departure_pirep_id", None) is None and getattr(m, "departure_pilot_id", None) is not None:
+            found_dep = await _find_latest_pirep_id(int(m.departure_pilot_id))
+            if found_dep is not None:
+                m.departure_pirep_id = found_dep
+                dirty = True
+
+        dep_pid = getattr(m, "departure_pilot_id", None)
+        arr_pid = getattr(m, "arrival_pilot_id", None)
+        is_dual = arr_pid is not None and dep_pid is not None and int(arr_pid) != int(dep_pid)
+        if is_dual and getattr(m, "arrival_pirep_id", None) is None:
+            found_arr = await _find_latest_pirep_id(int(arr_pid))
+            if found_arr is not None:
+                m.arrival_pirep_id = found_arr
+                dirty = True
+
+    pirep_ids: set[int] = set()
+    for m in manifests:
+        if getattr(m, "departure_pirep_id", None) is not None:
+            pirep_ids.add(int(m.departure_pirep_id))
+        if getattr(m, "arrival_pirep_id", None) is not None:
+            pirep_ids.add(int(m.arrival_pirep_id))
+
     if not pirep_ids:
+        if dirty:
+            await db.commit()
         return result_map
 
     placeholders = ", ".join(str(pid) for pid in sorted(pirep_ids))
@@ -401,8 +459,6 @@ async def sync_manifest_pirep_statuses(
         )
     ).all()
     status_by_id = {int(r[0]): int(r[1]) if r[1] is not None else 0 for r in rows}
-
-    dirty = False
     for m in manifests:
         entry = result_map[int(m.id)]
         dep_id = getattr(m, "departure_pirep_id", None)
