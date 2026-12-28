@@ -1,4 +1,5 @@
 import { useEffect, useState, useMemo } from "react";
+import { Link } from "react-router-dom";
 import { useAppDispatch, useAppSelector } from "../store/hooks";
 import { canManageRates } from "../lib/access";
 import { useCurrency } from "../hooks/useCurrency";
@@ -751,29 +752,6 @@ export function SettingsTab() {
     dispatch(fetchSettings());
   }, [dispatch]);
 
-  const handleConnect = async () => {
-    setIfLoading(true);
-    try {
-      const res = await api.get<{ authorize_url: string }>("/infinite-flight/auth/authorize");
-      window.location.href = res.authorize_url;
-    } catch (e: any) {
-      setIfMsg(e.message || "Failed to start auth flow");
-    }
-    setIfLoading(false);
-  };
-
-  const handleDisconnect = async () => {
-    setIfLoading(true);
-    try {
-      await api.post("/infinite-flight/auth/revoke");
-      setIfStatus(null);
-      setIfMsg("Disconnected from Infinite Flight.");
-    } catch (e: any) {
-      setIfMsg(e.message || "Failed to revoke");
-    }
-    setIfLoading(false);
-  };
-
   const handleSyncAircraft = async () => {
     setIfLoading(true);
     setIfMsg("");
@@ -925,15 +903,10 @@ export function SettingsTab() {
         )}
 
         <div className="flex flex-wrap gap-3 mb-4">
-          {!ifStatus?.connected ? (
-            <button
-              onClick={handleConnect}
-              disabled={ifLoading}
-              className="rounded-full bg-gradient-to-br from-brand-dark to-brand text-white font-semibold text-sm px-5 py-2 hover:-translate-y-0.5 hover:shadow-lg transition-all disabled:opacity-50"
-            >
-              {ifLoading ? "..." : "Connect with Infinite Flight"}
-            </button>
-          ) : (
+          <Link to="/admin/infinite-flight" className="px-4 py-2 rounded-xl border border-border font-medium">
+            Manage logins
+          </Link>
+          {ifStatus?.connected && (
             <>
               <button
                 onClick={handleSyncAircraft}
@@ -948,13 +921,6 @@ export function SettingsTab() {
                 className="rounded-full border border-brand-border text-gray-600 font-semibold text-sm px-5 py-2 hover:bg-brand-pale transition-colors disabled:opacity-50"
               >
                 Check Matches
-              </button>
-              <button
-                onClick={handleDisconnect}
-                disabled={ifLoading}
-                className="rounded-full border border-red-200 text-red-500 font-semibold text-sm px-5 py-2 hover:bg-red-50 transition-colors disabled:opacity-50"
-              >
-                Disconnect
               </button>
             </>
           )}

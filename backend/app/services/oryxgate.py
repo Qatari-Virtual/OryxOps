@@ -500,6 +500,22 @@ class OryxGateClient:
         self._fleet_cache.clear()
         return result
 
+    async def get_if_login_status(self) -> dict[str, Any]:
+        """Which admins are signed in to Infinite Flight, without their tokens."""
+        return await self._request("GET", "/auth/if/status")
+
+    async def start_if_login(self, pilot_id: int, redirect_uri: str) -> dict[str, Any]:
+        return await self._request(
+            "GET", "/auth/if/login", params={"pilot_id": pilot_id, "redirect_uri": redirect_uri}
+        )
+
+    async def complete_if_login(self, code: str, state: str, redirect_uri: str) -> dict[str, Any]:
+        return await self._request(
+            "GET",
+            "/auth/if/callback",
+            params={"code": code, "state": state, "redirect_uri": redirect_uri},
+        )
+
     async def takeover_aircraft(
         self, registration_or_id: str, *, pilot_if_user_id: str
     ) -> ClaimAircraftData:

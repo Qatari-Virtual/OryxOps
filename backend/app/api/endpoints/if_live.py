@@ -26,23 +26,10 @@ def _normalize_reg(reg: str) -> set[str]:
 async def _get_if_client(db: AsyncSession, pilot: Pilot) -> IFLiveClient:
     try:
         client = await _manager.get_client(db, pilot.id)
-    except Exception as e:
-        from app.models.live_models import LiveIFOAuthToken
-        from sqlalchemy import select
-
-        # If refresh fails, clear the bad tokens so admin can re-connect
-        result = await db.execute(
-            select(LiveIFOAuthToken).where(LiveIFOAuthToken.pilot_id == pilot.id)
-        )
-        row = result.scalar_one_or_none()
-        if row:
-            row.refresh_token = ""
-            db.add(row)
-            await db.commit()
-
+    except Exception:
         raise HTTPException(
             status_code=401,
-            detail="IF token expired or revoked. Re-authorize from Settings → Infinite Flight Live.",
+            detail="IF token expired or revoked. Sign in again on the Infinite Flight admin page.",
         )
     await client.open()
     return client
@@ -51,36 +38,6 @@ async def _get_if_client(db: AsyncSession, pilot: Pilot) -> IFLiveClient:
 # ------------------------------------------------------------------
 # Auth
 # ------------------------------------------------------------------
-
-
-@router.get("/auth/authorize")
-async def if_authorize(
-    db: AsyncSession = Depends(get_db),
-    pilot: Pilot = Depends(get_current_staff),
-):
-    """Start the OAuth2 flow. Returns the Infinite Flight authorize URL."""
-    url = await _manager.begin_authorization(db, pilot.id)
-    return {"authorize_url": url}
-
-
-@router.get("/auth/callback")
-async def if_callback(
-    code: str = Query(...),
-    state: str = Query(...),
-    db: AsyncSession = Depends(get_db),
-    pilot: Pilot = Depends(get_current_staff),
-):
-    """Handle the OAuth2 redirect from Infinite Flight."""
-    try:
-        token_data = await _manager.handle_callback(db, pilot.id, code, state)
-    except Exception as e:
-        raise HTTPException(status_code=400, detail=str(e))
-
-    return {
-        "status": "connected",
-        "scope": token_data.get("scope", _manager.scopes),
-        "expires_in": token_data.get("expires_in", 1800),
-    }
 
 
 @router.get("/auth/status")
@@ -106,16 +63,6 @@ async def if_auth_status(
         "has_refresh_token": bool(row.refresh_token),
         "scopes": row.scope,
     }
-
-
-@router.post("/auth/revoke")
-async def if_revoke(
-    db: AsyncSession = Depends(get_db),
-    pilot: Pilot = Depends(get_current_staff),
-):
-    """Revoke (delete) the stored IF OAuth token."""
-    await _manager.revoke(db, pilot.id)
-    return {"status": "revoked"}
 
 
 # ------------------------------------------------------------------
