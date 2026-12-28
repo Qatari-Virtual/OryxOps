@@ -201,7 +201,7 @@ export default function ManifestNotocSheet({
                 Flight / Schedule
               </span>
               <p className="font-bold text-foreground">
-                {manifest?.schedule_id ?? "UNSCHEDULED"}
+                {manifest ? `QTR8${String(manifest.id).padStart(3, "0")}` : "UNSCHEDULED"}
               </p>
             </div>
             <div>

@@ -105,7 +105,7 @@ export function CargoPirepModal({
             <span>File Cargo PIREP</span>
           </DialogTitle>
           <DialogDescription>
-            Submit your completed leg straight to CrewCenter via OryxGate.
+            Submit your completed flight directly to CrewCenter.
           </DialogDescription>
         </DialogHeader>
 
@@ -116,7 +116,7 @@ export function CargoPirepModal({
                 {suggestion.departure} &rarr; {suggestion.arrival} &middot; {suggestion.aircraft_icao}
               </span>
               <Badge variant={suggestion.source === "ORYXGATE" ? "airborne" : "outline"} className="font-mono text-[10px]">
-                {suggestion.source === "ORYXGATE" ? "Auto-filled via OryxGate" : "Manual Entry"}
+                {suggestion.source === "ORYXGATE" ? "Flight Auto-Detected" : "Manual Entry"}
               </Badge>
             </div>
           )}

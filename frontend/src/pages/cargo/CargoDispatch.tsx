@@ -348,6 +348,14 @@ export default function CargoDispatch() {
     useUnloadCargoToWarehouseMutation();
 
   const [opMode, setOpMode] = React.useState<DispatchOpMode>("load");
+  const autoSwitchedUnloadRef = React.useRef(false);
+  React.useEffect(() => {
+    if (!deck || autoSwitchedUnloadRef.current) return;
+    if (deck.fleet.status === "IN_FLIGHT") {
+      setOpMode("unload");
+      autoSwitchedUnloadRef.current = true;
+    }
+  }, [deck]);
   const [selectedPalletId, setSelectedPalletId] = React.useState<string | null>(null);
   const [inspectedBatch, setInspectedBatch] = React.useState<WarehouseBatch | null>(null);
   const [deckViewMode, setDeckViewMode] = React.useState<DeckViewMode>("compact");
