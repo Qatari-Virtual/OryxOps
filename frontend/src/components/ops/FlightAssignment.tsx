@@ -115,7 +115,7 @@ function flightAwareUrl(leg: AssignedLeg): string {
 const clock = (ms: number) => `${new Date(ms).toISOString().slice(11, 16)}z`;
 
 /** Re-renders the in-flight times as the clock moves. */
-function useNow() {
+export function useNow() {
   const [now, setNow] = React.useState(() => Date.now());
   React.useEffect(() => {
     const interval = window.setInterval(() => setNow(Date.now()), 15_000);

@@ -4,8 +4,10 @@ import { QA } from "country-flag-icons/react/3x2";
 import {
   RiAddLine,
   RiAlertLine,
+  RiArrowDownSLine,
   RiArrowRightUpLine,
   RiArrowRightLine,
+  RiArrowUpSLine,
   RiCheckLine,
   RiCloseLine,
   RiLink,
@@ -17,7 +19,7 @@ import {
 
 import { AircraftGlyph, KIND_SIZE, aircraftKind } from "@/components/ops/AircraftGlyph";
 import { Airport } from "@/components/ops/Airport";
-import { aircraftPhoto, formatDuration } from "@/components/ops/FlightAssignment";
+import { aircraftPhoto, formatDuration, useNow } from "@/components/ops/FlightAssignment";
 import { PilotAvatar } from "@/components/ops/PilotAvatar";
 import { TrackerMap, type Focus, type Pin } from "@/components/ops/TrackerMap";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -346,8 +348,38 @@ function RegistrationLink({ registration }: { registration: string }) {
   );
 }
 
-function BookingCard({ booking, onFocus }: { booking: Booking; onFocus: () => void }) {
+/** What the pilot has to do about a booking now, if anything. */
+function todo({ item, ahead, airborne }: Booking, now: number): string | null {
+  if (airborne) return item.state === "stopped" ? "Stopped at TOD, rejoin to land" : null;
+  if (ahead.length > 0 || item.state !== "ground" || !item.takeoffDeadlineAt) return null;
+  const left = Date.parse(item.takeoffDeadlineAt) - now;
+  return left > 0 ? `Take off within ${formatDuration(left / 1000)}` : "Takeoff window over";
+}
+
+const WARNING = "text-amber-700 dark:text-amber-400";
+
+function BookingCard({ booking, open, onToggle, onFocus }: { booking: Booking; open: boolean; onToggle: () => void; onFocus: () => void }) {
   const { item, ahead, mine, airborne, mismatch } = booking;
+  const action = todo(booking, useNow());
+  const toggle = (
+    <button type="button" aria-expanded={open} aria-label={`${open ? "Collapse" : "Expand"} ${item.registration}`} onClick={onToggle} className="shrink-0 rounded-md p-1 text-muted-foreground hover:bg-muted/60 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring">
+      {open ? <RiArrowUpSLine className="size-4" aria-hidden="true" /> : <RiArrowDownSLine className="size-4" aria-hidden="true" />}
+    </button>
+  );
+  if (!open) {
+    return (
+      <article aria-label={item.registration} className={cn(SURFACE, "flex items-center gap-2 py-1.5 pl-3 pr-1.5")}>
+        <StateIcon state={stateOf(item)} className="size-4" />
+        <span className="whitespace-nowrap text-sm font-black tracking-tight">
+          <RegistrationLink registration={item.registration} />
+        </span>
+        <span className={cn("ml-auto text-right text-xs font-semibold", action ? WARNING : "text-muted-foreground")}>
+          {action ?? STATES[stateOf(item)]}
+        </span>
+        {toggle}
+      </article>
+    );
+  }
   const photo = aircraftPhoto(item.aircraftIcao, item.liveryName, item.aircraftName);
   return (
     <article aria-label={item.registration} className={cn(SURFACE, "p-3")}>
@@ -363,18 +395,20 @@ function BookingCard({ booking, onFocus }: { booking: Booking; onFocus: () => vo
           </span>
         </div>
         <button type="button" onClick={onFocus} aria-label={`Show ${item.registration} on the map`} title="Show on the map" className="shrink-0 rounded-lg focus-visible:outline-2 focus-visible:outline-ring">
-          {photo ? <img src={photo} alt="" className="w-28 drop-shadow-md" /> : <RiMapPin2Line className="m-2 size-5" aria-hidden="true" />}
+          {photo ? <img src={photo} alt="" className="w-24 drop-shadow-md" /> : <RiMapPin2Line className="m-2 size-5" aria-hidden="true" />}
         </button>
+        <span className="-mr-1.5 -mt-1 flex self-start">{toggle}</span>
       </div>
-      <p className="mb-2 mt-3 text-sm font-extrabold">
-        {airborne
-          ? "You are flying now"
-          : ahead.length === 0
-            ? "Ready for you"
-            : `${ahead.length} ${ahead.length === 1 ? "flight" : "flights"} before yours`}
+      <p className={cn("mb-2 mt-3 text-sm font-extrabold", action && WARNING)}>
+        {action ??
+          (airborne
+            ? "You are flying now"
+            : ahead.length === 0
+              ? "Ready for you"
+              : `${ahead.length} ${ahead.length === 1 ? "flight" : "flights"} before yours`)}
       </p>
       {mismatch && (
-        <p className="mb-2 text-xs font-semibold text-amber-700 dark:text-amber-400">
+        <p className={cn("mb-2 text-xs font-semibold", WARNING)}>
           Aircraft will be at {mismatch.arrives}, your flight leaves {mismatch.leaves}
         </p>
       )}
@@ -416,6 +450,8 @@ export default function FleetTracker() {
   const [selected, setSelected] = React.useState<string | null>(null);
   const [group, setGroup] = React.useState<string | null>(null);
   const [picked, setPicked] = React.useState<string | null>(null);
+  // My Flights cards the pilot has opened or closed.
+  const [expanded, setExpanded] = React.useState<Record<string, boolean>>({});
 
   const data = fleet.data;
   const all = data ?? [];
@@ -489,7 +525,7 @@ export default function FleetTracker() {
           position: spot.position,
           text: first.registration,
           priority: own,
-          content: <Marker item={first} mine={own} onOpen={() => open(first.registration)} onPreview={setPreview} />,
+          content: <Marker item={first} mine={own && view !== "mine"} onOpen={() => open(first.registration)} onPreview={setPreview} />,
         }
       : {
           id: spot.id,
@@ -502,7 +538,7 @@ export default function FleetTracker() {
               aria-label={`${spot.items.length} aircraft at ${spot.id}`}
               aria-haspopup="dialog"
               onClick={() => setGroup(spot.id)}
-              className={cn("tracker-pin tracker-pin--group", own && "tracker-pin--mine")}
+              className={cn("tracker-pin tracker-pin--group", own && view !== "mine" && "tracker-pin--mine")}
             >
               {spot.items.length}
             </button>
@@ -658,9 +694,19 @@ export default function FleetTracker() {
           className="absolute inset-x-2 bottom-2 z-10 max-h-[36%] space-y-2 overflow-y-auto [scrollbar-width:none] md:inset-x-auto md:bottom-10 md:right-7 md:top-24 md:max-h-[calc(100%-8.5rem)] md:w-80"
         >
           {booked.length ? (
-            booked.map((booking) => (
-              <BookingCard key={booking.item.registration} booking={booking} onFocus={() => setPicked(booking.item.registration)} />
-            ))
+            booked.map((booking, index) => {
+              const { registration } = booking.item;
+              const open = expanded[registration] ?? index === 0;
+              return (
+                <BookingCard
+                  key={registration}
+                  booking={booking}
+                  open={open}
+                  onToggle={() => setExpanded((current) => ({ ...current, [registration]: !open }))}
+                  onFocus={() => setPicked(registration)}
+                />
+              );
+            })
           ) : (
             <div className={cn(SURFACE, "space-y-3 p-4 text-center")}>
               <p className="text-sm font-semibold">No booked flights</p>
