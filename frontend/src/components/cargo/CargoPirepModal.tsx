@@ -138,6 +138,8 @@ export function CargoPirepModal({
         flight_date: flightDate.trim(),
         fuel_used: Number.parseFloat(fuelUsed || "0") || 0,
         flight_num: flightNum.trim().toUpperCase() || undefined,
+        landing_fpm:
+          parsedFpm !== null && Number.isFinite(parsedFpm) ? -Math.abs(parsedFpm) : null,
       }).unwrap();
       onSubmitted?.(res, Number.isFinite(parsedFpm) ? parsedFpm : null);
       onOpenChange(false);

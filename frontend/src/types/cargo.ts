@@ -423,6 +423,7 @@ export interface CargoPirepSubmitRequest {
   fuel_used?: number;
   flight_num?: string | null;
   multiplier?: string | null;
+  landing_fpm?: number | null;
 }
 
 export interface CargoPirepSubmitOut {

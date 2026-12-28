@@ -454,6 +454,7 @@ async def submit_cargo_manifest_pirep(
         fuel_used=body.fuel_used,
         flight_num=body.flight_num,
         multiplier=body.multiplier,
+        landing_fpm=body.landing_fpm,
         main_db=main_db,
     )
 

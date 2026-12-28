@@ -221,6 +221,7 @@ async def submit_cargo_pirep(
     fuel_used: float = 0.0,
     flight_num: str | None = None,
     multiplier: str | None = None,
+    landing_fpm: int | None = None,
     main_db: AsyncSession | None = None,
 ) -> dict[str, Any]:
     """Submit CrewCenter PIREP(s) via OryxGate and link IDs onto the Cargo manifest."""
@@ -351,6 +352,8 @@ async def submit_cargo_pirep(
     manifest.departure_pirep_id = submitted_dep_id
     if dual_pilot:
         manifest.arrival_pirep_id = submitted_arr_id
+    if landing_fpm is not None:
+        manifest.landing_fpm = -abs(int(landing_fpm))
     manifest.status = "AWAITING_PIREP"
 
     await db.commit()

@@ -415,6 +415,7 @@ class CargoPirepSubmitRequest(BaseModel):
     fuel_used: float = Field(0.0, ge=0.0)
     flight_num: str | None = Field(None, min_length=2, max_length=32)
     multiplier: str | None = Field(None, max_length=16)
+    landing_fpm: int | None = Field(None, ge=-2000, le=2000)
 
 
 class CargoPirepSubmitOut(BaseModel):

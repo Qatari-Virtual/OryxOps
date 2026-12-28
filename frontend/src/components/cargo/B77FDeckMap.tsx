@@ -529,7 +529,7 @@ function VerticalDeckPreview({
       {/* Lower Deck Belly Hold */}
       <div className="space-y-2">
         <div className="text-center font-mono text-[10px] font-bold tracking-widest text-muted-foreground uppercase">
-          Lower Deck Belly Hold ({lowerSlots.length} Slots &middot; Forward 1–6 / Aft 7–10)
+          Lower Deck Belly Hold ({lowerSlots.length} Slots &middot; BF 1–5 / BA 6–10)
         </div>
         <div className="grid grid-cols-1 gap-2 rounded-2xl border border-border bg-muted/15 p-3 sm:grid-cols-2">
           {lowerSlots.map((slotCode) => renderSlotTile(slotCode))}
@@ -637,6 +637,22 @@ export default function B77FDeckMap({
   const lowerAftSlots = lowerSlots.slice(5, 10);
   const [activeDeck, setActiveDeck] = React.useState<"MAIN" | "LOWER">("MAIN");
 
+  const mainOccupiedCount = React.useMemo(
+    () => mainSlots.filter((code) => slotOccupancy.has(code)).length,
+    [mainSlots, slotOccupancy],
+  );
+  const lowerOccupiedCount = React.useMemo(
+    () => lowerSlots.filter((code) => slotOccupancy.has(code)).length,
+    [lowerSlots, slotOccupancy],
+  );
+
+  // Auto-switch to Main Deck when arming/dragging a MAIN_ONLY or DG pallet.
+  React.useEffect(() => {
+    if (draggingPallet && isDragMainOnly && activeDeck === "LOWER") {
+      setActiveDeck("MAIN");
+    }
+  }, [draggingPallet, isDragMainOnly, activeDeck]);
+
   const getBlockedReason = (slotCode: string): string | null => {
     if (!draggingPallet) return null;
     if (slotCode.startsWith("LD-") && isDragMainOnly) {
@@ -650,6 +666,9 @@ export default function B77FDeckMap({
     if (startIdx === -1) return "Unknown slot";
     if (startIdx + span > deckList.length) {
       return `Needs ${span} contiguous slots; does not fit starting at ${slotCode}`;
+    }
+    if (slotCode.startsWith("LD-") && deckList.length === 10 && startIdx < 5 && startIdx + span > 5) {
+      return `Cannot span across the wingbox between LD-05 and LD-06`;
     }
     const targetFootprint = deckList.slice(startIdx, startIdx + span);
     const collision = targetFootprint.find((code) => {
@@ -1073,7 +1092,7 @@ export default function B77FDeckMap({
                         : "border-border bg-background/60 text-muted-foreground hover:text-foreground",
                     )}
                   >
-                    Main Deck ({mainSlots.length})
+                    Main Deck ({mainOccupiedCount}/{mainSlots.length})
                   </button>
                   <button
                     type="button"
@@ -1086,7 +1105,7 @@ export default function B77FDeckMap({
                         : "border-border bg-background/60 text-muted-foreground hover:text-foreground",
                     )}
                   >
-                    Lower Deck ({lowerSlots.length})
+                    Lower Deck ({lowerOccupiedCount}/{lowerSlots.length})
                   </button>
                 </div>
               )}
