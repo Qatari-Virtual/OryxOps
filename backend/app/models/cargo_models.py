@@ -143,6 +143,8 @@ class CargoManifest(CargoBase):
     __tablename__ = "cargo_v2_manifests"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    chain_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
+    leg_number: Mapped[int] = mapped_column(SmallInteger, nullable=False, default=1)
     schedule_id: Mapped[str] = mapped_column(String(64), nullable=False, unique=True)
     fleet_id: Mapped[int] = mapped_column(Integer, ForeignKey("cargo_v2_fleet.id"), nullable=False)
     mode: Mapped[str] = mapped_column(
@@ -156,6 +158,7 @@ class CargoManifest(CargoBase):
     destination_icao: Mapped[str] = mapped_column(CHAR(4), nullable=False)
     status: Mapped[str] = mapped_column(
         Enum(
+            "PLANNED",
             "LOADING",
             "IN_FLIGHT",
             "AWAITING_PIREP",
@@ -169,6 +172,7 @@ class CargoManifest(CargoBase):
     total_pallets: Mapped[int] = mapped_column(SmallInteger, nullable=False, default=0)
     total_weight_kg: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     has_notoc: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    open_for_handoff: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     landing_fpm: Mapped[int | None] = mapped_column(SmallInteger, nullable=True)
     departure_pirep_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     arrival_pirep_id: Mapped[int | None] = mapped_column(Integer, nullable=True)

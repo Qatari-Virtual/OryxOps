@@ -1,0 +1,74 @@
+# Cargo Web PIREP System & 3-Leg Route Chain Specification
+
+> **Status:** Active Implementation (SDD Phase 1 -> 2 -> 3)  
+> **Scope:** Brings `Oryxie`'s CrewCenter PIREP submission/approval workflow into OryxOps Web and enables global roaming **up to 3-leg route chains** (`LIVE` & `VIRTUAL`).
+
+---
+
+## 1. Web PIREP System (Mirrors `Oryxie` `fleet_pirep_cog.py` + `christmas_service.py`)
+
+### Operational Flow
+1. **Auto-Detect Flight Details (`GET /api/cargo/manifests/{manifest_id}/pirep-suggestion`)**
+   - Pre-fills `origin_icao`, `destination_icao`, `aircraft_type` (`B77F`), `flight_num` (`QTR8xxx`), `date` (UTC today), and `pilot_id` / optional `copilot_id`.
+   - Attempts to fetch the pilot's recent flights via **`OryxGate.get_pilot_flights()`** (matching origin/destination) to pre-fill flight duration (`HH:MM`). Always supports manual override when no match is returned.
+2. **Submit PIREP (`POST /api/cargo/manifests/{manifest_id}/pirep`)**
+   - Validates caller is assigned Captain (`departure_pilot_id`) or Co-Pilot (`arrival_pilot_id`).
+   - Blocks duplicate submission when `departure_pirep_id` (or `arrival_pirep_id` for Pilot 2) is already linked.
+   - **`LIVE` mode:** Allows dual-pilot submission with **50/50 duration split** (`split_duration_minutes`) — submitting Pilot 1 -> `departure_pirep_id` and Pilot 2 -> `arrival_pirep_id` via **`OryxGate.submit_pirep()`**.
+   - **`VIRTUAL` mode:** Single pilot only (`arrival_pilot_id = departure_pilot_id`); submits via **`OryxGate.submit_pirep()`**.
+   - Moves manifest status from `IN_FLIGHT` -> `AWAITING_PIREP`.
+3. **Approval Sync & Rejected Link Recovery**
+   - Reads `pireps.status` from the main DB (`0 = PENDING`, `1 = APPROVED`, `2 = REJECTED`) whenever fetching manifest/chain detail.
+   - If **`status == 2` (REJECTED)**, clears the stored `departure_pirep_id` / `arrival_pirep_id` link automatically so the pilot can fix details and re-file immediately inside the **File PIREP** modal!
+
+### UI (`CargoPirepModal.tsx`)
+- Reusable modal opened from `/cargo/flights/:manifestId` during `IN_FLIGHT` / `AWAITING_PIREP`.
+- Shows route, callsign, aircraft, auto-detected duration (`hours` + `minutes`), date, optional fuel used, and dual-pilot split summary (`LIVE` only).
+- Live PIREP status pill (`Pending` / `Approved` / `Rejected — Re-file`) on both the active flight card and each Leg Stepper card.
+- Zero Unicode emojis; `@remixicon/react` icons only.
+
+---
+
+## 2. Global Roaming Multi-Leg Route Chains (Max 3 Legs)
+
+### Core Rules
+- **Max 3 legs per chain** (e.g., `OTHH -> EBLG -> EGLL -> VABB`). **No requirement to return to `OTHH`** — freighters roam freely around the world.
+- **Leg 1:** Active loaded leg (`LOADING` -> `IN_FLIGHT` -> `AWAITING_PIREP` -> `COMPLETED`).
+- **Legs 2–3 (`PLANNED`):** Reserve consecutive route hops ahead of time (`leg1.dest == leg2.origin`, `leg2.dest == leg3.origin`, each `origin != dest`, active airport, `<= max_range_nm`).
+- **Cargo Handling on Future Legs:** Future `PLANNED` legs start with TBD cargo; when Leg `N` completes, any `CARRIED_OVER` pallets automatically re-attach to Leg `N+1` when Leg `N+1` promotes to `LOADING`, and the pilot can load additional pallets at the stop before departing.
+- **`LIVE` Mode IF v3 Eager Scheduling:**
+  - When future `PLANNED` legs are added on a `LIVE` aircraft, **create their IF v3 timeless Cargo schedules right away** (`flightType: 3`, `isTimeless: true`, `"CARGO TBD — PLANNED LEG"` briefing), queue them in order `leg1 -> leg2 -> leg3` directly below the assigned block (`GATE-8` rule), and assign Captain (`role=0`) + optional FO (`role=1`).
+  - When a `PLANNED` leg later departs via `depart_manifest()`, **update its existing IF v3 schedule briefing** via `update_schedule()` instead of creating a duplicate schedule!
+  - Cancelling a `PLANNED` leg deletes only that leg's IF v3 schedule.
+  - *(Uses temporary Option B `if_live_client.py` adapter inside `cargo_service.py`; migrates to `OryxGate` once [Qatari-Virtual/OryxGate#102](https://github.com/Qatari-Virtual/OryxGate/issues/102) lands.)*
+- **`VIRTUAL` Mode:** Creates local `v-sch-*` `PLANNED` manifest rows (zero IF v3 calls). Single pilot per leg; supports cross-leg handoffs!
+
+### Crew Handoff & Open Legs (Both Modes)
+- Any `PLANNED` or `LOADING` leg can be marked **`open_for_handoff = true`** (`POST /api/cargo/manifests/{id}/handoff`), releasing its assigned pilot so another pilot can claim it.
+- On `LIVE`, marking a leg open removes its IF v3 crew assignment; claiming it assigns the new Captain (`role=0`).
+- When Leg `N` completes:
+  - If Leg `N+1` exists and is **assigned to a pilot**, promote Leg `N+1` to `LOADING` and keep the aircraft `CLAIMED` by Leg `N+1`'s pilot at `arrival_icao`.
+  - If Leg `N+1` exists and is **`open_for_handoff = true`**, promote Leg `N+1` to `LOADING` (open) and set the aircraft `READY` at `arrival_icao` so any pilot can claim it from **`/cargo` -> Open Legs**!
+  - If no Leg `N+1` exists, return aircraft to `READY` at `arrival_icao`.
+
+---
+
+## 3. Database Migration (`backend/migrations/006_cargo_v2_multileg_chains.sql`)
+- Adds nullable `chain_id VARCHAR(36)` (indexed) to `cargo_v2_manifests`.
+- Adds `leg_number TINYINT UNSIGNED NOT NULL DEFAULT 1` to `cargo_v2_manifests`.
+- Adds `open_for_handoff TINYINT(1) NOT NULL DEFAULT 0` to `cargo_v2_manifests`.
+- Extends `cargo_v2_manifests.status` ENUM with `'PLANNED'`.
+
+---
+
+## 4. API Endpoints
+| Endpoint | Purpose |
+| :--- | :--- |
+| `GET /api/cargo/manifests/{id}/pirep-suggestion` | Pre-fill PIREP details from manifest + `OryxGate` recent flights |
+| `POST /api/cargo/manifests/{id}/pirep` | Submit Cargo PIREP(s) via `OryxGate.submit_pirep()` (dual-pilot 50/50 split on `LIVE`) |
+| `GET /api/cargo/manifests/{id}/chain` | Return all legs in the manifest's chain + synced CrewCenter PIREP statuses |
+| `POST /api/cargo/manifests/{id}/plan-legs` | Plan up to 2 future legs ahead (max 3 total; eager IF v3 schedules on `LIVE`) |
+| `POST /api/cargo/manifests/{id}/handoff` | Open/close a `PLANNED`/`LOADING` leg for another pilot to claim |
+| `POST /api/cargo/manifests/{id}/claim-leg` | Claim an open handoff leg |
+| `DELETE /api/cargo/manifests/{id}/leg` | Cancel a `PLANNED` leg (deletes IF v3 schedule on `LIVE`) |
+| `GET /api/cargo/open-legs` | List all legs currently `open_for_handoff = true` for `/cargo` **Open Legs** tab |

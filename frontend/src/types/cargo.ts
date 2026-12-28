@@ -9,6 +9,7 @@ export type FleetMode = "LIVE" | "VIRTUAL" | "RETIRED";
 export type FleetStatus = "READY" | "CLAIMED" | "IN_FLIGHT" | "MAINTENANCE";
 export type PalletStatus = "OPEN" | "RESERVED" | "IN_PLANE" | "DELIVERED" | "EXPIRED";
 export type ManifestStatus =
+  | "PLANNED"
   | "LOADING"
   | "IN_FLIGHT"
   | "AWAITING_PIREP"
@@ -337,6 +338,8 @@ export interface CargoManifestItemOut {
 
 export interface CargoManifestOut {
   id: number;
+  chain_id?: string | null;
+  leg_number?: number;
   schedule_id: string;
   fleet_id: number;
   mode: "LIVE" | "VIRTUAL";
@@ -348,9 +351,12 @@ export interface CargoManifestOut {
   total_pallets: number;
   total_weight_kg: number;
   has_notoc: boolean;
+  open_for_handoff?: boolean;
   landing_fpm: number | null;
   departure_pirep_id: number | null;
   arrival_pirep_id: number | null;
+  departure_pirep_status?: string | null;
+  arrival_pirep_status?: string | null;
   departed_at: string | null;
   arrived_at: string | null;
   briefing?: string | null;
@@ -358,6 +364,58 @@ export interface CargoManifestOut {
   flightaware_url?: string | null;
   created_at: string;
   updated_at: string;
+}
+
+export interface CargoPlanLegInput {
+  destination_icao: string;
+  callsign?: string | null;
+  open_for_handoff?: boolean;
+}
+
+export interface CargoOpenLegOut {
+  manifest_id: number;
+  chain_id: string | null;
+  leg_number: number;
+  fleet_id: number;
+  registration: string;
+  type_icao: string;
+  mode: "LIVE" | "VIRTUAL";
+  origin_icao: string;
+  destination_icao: string;
+  status: ManifestStatus;
+  schedule_id: string;
+}
+
+export interface CargoPirepSuggestionOut {
+  manifest_id: number;
+  flight_num: string;
+  departure: string;
+  arrival: string;
+  aircraft_icao: string;
+  flight_date: string;
+  suggested_minutes: number | null;
+  dual_pilot: boolean;
+  departure_pilot_id: number;
+  arrival_pilot_id: number;
+  source: "ORYXGATE" | "MANUAL";
+}
+
+export interface CargoPirepSubmitRequest {
+  total_minutes: number;
+  flight_date: string;
+  fuel_used?: number;
+  flight_num?: string | null;
+  multiplier?: string | null;
+}
+
+export interface CargoPirepSubmitOut {
+  manifest_id: number;
+  status: ManifestStatus;
+  departure_pirep_id: number | null;
+  arrival_pirep_id: number | null;
+  p1_flight_time: string;
+  p2_flight_time: string | null;
+  dual_pilot: boolean;
 }
 
 export interface CargoManifestDetailOut extends CargoManifestOut {

@@ -13,8 +13,13 @@ import type {
   CargoManifestOut,
   CargoManifestRouteOptionsOut,
   CargoMoveSlotRequest,
+  CargoOpenLegOut,
   CargoPalletEventOut,
   CargoPalletOut,
+  CargoPirepSubmitOut,
+  CargoPirepSubmitRequest,
+  CargoPirepSuggestionOut,
+  CargoPlanLegInput,
   CargoUnloadToWarehouseRequest,
   CargoWarehouseQuery,
   CargoWarehouseResponse,
@@ -257,6 +262,95 @@ export const cargoApi = oryxOpsApi.injectEndpoints({
         { type: "CargoManifest", id: manifestId },
       ],
     }),
+
+    listOpenCargoLegs: builder.query<CargoOpenLegOut[], void>({
+      query: () => "/cargo/open-legs",
+      providesTags: [{ type: "CargoManifest", id: "OPEN_LEGS" }],
+    }),
+
+    getCargoManifestChain: builder.query<CargoManifestOut[], number>({
+      query: (manifestId) => `/cargo/manifests/${manifestId}/chain`,
+      providesTags: (_result, _err, manifestId) => [
+        { type: "CargoManifest", id: `CHAIN-${manifestId}` },
+        { type: "CargoManifest", id: manifestId },
+      ],
+    }),
+
+    planCargoFutureLegs: builder.mutation<
+      CargoManifestOut[],
+      { manifestId: number; legs: CargoPlanLegInput[] }
+    >({
+      query: ({ manifestId, legs }) => ({
+        url: `/cargo/manifests/${manifestId}/plan-legs`,
+        method: "POST",
+        body: { legs },
+      }),
+      invalidatesTags: (_result, _err, { manifestId }) => [
+        { type: "CargoManifest", id: `CHAIN-${manifestId}` },
+        { type: "CargoManifest", id: "OPEN_LEGS" },
+      ],
+    }),
+
+    toggleCargoLegHandoff: builder.mutation<
+      CargoManifestOut,
+      { manifestId: number; open_for_handoff: boolean }
+    >({
+      query: ({ manifestId, open_for_handoff }) => ({
+        url: `/cargo/manifests/${manifestId}/handoff`,
+        method: "POST",
+        body: { open_for_handoff },
+      }),
+      invalidatesTags: (_result, _err, { manifestId }) => [
+        { type: "CargoManifest", id: manifestId },
+        { type: "CargoManifest", id: `CHAIN-${manifestId}` },
+        { type: "CargoManifest", id: "OPEN_LEGS" },
+        { type: "CargoFleet", id: "LIST" },
+      ],
+    }),
+
+    claimOpenCargoLeg: builder.mutation<CargoManifestOut, number>({
+      query: (manifestId) => ({
+        url: `/cargo/manifests/${manifestId}/claim-leg`,
+        method: "POST",
+      }),
+      invalidatesTags: (_result, _err, manifestId) => [
+        { type: "CargoManifest", id: manifestId },
+        { type: "CargoManifest", id: `CHAIN-${manifestId}` },
+        { type: "CargoManifest", id: "OPEN_LEGS" },
+        { type: "CargoFleet", id: "LIST" },
+      ],
+    }),
+
+    cancelPlannedCargoLeg: builder.mutation<CargoManifestOut, number>({
+      query: (manifestId) => ({
+        url: `/cargo/manifests/${manifestId}/leg`,
+        method: "DELETE",
+      }),
+      invalidatesTags: (_result, _err, manifestId) => [
+        { type: "CargoManifest", id: manifestId },
+        { type: "CargoManifest", id: `CHAIN-${manifestId}` },
+        { type: "CargoManifest", id: "OPEN_LEGS" },
+      ],
+    }),
+
+    getCargoPirepSuggestion: builder.query<CargoPirepSuggestionOut, number>({
+      query: (manifestId) => `/cargo/manifests/${manifestId}/pirep-suggestion`,
+    }),
+
+    submitCargoManifestPirep: builder.mutation<
+      CargoPirepSubmitOut,
+      { manifestId: number } & CargoPirepSubmitRequest
+    >({
+      query: ({ manifestId, ...body }) => ({
+        url: `/cargo/manifests/${manifestId}/pirep`,
+        method: "POST",
+        body,
+      }),
+      invalidatesTags: (_result, _err, { manifestId }) => [
+        { type: "CargoManifest", id: manifestId },
+        { type: "CargoManifest", id: `CHAIN-${manifestId}` },
+      ],
+    }),
   }),
 });
 
@@ -281,4 +375,12 @@ export const {
   useGetCargoManifestDetailQuery,
   useLazyGetCargoManifestDetailQuery,
   useGetCargoManifestRouteOptionsQuery,
+  useListOpenCargoLegsQuery,
+  useGetCargoManifestChainQuery,
+  usePlanCargoFutureLegsMutation,
+  useToggleCargoLegHandoffMutation,
+  useClaimOpenCargoLegMutation,
+  useCancelPlannedCargoLegMutation,
+  useGetCargoPirepSuggestionQuery,
+  useSubmitCargoManifestPirepMutation,
 } = cargoApi;

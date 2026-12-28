@@ -8,7 +8,9 @@ DeckRule = Literal["ANY", "MAIN_ONLY"]
 FleetMode = Literal["LIVE", "VIRTUAL", "RETIRED"]
 FleetStatus = Literal["READY", "CLAIMED", "IN_FLIGHT", "MAINTENANCE"]
 PalletStatus = Literal["OPEN", "RESERVED", "IN_PLANE", "DELIVERED", "EXPIRED"]
-ManifestStatus = Literal["LOADING", "IN_FLIGHT", "AWAITING_PIREP", "COMPLETED", "CANCELLED"]
+ManifestStatus = Literal[
+    "PLANNED", "LOADING", "IN_FLIGHT", "AWAITING_PIREP", "COMPLETED", "CANCELLED"
+]
 UnloadedAction = Literal["ONBOARD", "DELIVERED", "DROPPED_OPEN", "CARRIED_OVER"]
 LandingCheck = Literal["PENDING", "PASS", "FAIL", "NOT_SET"]
 
@@ -322,6 +324,8 @@ class CargoManifestOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: int
+    chain_id: str | None = None
+    leg_number: int = 1
     schedule_id: str
     fleet_id: int
     mode: Literal["LIVE", "VIRTUAL"]
@@ -333,9 +337,12 @@ class CargoManifestOut(BaseModel):
     total_pallets: int
     total_weight_kg: int
     has_notoc: bool
+    open_for_handoff: bool = False
     landing_fpm: int | None = None
     departure_pirep_id: int | None = None
     arrival_pirep_id: int | None = None
+    departure_pirep_status: str | None = None
+    arrival_pirep_status: str | None = None
     departed_at: datetime | None = None
     arrived_at: datetime | None = None
     briefing: str | None = None
@@ -343,6 +350,66 @@ class CargoManifestOut(BaseModel):
     flightaware_url: str | None = None
     created_at: datetime
     updated_at: datetime
+
+
+class CargoPlanLegInput(BaseModel):
+    destination_icao: str = Field(..., min_length=4, max_length=4)
+    callsign: str | None = Field(None, min_length=2, max_length=16)
+    open_for_handoff: bool = False
+
+
+class CargoPlanLegsRequest(BaseModel):
+    legs: list[CargoPlanLegInput] = Field(..., min_length=1, max_length=2)
+
+
+class CargoHandoffRequest(BaseModel):
+    open_for_handoff: bool
+
+
+class CargoOpenLegOut(BaseModel):
+    manifest_id: int
+    chain_id: str | None = None
+    leg_number: int = 1
+    fleet_id: int
+    registration: str
+    type_icao: str
+    mode: Literal["LIVE", "VIRTUAL"]
+    origin_icao: str
+    destination_icao: str
+    status: ManifestStatus
+    schedule_id: str
+
+
+class CargoPirepSuggestionOut(BaseModel):
+    manifest_id: int
+    flight_num: str
+    departure: str
+    arrival: str
+    aircraft_icao: str
+    flight_date: str
+    suggested_minutes: int | None = None
+    dual_pilot: bool = False
+    departure_pilot_id: int
+    arrival_pilot_id: int
+    source: Literal["ORYXGATE", "MANUAL"] = "MANUAL"
+
+
+class CargoPirepSubmitRequest(BaseModel):
+    total_minutes: int = Field(..., gt=0, le=24 * 60)
+    flight_date: str = Field(..., min_length=10, max_length=10)
+    fuel_used: float = Field(0.0, ge=0.0)
+    flight_num: str | None = Field(None, min_length=2, max_length=16)
+    multiplier: str | None = Field(None, max_length=16)
+
+
+class CargoPirepSubmitOut(BaseModel):
+    manifest_id: int
+    status: ManifestStatus
+    departure_pirep_id: int | None = None
+    arrival_pirep_id: int | None = None
+    p1_flight_time: str
+    p2_flight_time: str | None = None
+    dual_pilot: bool = False
 
 
 class CargoManifestDetailOut(CargoManifestOut):

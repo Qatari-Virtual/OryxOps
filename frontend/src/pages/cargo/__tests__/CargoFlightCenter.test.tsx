@@ -350,6 +350,9 @@ describe("CargoFlightCenter (TASK-C5.3)", () => {
       if (url.endsWith("/api/cargo/fleet/1/deck") && method === "GET") {
         return jsonResponse(state.getDeck());
       }
+      if (url.endsWith("/api/cargo/manifests/10/chain") && method === "GET") {
+        return jsonResponse([state.getManifest()]);
+      }
       if (url.endsWith("/api/cargo/manifests/10/route-options") && method === "GET") {
         return jsonResponse(state.routeOptions);
       }

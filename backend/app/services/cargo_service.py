@@ -1046,6 +1046,33 @@ async def _dispatch_live_if_schedule(
         ) from exc
 
 
+async def _update_live_if_schedule(
+    main_db: AsyncSession,
+    *,
+    schedule_id: str,
+    callsign: str,
+    origin_icao: str,
+    destination_icao: str,
+    briefing: str,
+) -> None:
+    """Update an existing eager-created IF v3 PLANNED schedule briefing/route on depart."""
+    try:
+        async with await _get_live_if_client(main_db) as client:
+            await client.update_schedule(
+                schedule_id,
+                IFScheduleRequest(
+                    callsign=callsign,
+                    flight_type=PersistentFlightType.CARGO,
+                    origin_icao=origin_icao,
+                    destination_icao=destination_icao,
+                    is_timeless=True,
+                    briefing=briefing,
+                ),
+            )
+    except Exception as exc:
+        logger.warning("Could not update IF v3 schedule %s briefing: %s", schedule_id, exc)
+
+
 async def _cleanup_live_if_schedule(main_db: AsyncSession, schedule_id: str) -> None:
     """Best-effort rollback delete of an orphan IF v3 schedule."""
     try:
@@ -1219,32 +1246,46 @@ async def depart_manifest(
     flightaware_url = build_flightaware_url(manifest.origin_icao, dest)
 
     created_if_schedule_id: str | None = None
+    has_existing_if_schedule = bool(
+        manifest.schedule_id and not manifest.schedule_id.startswith("v-sch-")
+    )
     if (
         manifest.mode == "LIVE"
         and fleet.live_aircraft_id
         and main_db is not None
         and not schedule_id
     ):
-        if not captain_if_uid:
-            raise HTTPException(
-                status_code=400,
-                detail="Captain account is missing an Infinite Flight User ID (ifuserid)",
+        if has_existing_if_schedule:
+            # Eager-created PLANNED leg already has a real IF v3 schedule -> update briefing in place!
+            await _update_live_if_schedule(
+                main_db,
+                schedule_id=manifest.schedule_id,
+                callsign=effective_callsign,
+                origin_icao=manifest.origin_icao,
+                destination_icao=dest,
+                briefing=briefing,
             )
-        if effective_arrival_pilot_id != pilot_id and not fo_if_uid:
-            raise HTTPException(
-                status_code=400,
-                detail="Co-pilot account is missing an Infinite Flight User ID (ifuserid)",
+        else:
+            if not captain_if_uid:
+                raise HTTPException(
+                    status_code=400,
+                    detail="Captain account is missing an Infinite Flight User ID (ifuserid)",
+                )
+            if effective_arrival_pilot_id != pilot_id and not fo_if_uid:
+                raise HTTPException(
+                    status_code=400,
+                    detail="Co-pilot account is missing an Infinite Flight User ID (ifuserid)",
+                )
+            created_if_schedule_id = await _dispatch_live_if_schedule(
+                main_db,
+                live_aircraft_id=fleet.live_aircraft_id,
+                callsign=effective_callsign,
+                origin_icao=manifest.origin_icao,
+                destination_icao=dest,
+                briefing=briefing,
+                captain_if_user_id=captain_if_uid,
+                fo_if_user_id=fo_if_uid,
             )
-        created_if_schedule_id = await _dispatch_live_if_schedule(
-            main_db,
-            live_aircraft_id=fleet.live_aircraft_id,
-            callsign=effective_callsign,
-            origin_icao=manifest.origin_icao,
-            destination_icao=dest,
-            briefing=briefing,
-            captain_if_user_id=captain_if_uid,
-            fo_if_user_id=fo_if_uid,
-        )
 
     # Freeze snapshots so historical stats survive 3-month pallet cleanup
     now = datetime.utcnow()
@@ -1561,17 +1602,498 @@ async def complete_manifest(
         manifest.arrival_pirep_id = arrival_pirep_id
     manifest.status = "COMPLETED"
     manifest.arrived_at = now
+    manifest.open_for_handoff = False
 
     fleet.current_icao = arr_icao
-    fleet.status = "READY"
-    fleet.claimed_by_pilot_id = None
-    fleet.claimed_by_copilot_id = None
-    fleet.claimed_at = None
-    fleet.claim_expires_at = None
+
+    # Check for a queued PLANNED Leg N+1 in the same chain
+    next_leg: CargoManifest | None = None
+    if manifest.chain_id:
+        next_leg = (
+            await db.execute(
+                select(CargoManifest)
+                .where(
+                    CargoManifest.chain_id == manifest.chain_id,
+                    CargoManifest.leg_number == manifest.leg_number + 1,
+                    CargoManifest.status == "PLANNED",
+                )
+                .with_for_update()
+            )
+        ).scalar_one_or_none()
+
+    if next_leg is not None:
+        next_leg.origin_icao = arr_icao
+        next_leg.status = "LOADING"
+        # Re-attach any CARRIED_OVER pallets sitting IN_PLANE on this aircraft
+        carried_pallets = list(
+            (
+                await db.execute(
+                    select(CargoPallet).where(
+                        CargoPallet.current_fleet_id == fleet.id,
+                        CargoPallet.status == "IN_PLANE",
+                    )
+                )
+            )
+            .scalars()
+            .all()
+        )
+        for cp in carried_pallets:
+            cp.current_manifest_id = next_leg.id
+            if cp.current_slot_code:
+                db.add(
+                    CargoManifestItem(
+                        manifest_id=next_leg.id,
+                        pallet_id=cp.pallet_id,
+                        slot_code=cp.current_slot_code,
+                        slots_required=cp.slots_required,
+                        unloaded_action="ONBOARD",
+                        landing_check="PENDING" if cp.product.max_landing_fpm else "NOT_SET",
+                    )
+                )
+        next_leg.total_pallets = len(carried_pallets)
+        next_leg.total_weight_kg = sum(cp.weight_kg for cp in carried_pallets)
+        next_leg.has_notoc = any(
+            cp.is_dangerous_goods or bool(cp.product.notoc_code) for cp in carried_pallets
+        )
+
+        if next_leg.open_for_handoff:
+            fleet.status = "READY"
+            fleet.claimed_by_pilot_id = None
+            fleet.claimed_by_copilot_id = None
+            fleet.claimed_at = None
+            fleet.claim_expires_at = None
+        else:
+            settings_map = await load_settings_map(db)
+            othh_hours = int(settings_map.get("claim_timeout_othh_hours", 6))
+            outstation_hours = int(settings_map.get("claim_timeout_outstation_hours", 12))
+            timeout_hours = othh_hours if arr_icao == "OTHH" else outstation_hours
+            fleet.status = "CLAIMED"
+            fleet.claimed_by_pilot_id = next_leg.departure_pilot_id
+            fleet.claimed_by_copilot_id = (
+                next_leg.arrival_pilot_id
+                if (next_leg.mode == "LIVE" and next_leg.arrival_pilot_id != next_leg.departure_pilot_id)
+                else None
+            )
+            fleet.claimed_at = now
+            fleet.claim_expires_at = now + timedelta(hours=timeout_hours)
+    else:
+        fleet.status = "READY"
+        fleet.claimed_by_pilot_id = None
+        fleet.claimed_by_copilot_id = None
+        fleet.claimed_at = None
+        fleet.claim_expires_at = None
 
     await db.commit()
     await db.refresh(manifest)
     return manifest
+
+
+# ---------------------------------------------------------------------------
+# Multi-Leg Roaming Chains (Max 3 legs, NO OTHH return required)
+# ---------------------------------------------------------------------------
+MAX_CHAIN_LEGS = 3
+
+
+async def get_manifest_chain(
+    db: AsyncSession,
+    manifest_id: int,
+    *,
+    main_db: AsyncSession | None = None,
+) -> list[dict[str, Any]]:
+    manifest = (
+        await db.execute(select(CargoManifest).where(CargoManifest.id == manifest_id))
+    ).scalar_one_or_none()
+    if manifest is None:
+        raise HTTPException(status_code=404, detail="Manifest not found")
+
+    if manifest.chain_id:
+        legs = list(
+            (
+                await db.execute(
+                    select(CargoManifest)
+                    .where(
+                        CargoManifest.chain_id == manifest.chain_id,
+                        CargoManifest.status != "CANCELLED",
+                    )
+                    .order_by(CargoManifest.leg_number.asc(), CargoManifest.id.asc())
+                )
+            )
+            .scalars()
+            .all()
+        )
+    else:
+        legs = [manifest]
+
+    pirep_statuses: dict[int, dict[str, str | None]] = {}
+    if main_db is not None and legs:
+        from app.services.cargo_pirep_service import sync_manifest_pirep_statuses
+
+        pirep_statuses = await sync_manifest_pirep_statuses(db, main_db, legs)
+
+    out: list[dict[str, Any]] = []
+    for leg in legs:
+        row = CargoManifestOut.model_validate(leg).model_dump()
+        st = pirep_statuses.get(int(leg.id), {})
+        row["departure_pirep_status"] = st.get("departure_pirep_status")
+        row["arrival_pirep_status"] = st.get("arrival_pirep_status")
+        out.append(row)
+    return out
+
+
+async def plan_future_legs(
+    db: AsyncSession,
+    manifest_id: int,
+    pilot_id: int,
+    legs_input: list[dict[str, Any]],
+    *,
+    main_db: AsyncSession | None = None,
+) -> list[dict[str, Any]]:
+    """Queue up to 2 future PLANNED legs ahead (max 3 legs total per chain, global roaming)."""
+    if not legs_input:
+        raise HTTPException(status_code=400, detail="Provide at least 1 leg to plan")
+
+    anchor = (
+        await db.execute(
+            select(CargoManifest).where(CargoManifest.id == manifest_id).with_for_update()
+        )
+    ).scalar_one_or_none()
+    if anchor is None:
+        raise HTTPException(status_code=404, detail="Manifest not found")
+    if anchor.status not in ("LOADING", "IN_FLIGHT", "AWAITING_PIREP"):
+        raise HTTPException(
+            status_code=409,
+            detail=f"Cannot plan legs from manifest status '{anchor.status}'",
+        )
+    if anchor.departure_pilot_id != pilot_id:
+        raise HTTPException(status_code=403, detail="Only the captain can plan future legs")
+    if anchor.origin_icao == anchor.destination_icao:
+        raise HTTPException(
+            status_code=400,
+            detail="Select a destination for the current leg before planning future legs",
+        )
+
+    fleet = (
+        await db.execute(select(CargoFleet).where(CargoFleet.id == anchor.fleet_id))
+    ).scalar_one()
+    max_range_nm = fleet.profile.max_range_nm if fleet.profile else 4970
+
+    if anchor.leg_number + len(legs_input) > MAX_CHAIN_LEGS:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Maximum {MAX_CHAIN_LEGS} legs allowed per chain",
+        )
+
+    active_airports = {
+        ap.icao.upper(): ap
+        for ap in (
+            await db.execute(select(CargoAirport).where(CargoAirport.is_active.is_(True)))
+        )
+        .scalars()
+        .all()
+    }
+    coords = load_airport_coords()
+
+    # Validate consecutive hops
+    prev_dest = anchor.destination_icao.upper()
+    validated_hops: list[tuple[str, str, str | None, bool]] = []
+    for spec in legs_input:
+        dest = str(spec.get("destination_icao") or "").strip().upper()
+        _validate_route_selection(
+            origin_icao=prev_dest,
+            destination_icao=dest,
+            max_range_nm=max_range_nm,
+            active_airports=active_airports,
+            coords=coords,
+        )
+        validated_hops.append(
+            (
+                prev_dest,
+                dest,
+                spec.get("callsign"),
+                bool(spec.get("open_for_handoff", False)),
+            )
+        )
+        prev_dest = dest
+
+    if not anchor.chain_id:
+        anchor.chain_id = str(uuid.uuid4())
+        anchor.leg_number = anchor.leg_number or 1
+
+    # Lookup captain IF UUID if LIVE eager schedule creation is needed
+    captain_if_uid: str | None = None
+    captain_name = f"Pilot #{pilot_id}"
+    if anchor.mode == "LIVE" and fleet.live_aircraft_id and main_db is not None:
+        from app.models.live_models import Pilot
+
+        cap = (
+            await main_db.execute(select(Pilot).where(Pilot.id == pilot_id))
+        ).scalar_one_or_none()
+        if cap:
+            captain_name = str(cap.name or cap.callsign or captain_name).strip()
+            captain_if_uid = str(cap.ifuserid).strip() if cap.ifuserid else None
+
+    created_if_ids: list[str] = []
+    created_manifests: list[CargoManifest] = []
+    next_leg_num = anchor.leg_number + 1
+
+    try:
+        prev_schedule_id: str | None = (
+            anchor.schedule_id
+            if anchor.schedule_id and not anchor.schedule_id.startswith("v-sch-")
+            else None
+        )
+        for orig, dest, custom_callsign, open_handoff in validated_hops:
+            sched_id = f"v-sch-{uuid.uuid4().hex[:12]}"
+            cs = normalize_cargo_callsign(custom_callsign, anchor.id * 10 + next_leg_num)
+            if (
+                anchor.mode == "LIVE"
+                and fleet.live_aircraft_id
+                and main_db is not None
+                and captain_if_uid
+            ):
+                briefing = (
+                    f"QRV CARGO DISPATCH (PLANNED LEG {next_leg_num})\n"
+                    f"ROUTE: {orig} -> {dest} | {cs} | {fleet.registration}\n"
+                    f"CARGO: TBD (LOAD ON ARRIVAL AT {orig})\n"
+                    f"CREW: {'OPEN FOR HANDOFF' if open_handoff else captain_name}"
+                )
+                async with await _get_live_if_client(main_db) as client:
+                    created = await client.create_schedule(
+                        fleet.live_aircraft_id,
+                        IFScheduleRequest(
+                            callsign=cs,
+                            flight_type=PersistentFlightType.CARGO,
+                            origin_icao=orig,
+                            destination_icao=dest,
+                            is_timeless=True,
+                            briefing=briefing,
+                        ),
+                    )
+                    if created.id:
+                        sched_id = str(created.id)
+                        created_if_ids.append(sched_id)
+                        try:
+                            if prev_schedule_id:
+                                await client.reorder_schedules(
+                                    fleet.live_aircraft_id,
+                                    sched_id,
+                                    after_id=prev_schedule_id,
+                                )
+                            else:
+                                existing = await client.list_aircraft_schedules(fleet.live_aircraft_id)
+                                after_id = _find_after_id_below_assigned_block(existing, sched_id)
+                                await client.reorder_schedules(
+                                    fleet.live_aircraft_id, sched_id, after_id=after_id
+                                )
+                        except Exception as exc:
+                            logger.warning("Planned leg reorder skipped for %s: %s", sched_id, exc)
+                        if not open_handoff:
+                            await client.assign_crew(sched_id, captain_if_uid, role=0)
+                        prev_schedule_id = sched_id
+
+            planned = CargoManifest(
+                chain_id=anchor.chain_id,
+                leg_number=next_leg_num,
+                schedule_id=sched_id,
+                fleet_id=fleet.id,
+                mode=anchor.mode,
+                departure_pilot_id=pilot_id,
+                arrival_pilot_id=pilot_id,
+                origin_icao=orig,
+                destination_icao=dest,
+                status="PLANNED",
+                open_for_handoff=open_handoff,
+            )
+            db.add(planned)
+            created_manifests.append(planned)
+            next_leg_num += 1
+
+        await db.commit()
+    except Exception:
+        await db.rollback()
+        if main_db is not None:
+            for sid in reversed(created_if_ids):
+                await _cleanup_live_if_schedule(main_db, sid)
+        raise
+
+    return await get_manifest_chain(db, anchor.id, main_db=main_db)
+
+
+async def set_leg_handoff(
+    db: AsyncSession,
+    manifest_id: int,
+    pilot_id: int,
+    open_for_handoff: bool,
+    *,
+    main_db: AsyncSession | None = None,
+) -> CargoManifest:
+    leg = (
+        await db.execute(
+            select(CargoManifest).where(CargoManifest.id == manifest_id).with_for_update()
+        )
+    ).scalar_one_or_none()
+    if leg is None:
+        raise HTTPException(status_code=404, detail="Manifest not found")
+    if leg.status not in ("PLANNED", "LOADING"):
+        raise HTTPException(
+            status_code=409,
+            detail=f"Cannot change handoff state from status '{leg.status}'",
+        )
+    if leg.departure_pilot_id != pilot_id:
+        raise HTTPException(status_code=403, detail="Only the assigned pilot can toggle handoff")
+
+    leg.open_for_handoff = bool(open_for_handoff)
+    if leg.status == "LOADING" and open_for_handoff:
+        fleet = (
+            await db.execute(select(CargoFleet).where(CargoFleet.id == leg.fleet_id).with_for_update())
+        ).scalar_one()
+        fleet.status = "READY"
+        fleet.claimed_by_pilot_id = None
+        fleet.claimed_by_copilot_id = None
+        fleet.claimed_at = None
+        fleet.claim_expires_at = None
+
+    if (
+        leg.mode == "LIVE"
+        and open_for_handoff
+        and leg.schedule_id
+        and not leg.schedule_id.startswith("v-sch-")
+        and main_db is not None
+    ):
+        from app.models.live_models import Pilot
+
+        cap = (await main_db.execute(select(Pilot).where(Pilot.id == pilot_id))).scalar_one_or_none()
+        if cap and cap.ifuserid:
+            try:
+                async with await _get_live_if_client(main_db) as client:
+                    await client.remove_crew(leg.schedule_id, str(cap.ifuserid))
+            except Exception as exc:
+                logger.warning("remove_crew failed during handoff for %s: %s", leg.schedule_id, exc)
+
+    await db.commit()
+    await db.refresh(leg)
+    return leg
+
+
+async def claim_open_leg(
+    db: AsyncSession,
+    manifest_id: int,
+    pilot_id: int,
+    *,
+    main_db: AsyncSession | None = None,
+) -> CargoManifest:
+    leg = (
+        await db.execute(
+            select(CargoManifest).where(CargoManifest.id == manifest_id).with_for_update()
+        )
+    ).scalar_one_or_none()
+    if leg is None:
+        raise HTTPException(status_code=404, detail="Manifest not found")
+    if not leg.open_for_handoff or leg.status not in ("PLANNED", "LOADING"):
+        raise HTTPException(status_code=409, detail="This leg is not open for handoff claim")
+
+    if (
+        leg.mode == "LIVE"
+        and leg.schedule_id
+        and not leg.schedule_id.startswith("v-sch-")
+        and main_db is not None
+    ):
+        from app.models.live_models import Pilot
+
+        cap = (await main_db.execute(select(Pilot).where(Pilot.id == pilot_id))).scalar_one_or_none()
+        if not cap or not cap.ifuserid:
+            raise HTTPException(status_code=400, detail="Missing Infinite Flight User ID (ifuserid)")
+        async with await _get_live_if_client(main_db) as client:
+            await client.assign_crew(leg.schedule_id, str(cap.ifuserid), role=0)
+
+    leg.departure_pilot_id = pilot_id
+    leg.arrival_pilot_id = pilot_id
+    leg.open_for_handoff = False
+
+    if leg.status == "LOADING":
+        fleet = (
+            await db.execute(select(CargoFleet).where(CargoFleet.id == leg.fleet_id).with_for_update())
+        ).scalar_one()
+        settings_map = await load_settings_map(db)
+        timeout_hours = (
+            int(settings_map.get("claim_timeout_othh_hours", 6))
+            if fleet.current_icao == "OTHH"
+            else int(settings_map.get("claim_timeout_outstation_hours", 12))
+        )
+        now = datetime.utcnow()
+        fleet.status = "CLAIMED"
+        fleet.claimed_by_pilot_id = pilot_id
+        fleet.claimed_by_copilot_id = None
+        fleet.claimed_at = now
+        fleet.claim_expires_at = now + timedelta(hours=timeout_hours)
+
+    await db.commit()
+    await db.refresh(leg)
+    return leg
+
+
+async def cancel_planned_leg(
+    db: AsyncSession,
+    manifest_id: int,
+    pilot_id: int,
+    *,
+    main_db: AsyncSession | None = None,
+) -> CargoManifest:
+    leg = (
+        await db.execute(
+            select(CargoManifest).where(CargoManifest.id == manifest_id).with_for_update()
+        )
+    ).scalar_one_or_none()
+    if leg is None:
+        raise HTTPException(status_code=404, detail="Manifest not found")
+    if leg.status != "PLANNED":
+        raise HTTPException(status_code=409, detail="Only PLANNED future legs can be cancelled here")
+    if leg.departure_pilot_id != pilot_id:
+        raise HTTPException(status_code=403, detail="Only the assigned pilot can cancel this leg")
+
+    sched_to_delete = (
+        leg.schedule_id
+        if leg.mode == "LIVE" and leg.schedule_id and not leg.schedule_id.startswith("v-sch-")
+        else None
+    )
+    leg.status = "CANCELLED"
+    leg.open_for_handoff = False
+    await db.commit()
+    await db.refresh(leg)
+
+    if sched_to_delete and main_db is not None:
+        await _cleanup_live_if_schedule(main_db, sched_to_delete)
+    return leg
+
+
+async def list_open_legs(db: AsyncSession) -> list[dict[str, Any]]:
+    rows = (
+        await db.execute(
+            select(CargoManifest, CargoFleet)
+            .join(CargoFleet, CargoFleet.id == CargoManifest.fleet_id)
+            .where(
+                CargoManifest.open_for_handoff.is_(True),
+                CargoManifest.status.in_(("PLANNED", "LOADING")),
+            )
+            .order_by(CargoManifest.leg_number.asc(), CargoManifest.id.asc())
+        )
+    ).all()
+    return [
+        {
+            "manifest_id": m.id,
+            "chain_id": m.chain_id,
+            "leg_number": m.leg_number,
+            "fleet_id": f.id,
+            "registration": f.registration,
+            "type_icao": f.profile.type_icao if f.profile else "B77F",
+            "mode": m.mode,
+            "origin_icao": m.origin_icao,
+            "destination_icao": m.destination_icao,
+            "status": m.status,
+            "schedule_id": m.schedule_id,
+        }
+        for m, f in rows
+    ]
 
 
 async def run_cleanup(db: AsyncSession) -> dict[str, int]:

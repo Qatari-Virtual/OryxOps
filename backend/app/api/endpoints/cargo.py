@@ -21,7 +21,16 @@ from app.models.cargo_models import (
     CargoProductTier,
     CargoSetting,
 )
+from app.api.fleet_ops import get_oryxgate_client
+from app.services.oryxgate import OryxGateClient
+from app.services import cargo_pirep_service
 from app.schemas.cargo import (
+    CargoHandoffRequest,
+    CargoOpenLegOut,
+    CargoPirepSubmitOut,
+    CargoPirepSubmitRequest,
+    CargoPirepSuggestionOut,
+    CargoPlanLegsRequest,
     CargoAdminOverviewOut,
     CargoAirportCreate,
     CargoAirportOut,
@@ -335,6 +344,112 @@ async def complete_cargo_manifest(
         departure_pirep_id=body.departure_pirep_id,
         arrival_pirep_id=body.arrival_pirep_id,
         carry_over_pallet_ids=body.carry_over_pallet_ids,
+    )
+
+
+@router.get("/open-legs", response_model=list[CargoOpenLegOut])
+async def list_open_cargo_legs(
+    pilot=Depends(get_current_pilot),
+    db: AsyncSession = Depends(get_cargo_db),
+):
+    return await cargo_service.list_open_legs(db)
+
+
+@router.get("/manifests/{manifest_id}/chain", response_model=list[CargoManifestOut])
+async def get_cargo_manifest_chain(
+    manifest_id: int,
+    pilot=Depends(get_current_pilot),
+    db: AsyncSession = Depends(get_cargo_db),
+    main_db: AsyncSession = Depends(get_db),
+):
+    return await cargo_service.get_manifest_chain(db, manifest_id, main_db=main_db)
+
+
+@router.post("/manifests/{manifest_id}/plan-legs", response_model=list[CargoManifestOut])
+async def plan_cargo_future_legs(
+    manifest_id: int,
+    body: CargoPlanLegsRequest,
+    pilot=Depends(get_current_pilot),
+    db: AsyncSession = Depends(get_cargo_db),
+    main_db: AsyncSession = Depends(get_db),
+):
+    return await cargo_service.plan_future_legs(
+        db,
+        manifest_id,
+        pilot.id,
+        [leg.model_dump() for leg in body.legs],
+        main_db=main_db,
+    )
+
+
+@router.post("/manifests/{manifest_id}/handoff", response_model=CargoManifestOut)
+async def toggle_cargo_leg_handoff(
+    manifest_id: int,
+    body: CargoHandoffRequest,
+    pilot=Depends(get_current_pilot),
+    db: AsyncSession = Depends(get_cargo_db),
+    main_db: AsyncSession = Depends(get_db),
+):
+    return await cargo_service.set_leg_handoff(
+        db, manifest_id, pilot.id, body.open_for_handoff, main_db=main_db
+    )
+
+
+@router.post("/manifests/{manifest_id}/claim-leg", response_model=CargoManifestOut)
+async def claim_open_cargo_leg(
+    manifest_id: int,
+    pilot=Depends(get_current_pilot),
+    db: AsyncSession = Depends(get_cargo_db),
+    main_db: AsyncSession = Depends(get_db),
+):
+    return await cargo_service.claim_open_leg(
+        db, manifest_id, pilot.id, main_db=main_db
+    )
+
+
+@router.delete("/manifests/{manifest_id}/leg", response_model=CargoManifestOut)
+async def cancel_planned_cargo_leg(
+    manifest_id: int,
+    pilot=Depends(get_current_pilot),
+    db: AsyncSession = Depends(get_cargo_db),
+    main_db: AsyncSession = Depends(get_db),
+):
+    return await cargo_service.cancel_planned_leg(
+        db, manifest_id, pilot.id, main_db=main_db
+    )
+
+
+@router.get("/manifests/{manifest_id}/pirep-suggestion", response_model=CargoPirepSuggestionOut)
+async def get_cargo_pirep_suggestion(
+    manifest_id: int,
+    pilot=Depends(get_current_pilot),
+    db: AsyncSession = Depends(get_cargo_db),
+    main_db: AsyncSession = Depends(get_db),
+    oryxgate: OryxGateClient = Depends(get_oryxgate_client),
+):
+    return await cargo_pirep_service.suggest_pirep_details(
+        db, main_db, oryxgate, manifest_id, pilot.id
+    )
+
+
+@router.post("/manifests/{manifest_id}/pirep", response_model=CargoPirepSubmitOut)
+async def submit_cargo_manifest_pirep(
+    manifest_id: int,
+    body: CargoPirepSubmitRequest,
+    pilot=Depends(get_current_pilot),
+    db: AsyncSession = Depends(get_cargo_db),
+    oryxgate: OryxGateClient = Depends(get_oryxgate_client),
+):
+    return await cargo_pirep_service.submit_cargo_pirep(
+        db,
+        oryxgate,
+        manifest_id=manifest_id,
+        caller_pilot_id=pilot.id,
+        total_minutes=body.total_minutes,
+        flight_date=body.flight_date,
+        fuel_used=body.fuel_used,
+        flight_num=body.flight_num,
+        multiplier=body.multiplier,
     )
 
 
