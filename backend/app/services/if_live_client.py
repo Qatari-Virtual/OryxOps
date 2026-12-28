@@ -3,6 +3,7 @@ import hashlib
 import os
 import re
 import secrets
+import time
 import urllib.parse
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
@@ -282,6 +283,60 @@ def _build_if_schedule(raw: dict) -> IFSchedule:
 # ---------------------------------------------------------------------------
 
 
+# In-memory TTL cache for PublicApi v3 user flights (5 min minimum, 1h max retention)
+_USER_FLIGHTS_CACHE_TTL_SECONDS = 300.0
+_USER_FLIGHTS_CACHE: dict[tuple[str, int], tuple[float, list[dict[str, Any]]]] = {}
+_USER_FLIGHTS_RETRY_AFTER: dict[str, float] = {}
+MPS_TO_FPM = 196.850394
+
+
+def extract_hardest_landing(flight: dict[str, Any]) -> dict[str, Any] | None:
+    """Return the hardest landing from a v3 UserFlight's `landingStats` list.
+
+    Go-arounds produce no `landingStats` entry; multiple entries occur on
+    bounces, touch-and-goes, or diversions. Selecting the largest magnitude
+    vertical speed protects fragile/live cargo.
+    """
+    raw_stats = flight.get("landingStats")
+    if not isinstance(raw_stats, list) or not raw_stats:
+        return None
+
+    best_stat: dict[str, Any] | None = None
+    best_abs_vs = -1.0
+
+    for entry in raw_stats:
+        if not isinstance(entry, dict):
+            continue
+        vs = entry.get("verticalSpeed")
+        if not isinstance(vs, (int, float)):
+            continue
+        abs_vs = abs(float(vs))
+        if abs_vs > best_abs_vs:
+            best_abs_vs = abs_vs
+            best_stat = entry
+
+    if best_stat is None:
+        return None
+
+    vs_mps = float(best_stat["verticalSpeed"])
+    return {
+        "vertical_speed_mps": vs_mps,
+        "landing_fpm": -round(abs(vs_mps) * MPS_TO_FPM),
+        "max_g_force": best_stat.get("maxGForce"),
+        "timestamp": best_stat.get("timestamp"),
+        "landing_count": len([e for e in raw_stats if isinstance(e, dict)]),
+    }
+
+
+def _parse_retry_after(header_value: str | None) -> float:
+    if not header_value:
+        return 60.0
+    try:
+        return max(1.0, float(header_value.strip()))
+    except ValueError:
+        return 60.0
+
+
 class IFLiveClient:
     """Async HTTP client for the Infinite Flight PublicApi v3 Live endpoints.
 
@@ -459,6 +514,95 @@ class IFLiveClient:
             f"/live/schedules/{schedule_id}/crew/{user_id}"
         )
         return _parse_if_response(response) is True
+
+    async def get_user_flights(
+        self,
+        user_id: str,
+        *,
+        page: int = 1,
+        cache_ttl_seconds: float = _USER_FLIGHTS_CACHE_TTL_SECONDS,
+    ) -> list[dict[str, Any]]:
+        """Fetch recent flights for a user from PublicApi v3 with a 5-min TTL cache.
+
+        Enforces IF PublicApi v3 minimum polling interval (300s), keeps only the
+        latest response per ``(user_id, page)``, and respects ``429 Retry-After``.
+        """
+        now = time.monotonic()
+        effective_ttl = max(_USER_FLIGHTS_CACHE_TTL_SECONDS, cache_ttl_seconds)
+        key = (user_id, max(1, page))
+
+        cached = _USER_FLIGHTS_CACHE.get(key)
+        if cached is not None and (now - cached[0]) < effective_ttl:
+            return cached[1]
+
+        retry_key = f"user_flights:{user_id}"
+        retry_until = _USER_FLIGHTS_RETRY_AFTER.get(retry_key, 0.0)
+        if now < retry_until:
+            return cached[1] if cached is not None else []
+
+        response = await self._http.get(
+            f"/users/{urllib.parse.quote(user_id, safe='')}/flights",
+            params={"page": max(1, page)},
+        )
+        if response.status_code == 429:
+            delay = _parse_retry_after(response.headers.get("Retry-After"))
+            _USER_FLIGHTS_RETRY_AFTER[retry_key] = now + delay
+            return cached[1] if cached is not None else []
+
+        data = _parse_if_response(response)
+        items: list[dict[str, Any]] = []
+        if isinstance(data, dict) and isinstance(data.get("data"), list):
+            items = [r for r in data["data"] if isinstance(r, dict)]
+        elif isinstance(data, list):
+            items = [r for r in data if isinstance(r, dict)]
+
+        _USER_FLIGHTS_CACHE[key] = (now, items)
+        return items
+
+    async def list_aircraft_flights(
+        self,
+        aircraft_id: str,
+        *,
+        page: int = 1,
+        page_size: int = 10,
+        cache_ttl_seconds: float = _USER_FLIGHTS_CACHE_TTL_SECONDS,
+    ) -> list[dict[str, Any]]:
+        """Fetch completed/recent flights for an IF org aircraft (mirrors Oryxie).
+
+        Calls ``GET /live/aircraft/{aircraftId}/flights`` with a 5-min in-memory
+        TTL cache and respects ``429 Retry-After``.
+        """
+        now = time.monotonic()
+        effective_ttl = max(_USER_FLIGHTS_CACHE_TTL_SECONDS, cache_ttl_seconds)
+        key = (f"ac:{aircraft_id}:{max(1, page_size)}", max(1, page))
+
+        cached = _USER_FLIGHTS_CACHE.get(key)
+        if cached is not None and (now - cached[0]) < effective_ttl:
+            return cached[1]
+
+        retry_key = f"aircraft_flights:{aircraft_id}"
+        retry_until = _USER_FLIGHTS_RETRY_AFTER.get(retry_key, 0.0)
+        if now < retry_until:
+            return cached[1] if cached is not None else []
+
+        response = await self._http.get(
+            f"/live/aircraft/{urllib.parse.quote(aircraft_id, safe='')}/flights",
+            params={"page": max(1, page), "pageSize": min(100, max(1, page_size))},
+        )
+        if response.status_code == 429:
+            delay = _parse_retry_after(response.headers.get("Retry-After"))
+            _USER_FLIGHTS_RETRY_AFTER[retry_key] = now + delay
+            return cached[1] if cached is not None else []
+
+        data = _parse_if_response(response)
+        items: list[dict[str, Any]] = []
+        if isinstance(data, dict) and isinstance(data.get("items"), list):
+            items = [r for r in data["items"] if isinstance(r, dict)]
+        elif isinstance(data, list):
+            items = [r for r in data if isinstance(r, dict)]
+
+        _USER_FLIGHTS_CACHE[key] = (now, items)
+        return items
 
 
 # ---------------------------------------------------------------------------

@@ -1011,3 +1011,72 @@ textarea {
 .maplibregl-marker:has(> .tracker-label) {
   pointer-events: none;
 }
+
+/* ── Always-White Paper Air Cargo Manifest (Light & Dark Mode) ────────── */
+.oryx-paper-sheet {
+  --paper-bg: #ffffff;
+  --paper-surface: #f7f4f5;
+  --paper-ink: #111827;
+  --paper-muted: #525866;
+  --paper-rule: #d8cfd3;
+  --paper-rule-strong: #1f2430;
+  --paper-accent: #6A0C2C;
+  --paper-danger: #9f1239;
+  --paper-warn-bg: #fffbeb;
+  --paper-warn-border: #d97706;
+  background-color: var(--paper-bg);
+  color: var(--paper-ink);
+  border-color: var(--paper-rule);
+}
+
+.oryx-paper-sheet header,
+.oryx-paper-sheet footer {
+  background-color: var(--paper-bg) !important;
+  color: var(--paper-ink) !important;
+  border-color: var(--paper-rule);
+}
+
+/* Clean Isolated PDF / Print: ONLY the white manifest sheet prints */
+@media print {
+  @page {
+    size: A4 portrait;
+    margin: 12mm;
+  }
+
+  html,
+  body {
+    background: #ffffff !important;
+    color: #111827 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+
+  body * {
+    visibility: hidden !important;
+  }
+
+  .oryx-printable-manifest,
+  .oryx-printable-manifest * {
+    visibility: visible !important;
+  }
+
+  .oryx-printable-manifest {
+    position: fixed !important;
+    inset: 0 !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    margin: 0 !important;
+    border: none !important;
+    box-shadow: none !important;
+    border-radius: 0 !important;
+    background: #ffffff !important;
+    color: #111827 !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  .oryx-print-hidden {
+    display: none !important;
+    visibility: hidden !important;
+  }
+}

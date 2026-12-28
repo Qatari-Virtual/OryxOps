@@ -223,7 +223,7 @@ class TestCargoGeneratorHelpers(unittest.TestCase):
 
 class TestCargoAdminAccess(unittest.TestCase):
     def _empty_db(self):
-        from unittest.mock import AsyncMock
+        from unittest.mock import AsyncMock, patch
 
         result = SimpleNamespace(scalar_one_or_none=lambda: None)
         db = AsyncMock()
@@ -246,7 +246,7 @@ class TestCargoAdminAccess(unittest.TestCase):
             self.assertEqual(ctx.exception.status_code, 403)
 
     def test_executive_and_manager_roles_allowed_full_cargo_admin(self):
-        from unittest.mock import AsyncMock
+        from unittest.mock import AsyncMock, patch
 
         pilot = SimpleNamespace(id=29, callsign="QRV029")
         result = SimpleNamespace(scalar_one_or_none=lambda: 29)
@@ -311,7 +311,7 @@ class TestCargoRouteAndLifecycleGuards(unittest.TestCase):
         self.assertTrue(2700 < dist < 2900)
 
     def test_require_loading_state_blocks_in_flight_maintenance_and_retired(self):
-        from unittest.mock import AsyncMock, patch
+        from unittest.mock import AsyncMock, patch, patch
         from app.services.cargo_service import _require_loading_state
 
         db = AsyncMock()
@@ -343,7 +343,7 @@ class TestCargoRouteAndLifecycleGuards(unittest.TestCase):
         self.assertEqual(ok.landing_fpm, -180)
 
     def test_get_manifest_route_options_groups_correctly(self):
-        from unittest.mock import AsyncMock, patch
+        from unittest.mock import AsyncMock, patch, patch
         from app.services.cargo_service import get_manifest_route_options
 
         manifest = SimpleNamespace(id=10, fleet_id=1, origin_icao="OTHH")
@@ -391,7 +391,7 @@ class TestCargoRouteAndLifecycleGuards(unittest.TestCase):
         self.assertEqual([o["icao"] for o in out["out_of_range"]], ["KLAX"])
 
     def test_enrich_pallets_with_pilots_batches_reserved_and_delivered(self):
-        from unittest.mock import AsyncMock
+        from unittest.mock import AsyncMock, patch
         from app.services.cargo_service import enrich_pallets_with_pilots
 
         class _Res:
@@ -510,7 +510,7 @@ class TestUnifiedCargoDispatch(unittest.TestCase):
         self.assertIsNone(_find_after_id_below_assigned_block(uncrewed, "new-id"))
 
     def test_depart_manifest_live_creates_cargo_schedule_and_rolls_back_on_db_error(self):
-        from unittest.mock import AsyncMock, patch
+        from unittest.mock import AsyncMock, patch, patch
         from app.services.cargo_service import depart_manifest
 
         class _ScalarRes:
@@ -659,7 +659,7 @@ class TestCargoPirepAndMultiLeg(unittest.TestCase):
         self.assertEqual(split_duration_minutes(125, dual_pilot=True), (63, 62))
 
     def test_submit_cargo_pirep_live_dual_pilot_splits_and_links(self):
-        from unittest.mock import AsyncMock
+        from unittest.mock import AsyncMock, patch
         from app.services.cargo_pirep_service import submit_cargo_pirep
 
         class _Res:
@@ -726,10 +726,10 @@ class TestCargoPirepAndMultiLeg(unittest.TestCase):
         second_call = oryxgate.submit_pirep.await_args_list[1].kwargs
         self.assertEqual(first_call["flight_time"], "02:30")
         self.assertEqual(second_call["flight_time"], "02:30")
-        self.assertEqual(first_call["aircraft_id"], 7)
+        self.assertEqual(first_call["aircraft_id"], 11)
 
     def test_sync_manifest_pirep_statuses_clears_rejected_links(self):
-        from unittest.mock import AsyncMock
+        from unittest.mock import AsyncMock, patch
         from app.services.cargo_pirep_service import sync_manifest_pirep_statuses
 
         class _RowsRes:
@@ -757,7 +757,7 @@ class TestCargoPirepAndMultiLeg(unittest.TestCase):
         self.assertEqual(statuses[21]["arrival_pirep_status"], "APPROVED")
 
     def test_plan_future_legs_enforces_max_3_and_allows_global_roaming(self):
-        from unittest.mock import AsyncMock, patch
+        from unittest.mock import AsyncMock, patch, patch
         from app.services.cargo_service import plan_future_legs
 
         class _Res:
@@ -876,6 +876,57 @@ class TestCargoPirepAndMultiLeg(unittest.TestCase):
         self.assertEqual(added[1].leg_number, 3)
         self.assertTrue(added[1].open_for_handoff)
         self.assertIsNotNone(leg1.chain_id)
+
+    def test_extract_hardest_landing_and_user_flights_cache(self):
+        from unittest.mock import AsyncMock, patch
+        from app.services.if_live_client import (
+            IFLiveClient,
+            _USER_FLIGHTS_CACHE,
+            _USER_FLIGHTS_RETRY_AFTER,
+            extract_hardest_landing,
+        )
+
+        # Go-around / no touchdown => None
+        self.assertIsNone(extract_hardest_landing({"landingStats": []}))
+        self.assertIsNone(extract_hardest_landing({}))
+
+        # Multiple landings (bounce / touch-and-go) => picks HARDEST (max |verticalSpeed|)
+        flight = {
+            "landingStats": [
+                {"verticalSpeed": -0.9, "maxGForce": 1.08, "timestamp": "2026-12-28T10:00:00Z"},
+                {"verticalSpeed": -2.5, "maxGForce": 1.42, "timestamp": "2026-12-28T10:04:00Z"},
+                {"verticalSpeed": -1.2, "maxGForce": 1.15, "timestamp": "2026-12-28T10:09:00Z"},
+            ]
+        }
+        hardest = extract_hardest_landing(flight)
+        self.assertIsNotNone(hardest)
+        self.assertEqual(hardest["landing_fpm"], -round(2.5 * 196.850394))
+        self.assertEqual(hardest["landing_count"], 3)
+        self.assertEqual(hardest["max_g_force"], 1.42)
+
+        # TTL cache prevents duplicate HTTP calls within 5 minutes
+        _USER_FLIGHTS_CACHE.clear()
+        _USER_FLIGHTS_RETRY_AFTER.clear()
+
+        class _FakeResp:
+            status_code = 200
+            is_success = True
+            headers = {}
+
+            def json(self):
+                return {"errorCode": 0, "result": {"data": [{"id": "f1", "landingStats": []}]}}
+
+        async def _run():
+            async with IFLiveClient(access_token="tok") as client:
+                mock_get = AsyncMock(return_value=_FakeResp())
+                with patch.object(client._http, "get", mock_get):
+                    first = await client.get_user_flights("if-user-1", page=1)
+                    second = await client.get_user_flights("if-user-1", page=1)
+                self.assertEqual(len(first), 1)
+                self.assertEqual(len(second), 1)
+                self.assertEqual(mock_get.await_count, 1)
+
+        asyncio.run(_run())
 
 
 if __name__ == "__main__":

@@ -1,5 +1,5 @@
 import * as React from "react";
-import { RiAlertLine, RiCheckLine, RiFileList3Line } from "@remixicon/react";
+import { RiAlertLine, RiCheckLine, RiFileList3Line, RiPlaneLine } from "@remixicon/react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -11,11 +11,12 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { cn } from "@/lib/utils";
 import {
   useGetCargoPirepSuggestionQuery,
   useSubmitCargoManifestPirepMutation,
 } from "@/store/api/cargoApi";
-import type { CargoPirepSubmitOut } from "@/types/cargo";
+import type { CargoPirepSubmitOut, CargoRecentFlightOption } from "@/types/cargo";
 
 interface CargoPirepModalProps {
   open: boolean;
@@ -42,6 +43,7 @@ export function CargoPirepModal({
   });
   const [submitPirep, { isLoading: isSubmitting }] = useSubmitCargoManifestPirepMutation();
 
+  const [selectedFlightId, setSelectedFlightId] = React.useState<string | null>(null);
   const [flightNum, setFlightNum] = React.useState("");
   const [flightDate, setFlightDate] = React.useState("");
   const [hours, setHours] = React.useState("0");
@@ -49,16 +51,45 @@ export function CargoPirepModal({
   const [fuelUsed, setFuelUsed] = React.useState("0");
   const [errorMsg, setErrorMsg] = React.useState<string | null>(null);
 
+  const applyFlightOption = React.useCallback((fl: CargoRecentFlightOption) => {
+    setSelectedFlightId(fl.flight_id);
+    if (fl.flight_date) setFlightDate(fl.flight_date);
+    if (fl.duration_minutes && fl.duration_minutes > 0) {
+      setHours(String(Math.floor(fl.duration_minutes / 60)));
+      setMinutes(String(fl.duration_minutes % 60));
+    }
+    if (typeof fl.fuel_used_kg === "number" && fl.fuel_used_kg >= 0) {
+      setFuelUsed(String(Math.round(fl.fuel_used_kg)));
+    }
+    setErrorMsg(null);
+  }, []);
+
   React.useEffect(() => {
     if (!suggestion) return;
     setFlightNum(suggestion.flight_num);
     setFlightDate(suggestion.flight_date);
+    setSelectedFlightId(null);
+
     if (suggestion.suggested_minutes && suggestion.suggested_minutes > 0) {
       setHours(String(Math.floor(suggestion.suggested_minutes / 60)));
       setMinutes(String(suggestion.suggested_minutes % 60));
     }
+    if (typeof suggestion.suggested_fuel_kg === "number" && suggestion.suggested_fuel_kg >= 0) {
+      setFuelUsed(String(Math.round(suggestion.suggested_fuel_kg)));
+    }
+
+    const exact = suggestion.recent_flights?.find((f) => f.matches_route);
+    if (exact) {
+      setSelectedFlightId(exact.flight_id);
+    }
     setErrorMsg(null);
   }, [suggestion]);
+
+  const recentFlights = suggestion?.recent_flights ?? [];
+  const isAutoDetected =
+    suggestion?.source === "IF_V3" ||
+    suggestion?.source === "ORYXGATE" ||
+    Boolean(selectedFlightId);
 
   const totalMinutes =
     (Number.parseInt(hours || "0", 10) || 0) * 60 +
@@ -98,14 +129,14 @@ export function CargoPirepModal({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-md">
+      <DialogContent className="sm:max-w-lg">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <RiFileList3Line className="h-4 w-4 text-primary" aria-hidden="true" />
             <span>File Cargo PIREP</span>
           </DialogTitle>
           <DialogDescription>
-            Submit your completed flight directly to CrewCenter.
+            Select your completed flight below (auto-filled like ACARS) or edit before submitting.
           </DialogDescription>
         </DialogHeader>
 
@@ -115,9 +146,77 @@ export function CargoPirepModal({
               <span className="font-mono font-bold text-foreground">
                 {suggestion.departure} &rarr; {suggestion.arrival} &middot; {suggestion.aircraft_icao}
               </span>
-              <Badge variant={suggestion.source === "ORYXGATE" ? "airborne" : "outline"} className="font-mono text-[10px]">
-                {suggestion.source === "ORYXGATE" ? "Flight Auto-Detected" : "Manual Entry"}
+              <Badge variant={isAutoDetected ? "airborne" : "outline"} className="font-mono text-[10px]">
+                {isFetching
+                  ? "Checking Flights..."
+                  : isAutoDetected
+                    ? "Flight Auto-Detected"
+                    : "Manual Entry"}
               </Badge>
+            </div>
+          )}
+
+          {/* ACARS-Style Recent Infinite Flight Picker (mirrors Oryxie) */}
+          {recentFlights.length > 0 && (
+            <div className="space-y-1.5">
+              <p className="font-mono text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+                Recent Completed Flights
+              </p>
+              <div className="max-h-44 space-y-1.5 overflow-y-auto pr-0.5">
+                {recentFlights.map((fl) => {
+                  const isSelected = selectedFlightId === fl.flight_id;
+                  return (
+                    <button
+                      key={fl.flight_id}
+                      type="button"
+                      onClick={() => applyFlightOption(fl)}
+                      className={cn(
+                        "flex w-full items-center justify-between gap-2 rounded-lg border px-3 py-2 text-left text-xs transition-colors",
+                        isSelected
+                          ? "border-primary bg-primary/10 text-foreground"
+                          : "border-border bg-card text-foreground hover:bg-muted/50",
+                      )}
+                    >
+                      <div className="flex min-w-0 items-center gap-2">
+                        <RiPlaneLine
+                          className={cn(
+                            "h-3.5 w-3.5 shrink-0",
+                            isSelected ? "text-primary" : "text-muted-foreground",
+                          )}
+                          aria-hidden="true"
+                        />
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5 font-mono font-bold">
+                            <span>
+                              {fl.origin_icao ?? "—"} &rarr; {fl.destination_icao ?? "—"}
+                            </span>
+                            {fl.matches_route && (
+                              <Badge variant="airborne" className="px-1.5 py-0 text-[9px]">
+                                MATCH
+                              </Badge>
+                            )}
+                          </div>
+                          <div className="truncate font-mono text-[10px] text-muted-foreground">
+                            {fl.flight_date ?? "—"}
+                            {fl.callsign ? ` · ${fl.callsign}` : ""}
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="shrink-0 text-right font-mono text-[11px]">
+                        <div className="font-bold text-foreground">
+                          {fl.duration_minutes ? fmtMins(fl.duration_minutes) : "—"}
+                        </div>
+                        <div className="text-[10px] text-muted-foreground">
+                          {typeof fl.fuel_used_kg === "number"
+                            ? `${Math.round(fl.fuel_used_kg).toLocaleString("en-US")} kg`
+                            : "—"}
+                        </div>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
           )}
 

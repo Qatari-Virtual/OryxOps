@@ -45,6 +45,7 @@ from app.schemas.cargo import (
     CargoFleetUpdate,
     CargoGeneratorRunOut,
     CargoGeneratorRunRequest,
+    CargoLandingCheckOut,
     CargoLoadRequest,
     CargoManifestDetailOut,
     CargoManifestOut,
@@ -438,6 +439,7 @@ async def submit_cargo_manifest_pirep(
     body: CargoPirepSubmitRequest,
     pilot=Depends(get_current_pilot),
     db: AsyncSession = Depends(get_cargo_db),
+    main_db: AsyncSession = Depends(get_db),
     oryxgate: OryxGateClient = Depends(get_oryxgate_client),
 ):
     return await cargo_pirep_service.submit_cargo_pirep(
@@ -450,6 +452,7 @@ async def submit_cargo_manifest_pirep(
         fuel_used=body.fuel_used,
         flight_num=body.flight_num,
         multiplier=body.multiplier,
+        main_db=main_db,
     )
 
 
@@ -458,12 +461,18 @@ async def get_cargo_manifest_detail(
     manifest_id: int,
     pilot=Depends(get_current_pilot),
     db: AsyncSession = Depends(get_cargo_db),
+    main_db: AsyncSession = Depends(get_db),
 ):
     manifest = (
         await db.execute(select(CargoManifest).where(CargoManifest.id == manifest_id))
     ).scalar_one_or_none()
     if manifest is None:
         raise HTTPException(status_code=404, detail="Manifest not found")
+
+    pirep_statuses = await cargo_pirep_service.sync_manifest_pirep_statuses(
+        db, main_db, [manifest]
+    )
+    status_info = pirep_statuses.get(manifest.id, {})
 
     items = list(
         (
@@ -490,6 +499,8 @@ async def get_cargo_manifest_detail(
         notoc_items = [i for i in items if i.pallet_id in notoc_pids]
 
     base = CargoManifestOut.model_validate(manifest).model_dump()
+    base["departure_pirep_status"] = status_info.get("departure_pirep_status")
+    base["arrival_pirep_status"] = status_info.get("arrival_pirep_status")
     base["items"] = items
     base["notoc_items"] = notoc_items
     base["total_weight_lbs"] = kg_to_lbs(manifest.total_weight_kg)
@@ -539,6 +550,137 @@ async def get_cargo_manifest_detail(
             carry_over_count=0,
         )
     return base
+
+
+@router.get("/manifests/{manifest_id}/landing-check", response_model=CargoLandingCheckOut)
+async def get_manifest_landing_check(
+    manifest_id: int,
+    pilot=Depends(get_current_pilot),
+    db: AsyncSession = Depends(get_cargo_db),
+    main_db: AsyncSession = Depends(get_db),
+):
+    """Read-only live landing check from IF PublicApi v3 (5-min TTL cache, not persisted)."""
+    from sqlalchemy.orm import selectinload
+
+    from app.models.live_models import Pilot as MainPilot
+    from app.services.if_live_client import (
+        IFLiveError,
+        IFTokenManager,
+        extract_hardest_landing,
+    )
+
+    manifest = (
+        await db.execute(select(CargoManifest).where(CargoManifest.id == manifest_id))
+    ).scalar_one_or_none()
+    if manifest is None:
+        raise HTTPException(status_code=404, detail="Manifest not found")
+
+    # Determine strictest max_landing_fpm across onboard/manifest pallets (from our own DB)
+    pal_res = await db.execute(
+        select(CargoPallet)
+        .options(selectinload(CargoPallet.product))
+        .where(CargoPallet.current_manifest_id == manifest.id)
+    )
+    governing_max_fpm: int | None = None
+    for p in pal_res.scalars().all():
+        limit = p.product.max_landing_fpm if p.product else None
+        if isinstance(limit, int) and limit > 0:
+            if governing_max_fpm is None or limit < governing_max_fpm:
+                governing_max_fpm = limit
+
+    target_pilot_id = manifest.arrival_pilot_id or manifest.departure_pilot_id
+    pilot_row = (
+        await main_db.execute(select(MainPilot).where(MainPilot.id == target_pilot_id))
+    ).scalar_one_or_none()
+    if_user_id = getattr(pilot_row, "ifuserid", None) if pilot_row else None
+    if not if_user_id:
+        return CargoLandingCheckOut(
+            manifest_id=manifest.id,
+            available=False,
+            governing_max_fpm=governing_max_fpm,
+            status="UNAVAILABLE",
+        )
+
+    try:
+        client = await IFTokenManager().get_any_admin_client(main_db)
+    except Exception:
+        client = None
+    if client is None:
+        return CargoLandingCheckOut(
+            manifest_id=manifest.id,
+            available=False,
+            governing_max_fpm=governing_max_fpm,
+            status="UNAVAILABLE",
+        )
+
+    try:
+        async with client:
+            flights = await client.get_user_flights(str(if_user_id), page=1)
+    except Exception:
+        return CargoLandingCheckOut(
+            manifest_id=manifest.id,
+            available=False,
+            governing_max_fpm=governing_max_fpm,
+            status="UNAVAILABLE",
+        )
+
+    orig = (manifest.origin_icao or "").upper()
+    dest = (manifest.destination_icao or "").upper()
+    matched_flight: dict | None = None
+    for f in flights:
+        fo = str(f.get("originAirport") or "").upper()
+        fd = str(f.get("destinationAirport") or "").upper()
+        if orig and dest and fo == orig and fd == dest:
+            matched_flight = f
+            break
+    if matched_flight is None:
+        for f in flights:
+            if f.get("landingStats"):
+                matched_flight = f
+                break
+
+    if matched_flight is None:
+        return CargoLandingCheckOut(
+            manifest_id=manifest.id,
+            available=False,
+            governing_max_fpm=governing_max_fpm,
+            status="UNAVAILABLE",
+        )
+
+    hardest = extract_hardest_landing(matched_flight)
+    if hardest is None:
+        return CargoLandingCheckOut(
+            manifest_id=manifest.id,
+            available=False,
+            governing_max_fpm=governing_max_fpm,
+            flight_id=str(matched_flight.get("id") or "") or None,
+            origin_icao=matched_flight.get("originAirport"),
+            destination_icao=matched_flight.get("destinationAirport"),
+            status="UNAVAILABLE",
+        )
+
+    fpm = int(hardest["landing_fpm"])
+    if governing_max_fpm is None:
+        check_status = "OK"
+    elif abs(fpm) <= governing_max_fpm:
+        check_status = "PASS"
+    else:
+        check_status = "FAIL"
+
+    return CargoLandingCheckOut(
+        manifest_id=manifest.id,
+        available=True,
+        landing_fpm=fpm,
+        landing_count=int(hardest["landing_count"]),
+        max_g_force=hardest.get("max_g_force"),
+        governing_max_fpm=governing_max_fpm,
+        status=check_status,
+        flight_id=str(matched_flight.get("id") or "") or None,
+        origin_icao=matched_flight.get("originAirport"),
+        destination_icao=matched_flight.get("destinationAirport"),
+        timestamp=str(hardest.get("timestamp") or "") or None,
+        selection_rule="HARDEST",
+    )
 
 
 # =============================================================================

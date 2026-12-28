@@ -431,8 +431,8 @@ describe("CargoDispatch (TASK-C4.7)", () => {
 
     // 5. Open Loadsheet & NOTOC Sheet (read-only preview) — no duplicate depart form inside sheet
     fireEvent.click(screen.getByRole("button", { name: /Loadsheet/i }));
-    expect(await screen.findByText(/Air Cargo Manifest & NOTOC/i)).toBeInTheDocument();
-    expect(screen.getByText(/NOTOC Attached/i)).toBeInTheDocument();
+    expect(await screen.findByText(/AIR CARGO MANIFEST/i)).toBeInTheDocument();
+    expect(screen.getByText(/NOTOC — Special Loads & Limits/i)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Confirm Load \/ Depart/i })).not.toBeInTheDocument();
 
     // Close sheet and click Dispatch (2) -> /cargo/flights/:manifestId

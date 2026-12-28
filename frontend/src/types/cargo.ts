@@ -222,6 +222,7 @@ export interface CargoPalletOut {
   slots_required: number;
   effective_deck_rule: DeckRule;
   notoc_code: string | null;
+  max_landing_fpm?: number | null;
   is_q_prime: boolean;
   is_dangerous_goods: boolean;
   status: PalletStatus;
@@ -386,6 +387,17 @@ export interface CargoOpenLegOut {
   schedule_id: string;
 }
 
+export interface CargoRecentFlightOption {
+  flight_id: string;
+  callsign: string | null;
+  origin_icao: string | null;
+  destination_icao: string | null;
+  flight_date: string | null;
+  duration_minutes: number | null;
+  fuel_used_kg: number | null;
+  matches_route: boolean;
+}
+
 export interface CargoPirepSuggestionOut {
   manifest_id: number;
   flight_num: string;
@@ -394,10 +406,12 @@ export interface CargoPirepSuggestionOut {
   aircraft_icao: string;
   flight_date: string;
   suggested_minutes: number | null;
+  suggested_fuel_kg?: number | null;
   dual_pilot: boolean;
   departure_pilot_id: number;
   arrival_pilot_id: number;
-  source: "ORYXGATE" | "MANUAL";
+  source: "ORYXGATE" | "IF_V3" | "MANUAL";
+  recent_flights?: CargoRecentFlightOption[];
 }
 
 export interface CargoPirepSubmitRequest {
@@ -422,6 +436,21 @@ export interface CargoManifestDetailOut extends CargoManifestOut {
   items: CargoManifestItemOut[];
   notoc_items: CargoManifestItemOut[];
   total_weight_lbs: number;
+}
+
+export interface CargoLandingCheckOut {
+  manifest_id: number;
+  available: boolean;
+  landing_fpm: number | null;
+  landing_count: number;
+  max_g_force: number | null;
+  governing_max_fpm: number | null;
+  status: "PASS" | "FAIL" | "OK" | "UNAVAILABLE";
+  flight_id: string | null;
+  origin_icao: string | null;
+  destination_icao: string | null;
+  timestamp: string | null;
+  selection_rule: string;
 }
 
 export interface CargoRouteOptionOut {
