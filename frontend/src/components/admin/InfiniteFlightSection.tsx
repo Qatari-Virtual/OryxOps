@@ -38,7 +38,8 @@ function Stat({ label, value }: { label: string; value: string }) {
   );
 }
 
-export default function InfiniteFlight() {
+/** The Infinite Flight logins section of Settings. */
+export default function InfiniteFlightSection() {
   const { data, error, isLoading } = useGetIfLoginsQuery(undefined, { pollingInterval: POLL_MS });
   const [startLogin, start] = useStartIfLoginMutation();
 
@@ -56,9 +57,9 @@ export default function InfiniteFlight() {
   const problem = start.error ? errorText(start.error) : error && !data ? errorText(error) : null;
 
   return (
-    <div className="mx-auto max-w-3xl space-y-5 px-4 py-6 sm:px-6 sm:py-8">
+    <section aria-labelledby="infinite-flight" className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-2xl font-extrabold tracking-tight text-foreground sm:text-3xl">Infinite Flight</h1>
+        <h2 id="infinite-flight" className="text-lg font-bold text-foreground">Infinite Flight</h2>
         {data && !mine && signInButton("Connect my account")}
       </div>
 
@@ -125,6 +126,6 @@ export default function InfiniteFlight() {
           </Card>
         </>
       )}
-    </div>
+    </section>
   );
 }

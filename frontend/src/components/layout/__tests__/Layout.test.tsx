@@ -28,7 +28,7 @@ const STAFF_NAV = [
   ["Cargo Admin", "/cargo/admin"],
   ["Guard Console", "/admin/track"],
 ];
-const ADMIN_NAV = [...STAFF_NAV, ["Infinite Flight", "/admin/infinite-flight"]];
+const ADMIN_NAV = [...STAFF_NAV, ["Settings", "/admin/settings"]];
 
 const pilot: AuthUser = { id: 1, callsign: "QRV123", name: "Test Pilot", has_pilot_access: true };
 

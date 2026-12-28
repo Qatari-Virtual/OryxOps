@@ -12,7 +12,7 @@ import {
   RiPlaneLine,
   RiRocket2Fill,
   RiShieldCheckLine,
-  RiShieldKeyholeLine,
+  RiSettings3Line,
   RiStackLine,
   RiSunLine,
   type RemixiconComponentType,
@@ -48,7 +48,7 @@ const staffNavItems: NavItem[] = [
 ];
 
 const adminNavItems: NavItem[] = [
-  { path: "/admin/infinite-flight", label: "Infinite Flight", icon: RiShieldKeyholeLine },
+  { path: "/admin/settings", label: "Settings", icon: RiSettings3Line },
 ];
 
 const cargoAdminNavItems: NavItem[] = [

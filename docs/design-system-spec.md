@@ -644,11 +644,11 @@ Page `/tracker`, MapLibre GL.
 - **Touch.** On touch screens a tap that just misses a marker, or lands on its name, opens the closest one; a finger never triggers the hover preview.
 - **Colors** (`style.css`, light / dark): flying burgundy #6a0c2c / #d64570, stopped orange #c2410c / #ea580c, waiting gold #8a6a1f / #bd9430, available green #2f6b57 / #3d9a72, parked mauve grey #857078 / #7c6b74. In light mode the basemap keeps its neutral colors. In dark mode land and sea are recolored (`--map-land` #262c36, `--map-sea` #070b12) so land is the lighter of the two and they cannot be mistaken; the fade behind the title is the page background (white or near black).
 
-### Infinite Flight logins (`/admin/infinite-flight`, `TASK-7.18`)
+### Settings and Infinite Flight logins (`/admin/settings`, `TASK-7.18`)
 
-Admins only, linked in the sidebar. Data through OryxGate; no token reaches the browser.
+Admins only, linked in the sidebar as `Settings` (`RiSettings3Line`). `Infinite Flight` is its first section, above the existing settings; `/admin/infinite-flight` redirects here. Data through OryxGate; no token reaches the browser.
 
-- **Header:** `Infinite Flight`, with `Connect my account` when the signed-in admin has no login.
+- **Section header:** `Infinite Flight`, with `Connect my account` when the signed-in admin has no login.
 - **Warning:** a rose alert when no login works.
 - **Totals:** working logins, and requests in the last minute against the combined limit.
 - **One row per login:** callsign and name (`You` for yourself); `Connected`, `Login needed` (with OryxGate's reason) or `Waiting for login`, each with a Remix icon; cooldown, requests, token time and last update. `Sign in again` only on your own broken row. No disconnect.

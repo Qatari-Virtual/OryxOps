@@ -6,7 +6,7 @@ import { configureStore } from "@reduxjs/toolkit";
 
 import { oryxOpsApi } from "@/store/api/oryxOpsApi";
 import IFCallback from "@/pages/IFCallback";
-import InfiniteFlight from "../InfiniteFlight";
+import InfiniteFlightSection from "../InfiniteFlightSection";
 
 const admin = (pilot_id: number, callsign: string, extra = {}) => ({
   pilot_id,
@@ -62,10 +62,10 @@ function show(node: React.ReactNode, url = "/") {
 
 afterEach(() => vi.unstubAllGlobals());
 
-describe("Infinite Flight admin page", () => {
+describe("Infinite Flight section of Settings", () => {
   it("lists who is signed in and the rate limit in use", async () => {
     backend(status([admin(1, "QRV001"), admin(2, "QRV002", { is_pending: true })]));
-    show(<InfiniteFlight />);
+    show(<InfiniteFlightSection />);
 
     expect(await screen.findByText("QRV001")).toBeInTheDocument();
     expect(screen.getByText("Connected")).toBeInTheDocument();
@@ -78,7 +78,7 @@ describe("Infinite Flight admin page", () => {
     const assign = vi.fn();
     vi.stubGlobal("location", { ...window.location, assign });
     backend(status([admin(1, "QRV001", { is_valid: false, invalid_reason: "invalid_grant" })], { valid_admins: 0 }));
-    show(<InfiniteFlight />);
+    show(<InfiniteFlightSection />);
 
     expect(await screen.findByText("Login needed")).toBeInTheDocument();
     expect(screen.getByText("invalid_grant")).toBeInTheDocument();
@@ -89,14 +89,14 @@ describe("Infinite Flight admin page", () => {
 
   it("offers to connect when I have no login yet", async () => {
     backend(status([admin(2, "QRV002")]));
-    show(<InfiniteFlight />);
+    show(<InfiniteFlightSection />);
 
     expect(await screen.findByRole("button", { name: "Connect my account" })).toBeInTheDocument();
   });
 
   it("shows why the list cannot be read", async () => {
     backend({ detail: "OryxGate does not let OryxOps handle logins yet." }, 502);
-    show(<InfiniteFlight />);
+    show(<InfiniteFlightSection />);
 
     expect(await screen.findByRole("alert")).toHaveTextContent("does not let OryxOps");
   });
