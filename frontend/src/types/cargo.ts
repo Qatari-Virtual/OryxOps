@@ -553,3 +553,36 @@ export interface CargoCleanupRunOut {
   claims_auto_released: number;
   old_pallets_deleted: number;
 }
+
+export interface CargoReputationManifestOut {
+  manifest_id: number;
+  fleet_id: number;
+  origin_icao: string;
+  destination_icao: string;
+  landing_fpm: number | null;
+  time_score: number | null;
+  landing_score: number | null;
+  reputation_score: number | null;
+  total_pallets: number;
+  arrived_at: string | null;
+}
+
+export interface CargoReputationOut {
+  airline_reputation: number | null;
+  avg_time_score: number | null;
+  avg_landing_score: number | null;
+  max_score: number;
+  completed_manifests: number;
+  scored_manifests: number;
+  time_evaluated_manifests: number;
+  landing_evaluated_manifests: number;
+  qprime_sla_days: number;
+  standard_sla_days: number;
+  time_pass_count: number;
+  time_total_count: number;
+  time_pass_rate: number | null;
+  landing_pass_count: number;
+  landing_total_count: number;
+  landing_pass_rate: number | null;
+  recent_manifests: CargoReputationManifestOut[];
+}

@@ -21,6 +21,7 @@ import type {
   CargoPirepSubmitRequest,
   CargoPirepSuggestionOut,
   CargoPlanLegInput,
+  CargoReputationOut,
   CargoUnloadToWarehouseRequest,
   CargoWarehouseQuery,
   CargoWarehouseResponse,
@@ -359,6 +360,11 @@ export const cargoApi = oryxOpsApi.injectEndpoints({
       query: (manifestId) => `/cargo/manifests/${manifestId}/landing-check`,
     }),
 
+    getCargoReputation: builder.query<CargoReputationOut, void>({
+      query: () => "/cargo/reputation",
+      providesTags: [{ type: "CargoManifest", id: "REPUTATION" }],
+    }),
+
     submitCargoManifestPirep: builder.mutation<
       CargoPirepSubmitOut,
       { manifestId: number } & CargoPirepSubmitRequest
@@ -408,5 +414,6 @@ export const {
   useCancelPlannedCargoLegMutation,
   useGetCargoPirepSuggestionQuery,
   useGetCargoManifestLandingCheckQuery,
+  useGetCargoReputationQuery,
   useSubmitCargoManifestPirepMutation,
 } = cargoApi;
