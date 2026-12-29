@@ -21,7 +21,7 @@ const deck = {
 describe("B77FDeckMap on a phone (TASK-7.21)", () => {
   afterEach(() => vi.unstubAllGlobals());
 
-  it("shows the deck as a grid of slots that open their pallet", () => {
+  it("shows the zoomed aircraft lying flat, whose slots open their pallet", () => {
     vi.stubGlobal("matchMedia", () => ({ matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn() }));
     const onSelect = vi.fn();
     render(
@@ -29,9 +29,9 @@ describe("B77FDeckMap on a phone (TASK-7.21)", () => {
         <B77FDeckMap compact deck={deck} onSelectPallet={onSelect} />
       </TooltipProvider>,
     );
-    fireEvent.click(screen.getByRole("button", { name: "MD-01 loaded with P1" }));
+    expect(screen.getByTestId("b77f-main-deck-hull")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /MD-01 loaded with P1/ }));
     expect(onSelect).toHaveBeenCalledWith(expect.objectContaining({ pallet_id: "P1" }));
-    expect(screen.getByRole("tab", { name: /Main deck1\/27/ })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "MD-02 empty slot" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "MD-02 empty slot" })).toBeInTheDocument();
   });
 });

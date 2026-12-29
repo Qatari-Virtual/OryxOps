@@ -373,10 +373,6 @@ describe("CargoDispatch (TASK-C4.7)", () => {
     // 1. The deck bar holds aircraft identity; actions sit on the page above it
     expect(await screen.findByRole("button", { name: /Loadsheet/i })).toBeInTheDocument();
     expect(await screen.findByRole("button", { name: /^Release$/i })).toBeInTheDocument();
-    expect(screen.getByText("A7-BFA")).toBeInTheDocument();
-    expect(screen.getByText("B77F")).toBeInTheDocument();
-    expect(screen.getByText("Live")).toBeInTheDocument();
-    expect(screen.getByTestId("toolbar-airport-badge")).toHaveTextContent("OTHH");
     expect(await screen.findByRole("heading", { name: /Equine Air Stall/i })).toBeInTheDocument();
 
     // 2. Load Qrlive1000001 from batch card (Reserved tab)
@@ -666,7 +662,7 @@ describe("CargoDispatch (TASK-C4.7)", () => {
     expect(await screen.findByTestId("unload-drop-zone")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Unload Due/i })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Unload All/i })).toBeInTheDocument();
-    expect(screen.getByTestId("pilot-ribbon-delivered")).toHaveTextContent("DELIVERED · QRV009");
+    expect(screen.getByTestId("pilot-ribbon-delivered")).toHaveTextContent("Delivered by QRV009");
   });
 
   it("supports Unload Due (matching destination) and Unload All inside unified Unload panel", async () => {
@@ -736,7 +732,7 @@ describe("CargoDispatch (TASK-C4.7)", () => {
     });
 
     renderCargoDispatch("1");
-    await screen.findByText(/A7-BFA/i);
+    await screen.findByTestId("payload-kg-readout");
 
     fireEvent.click(screen.getByRole("button", { name: "Deliver step" }));
     expect(await screen.findByTestId("unload-unified-panel")).toBeInTheDocument();
@@ -751,7 +747,7 @@ describe("CargoDispatch (TASK-C4.7)", () => {
       expect(unloadBodies[0]).toMatchObject({ scope: "due" });
     });
     expect(await screen.findByText(/Express Courier Box/i)).toBeInTheDocument();
-    expect(screen.getByTestId("pilot-ribbon-delivered")).toHaveTextContent("DELIVERED · QRV003");
+    expect(screen.getByTestId("pilot-ribbon-delivered")).toHaveTextContent("Delivered by QRV003");
     expect(screen.getByText(/1 on board/i)).toBeInTheDocument();
 
     // Click Unload All -> unloads remaining through-cargo pallet
@@ -806,7 +802,7 @@ describe("CargoDispatch (TASK-C4.7)", () => {
     });
 
     renderCargoDispatch("1");
-    await screen.findByText(/A7-BFA/i);
+    await screen.findByTestId("payload-kg-readout");
 
     fireEvent.click(screen.getByRole("button", { name: "Deliver step" }));
 

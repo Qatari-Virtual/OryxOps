@@ -10,7 +10,6 @@ import {
   RiPlaneLine,
   RiZoomInLine,
 } from "@remixicon/react";
-import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -373,79 +372,6 @@ function DeckSlotButton({
   );
 }
 
-/** On a phone the plane drawing is too small to read, so the deck is a grid of its slots. */
-function PhoneDeck({
-  decks,
-  slotOccupancy,
-  highlightDueForIcao,
-  dimNonDue,
-  onSelectPallet,
-}: {
-  decks: { key: "MAIN" | "LOWER"; label: string; slots: string[] }[];
-  slotOccupancy: Map<string, { pallet: CargoPalletOut; isAnchor: boolean }>;
-  highlightDueForIcao?: string;
-  dimNonDue: boolean;
-  onSelectPallet?: (pallet: CargoPalletOut) => void;
-}) {
-  const [shown, setShown] = React.useState<"MAIN" | "LOWER">("MAIN");
-  const loaded = (slots: string[]) => slots.filter((code) => slotOccupancy.has(code)).length;
-  const deck = decks.find((d) => d.key === shown) ?? decks[0];
-
-  return (
-    <div className="space-y-2">
-      <Tabs variant="underline" value={shown} onValueChange={(value) => setShown(value as "MAIN" | "LOWER")}>
-        <TabsList aria-label="Deck" className="w-full justify-start">
-          {decks.map((d) => (
-            <TabsTrigger key={d.key} value={d.key}>
-              {d.label}
-              <span className="ml-1.5 tabular-nums opacity-60">
-                {loaded(d.slots)}/{d.slots.length}
-              </span>
-            </TabsTrigger>
-          ))}
-        </TabsList>
-      </Tabs>
-      <ul className="grid grid-cols-5 gap-1.5">
-        {deck.slots.map((code) => {
-          const occupant = slotOccupancy.get(code);
-          const pallet = occupant?.pallet;
-          const due = Boolean(
-            pallet && pallet.destination_icao.toUpperCase() === highlightDueForIcao?.toUpperCase(),
-          );
-          return (
-            <li key={code}>
-              <button
-                type="button"
-                data-testid={`deck-slot-${code}`}
-                aria-label={pallet ? `${code} loaded with ${pallet.pallet_id}` : `${code} empty slot`}
-                disabled={!pallet}
-                onClick={() => pallet && onSelectPallet?.(pallet)}
-                className={cn(
-                  "relative flex aspect-square w-full items-center justify-center overflow-hidden rounded-lg border",
-                  !pallet && "border-dashed border-border",
-                  pallet && (due ? "border-2 border-[var(--cargo-due-border)] bg-[var(--cargo-due-bg)]" : "border-border bg-muted/40"),
-                  pallet && dimNonDue && !due && "opacity-50",
-                )}
-              >
-                {pallet && (
-                  <img
-                    src={getCargoAssetUrl(pallet.image_id)}
-                    alt=""
-                    className={cn("h-full w-full object-contain p-1", !occupant.isAnchor && "opacity-40")}
-                  />
-                )}
-                <span className="absolute bottom-0.5 left-1 text-[10px] font-semibold tabular-nums text-muted-foreground">
-                  {formatSlotNumber(code)}
-                </span>
-              </button>
-            </li>
-          );
-        })}
-      </ul>
-    </div>
-  );
-}
-
 const PHONE = "(max-width: 639px)";
 
 function useIsPhone() {
@@ -669,10 +595,11 @@ export default function B77FDeckMap({
       setInternalViewMode(next);
     }
   };
+  // On a phone the whole plane would be too small to read, so it is the zoomed one, scrolled sideways.
   const isPhone = useIsPhone() && compact;
-  const isEnlarged = viewMode === "enlarged";
-  const isPreview = viewMode === "preview";
-  const isCompactLayout = compact && viewMode === "compact";
+  const isEnlarged = viewMode === "enlarged" || isPhone;
+  const isPreview = viewMode === "preview" && !isPhone;
+  const isCompactLayout = compact && viewMode === "compact" && !isPhone;
 
   const [internalDrag, setInternalDrag] = React.useState<{
     pallet: CargoPalletOut;
@@ -857,7 +784,7 @@ export default function B77FDeckMap({
     <TooltipProvider delayDuration={150}>
       <Card
         className={cn(
-          "overflow-hidden border border-border bg-card shadow-sm",
+          "overflow-hidden border border-border bg-card shadow-sm max-sm:-mx-4 max-sm:rounded-none max-sm:border-x-0 max-sm:shadow-none",
           className,
         )}
       >
@@ -892,20 +819,6 @@ export default function B77FDeckMap({
         >
           {compact ? (
             <>
-              {/* Left: Aircraft identity (moved down from top global header) */}
-              <div className="flex shrink-0 items-center gap-1.5 max-sm:hidden">
-                <span className="text-xs font-extrabold tracking-tight text-foreground">
-                  {deck.fleet.registration}
-                </span>
-                <Badge variant="outline" className="hidden px-1.5 py-0 text-[9.5px] sm:inline-flex">
-                  {deck.fleet.type_icao}
-                </Badge>
-                <span className="hidden text-xs text-muted-foreground md:inline">
-                  {deck.fleet.mode === "LIVE" ? "Live" : "Virtual"}
-                </span>
-                <span className="text-xs font-semibold text-primary">{compactStatusPill.label}</span>
-              </div>
-
               {/* Center: Payload kg + progress bar + % */}
               <div className="flex shrink-0 items-center gap-2">
                 <strong
@@ -940,7 +853,7 @@ export default function B77FDeckMap({
                 <div
                   role="group"
                   aria-label="Deck view mode"
-                  className="max-sm:hidden inline-flex h-7 items-center rounded-md border border-border bg-card p-0.5"
+                  className="inline-flex items-center gap-1 max-sm:hidden"
                 >
                   {(
                     [
@@ -956,10 +869,10 @@ export default function B77FDeckMap({
                       title={`${label} view`}
                       onClick={() => setViewMode(id)}
                       className={cn(
-                        "inline-flex h-6 items-center gap-1 rounded px-1.5 text-[10.5px] font-semibold transition-colors",
+                        "inline-flex items-center gap-1 border-b-2 px-2 py-1 text-xs font-semibold transition-colors",
                         viewMode === id
-                          ? "bg-primary text-primary-foreground"
-                          : "text-muted-foreground hover:text-foreground",
+                          ? "border-primary text-primary"
+                          : "border-transparent text-muted-foreground hover:text-foreground",
                       )}
                     >
                       <Icon className="h-3.5 w-3.5" aria-hidden="true" />
@@ -970,12 +883,12 @@ export default function B77FDeckMap({
                 {onClearDeck && (
                   <Button
                     type="button"
-                    variant="outline"
+                    variant="ghost"
                     size="sm"
                     aria-label="Clear Deck"
                     disabled={busy || deck.loaded_pallets.length === 0}
                     onClick={onClearDeck}
-                    className="h-7 gap-1 px-2 text-xs text-red-600 hover:border-red-300 hover:bg-red-50 hover:text-red-700 dark:text-red-400 dark:hover:bg-red-950/40"
+                    className="gap-1 px-2"
                   >
                     <RiDeleteBinLine className="h-3.5 w-3.5" />
                     <span>Clear</span>
@@ -1120,18 +1033,7 @@ export default function B77FDeckMap({
         </div>
 
         <CardContent className={cn(isCompactLayout || isEnlarged ? "px-3 py-1.5" : "overflow-x-auto px-5 pt-3 pb-4")}>
-          {isPhone ? (
-            <PhoneDeck
-              decks={[
-                { key: "MAIN", label: "Main deck", slots: mainSlots },
-                { key: "LOWER", label: "Lower deck", slots: lowerSlots },
-              ]}
-              slotOccupancy={slotOccupancy}
-              highlightDueForIcao={highlightDueForIcao}
-              dimNonDue={dimNonDue}
-              onSelectPallet={onSelectPallet}
-            />
-          ) : isPreview ? (
+          {isPreview ? (
             <VerticalDeckPreview
               mainSlots={mainSlots}
               lowerSlots={lowerSlots}
@@ -1179,26 +1081,26 @@ export default function B77FDeckMap({
                     data-testid="deck-tab-main"
                     onClick={() => setActiveDeck("MAIN")}
                     className={cn(
-                      "rounded-md border px-2.5 py-0.5  text-[10px] font-bold   transition-colors",
+                      "border-b-2 px-2 py-1.5 text-sm font-semibold tabular-nums transition-colors",
                       activeDeck === "MAIN"
-                        ? "border-primary bg-primary text-primary-foreground"
-                        : "border-border bg-background/60 text-muted-foreground hover:text-foreground",
+                        ? "border-primary text-primary"
+                        : "border-transparent text-muted-foreground hover:text-foreground",
                     )}
                   >
-                    Main Deck ({mainOccupiedCount}/{mainSlots.length})
+                    Main deck {mainOccupiedCount}/{mainSlots.length}
                   </button>
                   <button
                     type="button"
                     data-testid="deck-tab-lower"
                     onClick={() => setActiveDeck("LOWER")}
                     className={cn(
-                      "rounded-md border px-2.5 py-0.5  text-[10px] font-bold   transition-colors",
+                      "border-b-2 px-2 py-1.5 text-sm font-semibold tabular-nums transition-colors",
                       activeDeck === "LOWER"
-                        ? "border-primary bg-primary text-primary-foreground"
-                        : "border-border bg-background/60 text-muted-foreground hover:text-foreground",
+                        ? "border-primary text-primary"
+                        : "border-transparent text-muted-foreground hover:text-foreground",
                     )}
                   >
-                    Lower Deck ({lowerOccupiedCount}/{lowerSlots.length})
+                    Lower deck {lowerOccupiedCount}/{lowerSlots.length}
                   </button>
                 </div>
               )}
@@ -1208,7 +1110,7 @@ export default function B77FDeckMap({
                 {(isCompactLayout || isEnlarged) && (
                   <span
                     aria-hidden="true"
-                    className="w-10 shrink-0  text-[9.5px] font-bold text-muted-foreground "
+                    className="w-10 shrink-0  text-[9.5px] font-bold text-muted-foreground max-sm:hidden"
                   >
                     MD {mainSlots.length}
                   </span>

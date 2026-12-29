@@ -19,7 +19,6 @@ import ManifestNotocSheet from "@/components/cargo/ManifestNotocSheet";
 import PalletInspector from "@/components/cargo/PalletInspector";
 import WarehouseBayGrid, {
   AirportLocationBadge,
-  PilotRibbon,
 } from "@/components/cargo/WarehouseBayGrid";
 import { HoldToConfirmButton } from "@/components/kokonut/hold-to-confirm";
 import { Badge } from "@/components/ui/badge";
@@ -125,7 +124,7 @@ function DeliveredBatchCard({
   const flagUrl = getCargoFlagUrl(batch.destinationIcao);
 
   return (
-    <Card
+    <div
       role="button"
       tabIndex={0}
       data-testid={`delivered-batch-${batch.key}`}
@@ -136,54 +135,43 @@ function DeliveredBatchCard({
           onSelect(batch);
         }
       }}
-      className="group cursor-pointer overflow-hidden border border-border bg-card transition-colors hover:border-emerald-500/50"
+      className="flex cursor-pointer items-center gap-3 border-t border-border py-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring md:rounded-2xl md:border-x md:border-b md:bg-card md:px-4"
     >
-      <div className="relative flex h-[96px] w-full items-center justify-center overflow-hidden p-1 pt-1.5">
-        <span
-          data-testid="delivered-batch-count-badge"
-          className="pointer-events-none absolute top-1.5 left-1.5 z-10 inline-flex items-center rounded-lg bg-emerald-700 px-2 py-1 text-[12px] font-black leading-none text-white shadow-sm tabular-nums"
+      <div className="min-w-0 flex-1">
+        <p className="flex items-center gap-2">
+          {flagUrl && !flagErr && (
+            <img src={flagUrl} alt="" className="h-4 w-6 rounded-[2px] object-cover" onError={() => setFlagErr(true)} />
+          )}
+          <span className="text-2xl font-black leading-none tracking-tight text-foreground">{batch.destinationIcao}</span>
+        </p>
+        <p className="mt-1.5 truncate text-sm font-semibold text-foreground" title={batch.displayName}>
+          {batch.displayName}
+        </p>
+        <p className="text-sm tabular-nums text-muted-foreground">
+          <span data-testid="delivered-batch-count-badge">{batch.pallets.length}&times;</span>
+          {` \u00b7 ${batch.tierName}`}
+        </p>
+        <p
+          data-testid="pilot-ribbon-delivered"
+          className="inline-flex items-center gap-1 text-sm font-semibold text-emerald-700 dark:text-emerald-400"
         >
-          {batch.pallets.length}&times;
-        </span>
+          <RiCheckLine className="size-4" aria-hidden="true" />
+          Delivered{sample?.delivered_by_callsign ? ` by ${sample.delivered_by_callsign}` : ""}
+        </p>
+      </div>
+      <span className="flex h-20 w-28 shrink-0 items-center justify-center">
         {!imgErr ? (
           <img
             src={getCargoAssetUrl(batch.imageId)}
             alt={batch.displayName}
-            className="h-full w-full object-contain drop-shadow-sm transition-transform duration-150 group-hover:scale-[1.04]"
+            className="h-full w-full object-contain drop-shadow-md"
             onError={() => setImgErr(true)}
           />
         ) : (
           <RiBox3Line size={28} className="text-muted-foreground" aria-hidden="true" />
         )}
-        <PilotRibbon
-          label="DELIVERED"
-          callsign={sample?.delivered_by_callsign}
-          avatarUrl={sample?.delivered_by_avatar}
-          tone="emerald"
-        />
-      </div>
-      <div className="space-y-1 px-2.5 pt-1 pb-2">
-        <div className="flex items-center justify-between gap-1.5">
-          <span className="truncate text-[9.5px] font-bold leading-none text-muted-foreground ">
-            {batch.tierName}
-          </span>
-          <span className="inline-flex shrink-0 items-center gap-1 rounded border border-emerald-500/35 bg-emerald-500/10 px-1.5 py-0.5 text-[10px] font-extrabold leading-none text-foreground">
-            {flagUrl && !flagErr && (
-              <img
-                src={flagUrl}
-                alt={batch.destinationIcao}
-                className="h-2.5 w-3.5 rounded-[2px] object-cover"
-                onError={() => setFlagErr(true)}
-              />
-            )}
-            <span>{batch.destinationIcao}</span>
-          </span>
-        </div>
-        <p className="truncate text-[12.5px] font-semibold leading-tight text-foreground" title={batch.displayName}>
-          {batch.displayName}
-        </p>
-      </div>
-    </Card>
+      </span>
+    </div>
   );
 }
 
@@ -892,7 +880,7 @@ export default function CargoDispatch({ mode: opMode = "load" }: { mode?: "load"
 
                 {/* Batched Delivered Pallets at This Airport (immediately below drop zone) */}
                 {deliveredBatches.length > 0 && (
-                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6">
+                  <div className="grid grid-cols-1 md:grid-cols-2 md:gap-3">
                     {deliveredBatches.map((batch) => (
                       <DeliveredBatchCard
                         key={batch.key}

@@ -413,8 +413,8 @@ describe("CargoFlightCenter (TASK-C5.3)", () => {
     expect(screen.getByTestId("route-great-circle-arc")).toBeInTheDocument();
 
     const outcome = screen.getByTestId("outcome-preview");
-    expect(within(outcome).getByText("1 deliver")).toBeInTheDocument();
-    expect(within(outcome).getByText("1 stay onboard / drop open")).toBeInTheDocument();
+    expect(within(outcome).getByText(/1 delivered here/)).toBeInTheDocument();
+    expect(within(outcome).getByText(/1 stay on board/)).toBeInTheDocument();
 
     // 2. Paper Manifest Copy Payload real error handling + retry success with plural "2 pallets"
     const copyBtn = screen.getByRole("button", { name: /Copy Payload/i });
