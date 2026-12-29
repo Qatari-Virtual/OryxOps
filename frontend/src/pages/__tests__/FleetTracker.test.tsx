@@ -176,6 +176,8 @@ const legend = (name: RegExp) => within(screen.getByRole("group", { name: "State
 
 describe("Fleet Tracker", () => {
   beforeEach(() => {
+    // jsdom rejects a capture for the made-up pointers of fireEvent.
+    window.HTMLElement.prototype.setPointerCapture = vi.fn();
     camera.fits.length = 0;
     camera.moves.length = 0;
     window.innerWidth = 1024;
