@@ -116,8 +116,14 @@ export function CargoFlightResultDialog({
     (effectiveFpm != null && effectiveFpm > maxFpm);
 
   const pirepStatus = (manifest.departure_pirep_status ?? "PENDING").toUpperCase();
-  const isRejected = pirepStatus === "REJECTED";
-  const isApproved = pirepStatus === "APPROVED" || manifest.status === "COMPLETED";
+  const arrPirepStatus = (manifest.arrival_pirep_status ?? "").toUpperCase();
+  const isDualPilot =
+    manifest.mode === "LIVE" &&
+    manifest.arrival_pilot_id !== manifest.departure_pilot_id;
+  const isRejected =
+    pirepStatus === "REJECTED" || (isDualPilot && arrPirepStatus === "REJECTED");
+  const isApproved =
+    pirepStatus === "APPROVED" && (!isDualPilot || arrPirepStatus === "APPROVED");
 
   const items = manifestDetail?.items ?? [];
   const palletById = React.useMemo(() => {

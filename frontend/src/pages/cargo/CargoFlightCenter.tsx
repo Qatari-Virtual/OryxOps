@@ -598,14 +598,22 @@ export default function CargoFlightCenter() {
     if (fleetId > 0) void refetchDeck();
   }, [dispatch, fleetId, refetchDeck]);
 
+  const isManifestDualPilot = Boolean(
+    manifest &&
+      manifest.mode === "LIVE" &&
+      manifest.arrival_pilot_id !== manifest.departure_pilot_id,
+  );
+  const isManifestPirepApproved = Boolean(
+    manifest &&
+      manifest.departure_pirep_status === "APPROVED" &&
+      (!isManifestDualPilot || manifest.arrival_pirep_status === "APPROVED"),
+  );
+
   React.useEffect(() => {
-    if (
-      manifest?.status === "COMPLETED" ||
-      manifest?.departure_pirep_status === "APPROVED"
-    ) {
+    if (isManifestPirepApproved) {
       invalidateAfterApproval();
     }
-  }, [manifest?.status, manifest?.departure_pirep_status, invalidateAfterApproval]);
+  }, [isManifestPirepApproved, invalidateAfterApproval]);
 
   const {
     data: liveLandingCheck,
@@ -898,7 +906,7 @@ export default function CargoFlightCenter() {
   const aircraftIcao = deck?.fleet.type_icao ?? "B77F";
   const heroPhoto = aircraftPhoto(aircraftIcao, "Qatar Airways", aircraftIcao);
   const isPirepRejected = manifest.departure_pirep_status === "REJECTED";
-  const isPirepApproved = manifest.departure_pirep_status === "APPROVED";
+  const isPirepApproved = isManifestPirepApproved;
   const origFlag = getCargoFlagUrl(manifest.origin_icao);
   const destFlag = displayDest !== "TBD" ? getCargoFlagUrl(displayDest) : null;
   const origMeta = getCargoAirportMeta(manifest.origin_icao);
@@ -1093,7 +1101,7 @@ export default function CargoFlightCenter() {
                 size="sm"
                 data-testid="view-flight-result-btn"
                 onClick={() => {
-                  void refetchLandingCheck();
+                  if (isInFlightStage) void refetchLandingCheck();
                   setFlightResultOpen(true);
                 }}
                 className="h-9 gap-1.5 rounded-xl px-4 text-xs font-semibold"
@@ -1127,7 +1135,7 @@ export default function CargoFlightCenter() {
                   onClick={async () => {
                     const res = await refetchManifest();
                     void refetchChain();
-                    void refetchLandingCheck();
+                    if (isInFlightStage) void refetchLandingCheck();
                     const latest = res.data;
                     if (latest?.departure_pirep_status === "APPROVED") {
                       setErrorBanner(null);
@@ -1218,7 +1226,7 @@ export default function CargoFlightCenter() {
         onRefresh={async () => {
           const res = await refetchManifest();
           void refetchChain();
-          void refetchLandingCheck();
+          if (isInFlightStage) void refetchLandingCheck();
           if (res.data?.departure_pirep_status === "APPROVED") {
             invalidateAfterApproval();
           }
@@ -1640,7 +1648,7 @@ export default function CargoFlightCenter() {
                 <span>Post-Flight Summary</span>
               </CardTitle>
               <div className="flex flex-wrap items-center gap-2">
-                {manifest.status === "COMPLETED" && (
+                {manifest.status === "COMPLETED" && isPirepApproved && (
                   <Button
                     size="sm"
                     onClick={() => navigate(`/cargo/dispatch/${manifest.fleet_id}`)}
