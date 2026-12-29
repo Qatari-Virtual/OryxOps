@@ -275,8 +275,9 @@ describe("CargoWarehouse Page (TASK-C4.2)", () => {
     expect(screen.getByText(/My Reservations: 1 \/ 60 Pallets/i)).toBeInTheDocument();
 
     // Select EBLG airport from the left sidebar
-    const eblgCard = screen.getByRole("button", { name: /EBLG/i });
-    fireEvent.click(eblgCard);
+    // Pick EBLG from the airport select
+    fireEvent.keyDown(screen.getByRole("combobox", { name: "From airport" }), { key: "Enter" });
+    fireEvent.keyDown(await screen.findByRole("option", { name: /EBLG/ }), { key: "Enter" });
     await waitFor(() => {
       expect(
         fetchSpy.mock.calls.some(([u]) =>
@@ -286,7 +287,7 @@ describe("CargoWarehouse Page (TASK-C4.2)", () => {
     });
 
     // Click Q-Prime modifier chip
-    fireEvent.click(screen.getByRole("button", { name: /^Q-Prime$/i }));
+    fireEvent.mouseDown(screen.getByRole("tab", { name: "Q-Prime" }));
     await waitFor(() => {
       expect(
         fetchSpy.mock.calls.some(([u]) =>
@@ -295,8 +296,8 @@ describe("CargoWarehouse Page (TASK-C4.2)", () => {
       ).toBe(true);
     });
 
-    // Click DG (CAO) modifier chip
-    fireEvent.click(screen.getByRole("button", { name: /^DG \(CAO\)$/i }));
+    // Dangerous goods filter
+    fireEvent.mouseDown(screen.getByRole("tab", { name: "Dangerous goods" }));
     await waitFor(() => {
       expect(
         fetchSpy.mock.calls.some(([u]) =>
@@ -305,10 +306,13 @@ describe("CargoWarehouse Page (TASK-C4.2)", () => {
       ).toBe(true);
     });
 
-    // Filter by destination ICAO & search
-    fireEvent.change(screen.getByLabelText(/destination icao/i), {
-      target: { value: "othh" },
-    });
+    // The whole warehouse is asked for at once, with no paging.
+    expect(fetchSpy.mock.calls.some(([u]) => getRequestUrl(u).includes("page_size=10000"))).toBe(true);
+    expect(screen.queryByRole("button", { name: /Previous|Next/ })).not.toBeInTheDocument();
+
+    // Filter by destination & search
+    fireEvent.keyDown(screen.getByRole("combobox", { name: "To airport" }), { key: "Enter" });
+    fireEvent.keyDown(await screen.findByRole("option", { name: /\(OTHH\)/ }), { key: "Enter" });
     await waitFor(() => {
       expect(
         fetchSpy.mock.calls.some(([u]) =>
@@ -327,9 +331,9 @@ describe("CargoWarehouse Page (TASK-C4.2)", () => {
         ),
       ).toBe(true);
     });
-  });
+  }, 20_000);
 
-  it("reserves and unreserves pallets with immediate UI cache updates and supports Map View & Claim CTA", async () => {
+  it("reserves and unreserves pallets with immediate UI cache updates and keeps the reservation bar to reservations", async () => {
     let pallets = makeInitialPallets();
 
     const fetchSpy = vi
@@ -337,13 +341,6 @@ describe("CargoWarehouse Page (TASK-C4.2)", () => {
       .mockImplementation(async (input, init) => {
         const url = getRequestUrl(input);
         const method = getRequestMethod(input, init);
-        if (url.includes("/cargo/fleet/1/claim") && method === "POST") {
-          return jsonResponse({
-            ...sampleFleet[0],
-            status: "CLAIMED",
-            claimed_by_pilot_id: 42,
-          });
-        }
         if (url.includes("/cargo/fleet")) {
           return jsonResponse(sampleFleet);
         }
@@ -387,6 +384,7 @@ describe("CargoWarehouse Page (TASK-C4.2)", () => {
     renderCargoWarehouse();
 
     expect(await screen.findByText(/Racehorse Air Stall/i)).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "OTHH to EBLG" })).toHaveTextContent("Racehorse Air Stall");
     expect(screen.getByText(/My Reservations: 1 \/ 60 Pallets/i)).toBeInTheDocument();
 
     // Expand Racehorse Air Stall AWB batch to pick individual pallets
@@ -415,25 +413,7 @@ describe("CargoWarehouse Page (TASK-C4.2)", () => {
       ).toBeInTheDocument();
     });
 
-    // Switch to Map View and verify airport markers render
-    fireEvent.click(screen.getByRole("button", { name: /^Map View$/i }));
-    expect(
-      await screen.findByTestId("warehouse-map-panel"),
-    ).toBeInTheDocument();
-
-    // Claim ready aircraft at selected airport from sticky bottom bar
-    const claimCta = screen.getByRole("button", {
-      name: /Claim A7-BFA & Load at OTHH/i,
-    });
-    fireEvent.click(claimCta);
-
-    await waitFor(() => {
-      expect(screen.getByTestId("dispatch-route")).toBeInTheDocument();
-    });
-    expect(
-      fetchSpy.mock.calls.some(([u]) =>
-        getRequestUrl(u).includes("/cargo/fleet/1/claim"),
-      ),
-    ).toBe(true);
+    // Claiming an aircraft belongs to Cargo Fleet, not the reservation bar.
+    expect(screen.queryByRole("button", { name: /Claim/i })).not.toBeInTheDocument();
   });
 });
