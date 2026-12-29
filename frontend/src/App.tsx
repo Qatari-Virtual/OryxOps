@@ -25,10 +25,9 @@ import LiveTracker from "./pages/LiveTracker";
 import Transfers from "./pages/Transfers";
 import Admin from "./pages/Admin";
 import CargoAdmin from "./pages/cargo/CargoAdmin";
-import CargoDispatch from "./pages/cargo/CargoDispatch";
+import CargoFlight, { CargoDispatchRedirect } from "./pages/cargo/CargoFlight";
 import CargoFleet from "./pages/cargo/CargoFleet";
 import CargoFlightCenter from "./pages/cargo/CargoFlightCenter";
-import CargoWarehouse from "./pages/cargo/CargoWarehouse";
 import Login from "./pages/Login";
 import SsoCallback from "./pages/SsoCallback";
 import Showcase from "./pages/Showcase";
@@ -214,8 +213,9 @@ export default function App() {
           <Route path="/admin/fleet" element={<AdminRoute><FleetRegistry /></AdminRoute>} />
           <Route path="/cargo" element={<PilotAccessRoute><CargoFleet /></PilotAccessRoute>} />
           <Route path="/cargo/map" element={<PilotAccessRoute><Suspense fallback={null}><CargoMap /></Suspense></PilotAccessRoute>} />
-          <Route path="/cargo/warehouse" element={<PilotAccessRoute><CargoWarehouse /></PilotAccessRoute>} />
-          <Route path="/cargo/dispatch/:fleetId" element={<PilotAccessRoute><CargoDispatch /></PilotAccessRoute>} />
+          <Route path="/cargo/warehouse" element={<Navigate replace to="/cargo/map" />} />
+          <Route path="/cargo/flight/:fleetId" element={<PilotAccessRoute><CargoFlight /></PilotAccessRoute>} />
+          <Route path="/cargo/dispatch/:fleetId" element={<CargoDispatchRedirect />} />
           <Route path="/cargo/flights/:manifestId" element={<PilotAccessRoute><CargoFlightCenter /></PilotAccessRoute>} />
           <Route path="/cargo/admin" element={<CargoAdminRoute><CargoAdmin /></CargoAdminRoute>} />
         </Route>

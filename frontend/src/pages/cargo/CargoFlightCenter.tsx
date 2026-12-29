@@ -1,3 +1,4 @@
+import type { FlightStatus } from "@/components/ui/status-pill";
 import * as React from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import {
@@ -31,7 +32,6 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Progress } from "@/components/ui/progress";
 import { Skeleton } from "@/components/ui/skeleton";
-import { StatusPill, type FlightStatus } from "@/components/ui/status-pill";
 import {
   Table,
   TableBody,
@@ -97,17 +97,17 @@ function manifestStatusPill(status: ManifestStatus): {
 } {
   switch (status) {
     case "PLANNED":
-      return { pill: "radar", label: "PLANNED" };
+      return { pill: "radar", label: "Planned" };
     case "LOADING":
-      return { pill: "tod", label: "LOADING" };
+      return { pill: "tod", label: "Loading" };
     case "IN_FLIGHT":
-      return { pill: "airborne", label: "IN FLIGHT" };
+      return { pill: "airborne", label: "In flight" };
     case "AWAITING_PIREP":
-      return { pill: "radar", label: "AWAITING PIREP" };
+      return { pill: "radar", label: "Awaiting PIREP" };
     case "COMPLETED":
-      return { pill: "airborne", label: "COMPLETED" };
+      return { pill: "airborne", label: "Completed" };
     case "CANCELLED":
-      return { pill: "stopped", label: "CANCELLED" };
+      return { pill: "stopped", label: "Cancelled" };
   }
 }
 
@@ -121,13 +121,13 @@ function liveStatusBadge(live?: CargoLiveStatusOut | null): {
   if (live.is_stopped) {
     return {
       variant: "stopped",
-      label: `STOPPED${live.callsign ? ` · ${live.callsign}` : ""}`,
+      label: `Stopped${live.callsign ? ` · ${live.callsign}` : ""}`,
     };
   }
   if (live.is_actively_flying) {
     return {
       variant: "airborne",
-      label: `AIRBORNE${live.callsign ? ` · ${live.callsign}` : ""}`,
+      label: `Airborne${live.callsign ? ` · ${live.callsign}` : ""}`,
     };
   }
   return {
@@ -375,7 +375,7 @@ function RouteMapPreview({
                   y={y - 5 * unit}
                   fontSize={9.5 * unit}
                   className={cn(
-                    "font-mono font-bold select-none",
+                    " font-bold select-none",
                     isChosen
                       ? "fill-foreground"
                       : isDisabled
@@ -402,7 +402,7 @@ function RouteMapPreview({
             x={originPt.x + 7 * unit}
             y={originPt.y + 3 * unit}
             fontSize={10 * unit}
-            className="fill-foreground font-mono font-extrabold select-none"
+            className="fill-foreground font-extrabold select-none"
           >
             {originIcao}
           </text>
@@ -421,7 +421,7 @@ function RouteMapPreview({
       </svg>
 
       <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/70 bg-card/85 px-3.5 py-2 text-[11px] text-muted-foreground">
-        <span className="inline-flex items-center gap-1.5 font-mono">
+        <span className="inline-flex items-center gap-1.5 ">
           <RiMapPin2Line className="h-3.5 w-3.5 text-brand" aria-hidden="true" />
           <span>
             {originIcao}
@@ -434,7 +434,7 @@ function RouteMapPreview({
               : "Select destination"}
           </span>
         </span>
-        <span className="font-mono text-[10px] uppercase">Great-Circle Preview</span>
+        <span className="text-[10px] ">Great-Circle Preview</span>
       </div>
     </div>
   );
@@ -467,30 +467,30 @@ function RouteOptionCard({ option, selected, onSelect }: RouteOptionCardProps) {
     >
       <div className="min-w-0 space-y-1">
         <div className="flex flex-wrap items-center gap-1.5">
-          <span className="font-mono text-sm font-extrabold text-foreground">
+          <span className="text-sm font-extrabold text-foreground">
             {option.icao}
           </span>
           {meta && (
             <span className="truncate text-xs text-muted-foreground">{meta.city}</span>
           )}
-          <Badge variant="outline" className="font-mono text-[9.5px]">
+          <Badge variant="outline" className="text-[9.5px]">
             {option.tier}
           </Badge>
           {option.has_q_prime && (
-            <Badge variant="gold" className="gap-0.5 font-mono text-[9.5px]">
+            <Badge variant="gold" className="gap-0.5 text-[9.5px]">
               <RiFlashlightLine className="h-2.5 w-2.5" aria-hidden="true" />
               <span>Q-Prime</span>
             </Badge>
           )}
           {disabled && (
-            <Badge variant="stopped" className="gap-0.5 font-mono text-[9.5px]">
+            <Badge variant="stopped" className="gap-0.5 text-[9.5px]">
               <RiLockLine className="h-2.5 w-2.5" aria-hidden="true" />
               <span>Locked</span>
             </Badge>
           )}
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 font-mono text-[11px] text-muted-foreground">
+        <div className="flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
           {option.pallet_count > 0 ? (
             <span>
               {option.pallet_count}{" "}
@@ -529,13 +529,20 @@ function RouteOptionCard({ option, selected, onSelect }: RouteOptionCardProps) {
   );
 }
 
-export default function CargoFlightCenter() {
+export default function CargoFlightCenter({
+  manifestId: givenManifestId,
+  embedded = false,
+}: {
+  manifestId?: number;
+  /** Inside the flight page, which already names the aircraft and leads back. */
+  embedded?: boolean;
+}) {
   const { manifestId: manifestIdParam } = useParams<{ manifestId: string }>();
   const navigate = useNavigate();
   const dispatch = useAppDispatch();
   const currentUser = useAppSelector((state) => state.auth.user);
 
-  const manifestId = Number(manifestIdParam);
+  const manifestId = givenManifestId ?? Number(manifestIdParam);
   const validManifestId = Number.isInteger(manifestId) && manifestId > 0;
 
   const {
@@ -671,7 +678,7 @@ export default function CargoFlightCenter() {
         <RiAlertLine size={32} className="mx-auto mb-3 text-destructive" aria-hidden="true" />
         <h1 className="text-xl font-bold text-foreground">Invalid manifest ID</h1>
         <Button className="mt-4" variant="outline" onClick={() => navigate("/cargo")}>
-          Back to Cargo Fleet
+          Back to Cargo
         </Button>
       </div>
     );
@@ -696,7 +703,7 @@ export default function CargoFlightCenter() {
           </div>
           <div className="flex justify-center gap-2">
             <Button variant="outline" onClick={() => navigate("/cargo")}>
-              Back to Cargo Fleet
+              Back to Cargo
             </Button>
             <Button onClick={() => void refetchManifest()}>Retry</Button>
           </div>
@@ -913,10 +920,10 @@ export default function CargoFlightCenter() {
   const destMeta = displayDest !== "TBD" ? getCargoAirportMeta(displayDest) : null;
 
   return (
-    <div className="mx-auto max-w-[1440px] space-y-4 px-4 py-5 sm:px-6">
+    <div className={cn("space-y-4", !embedded && "mx-auto max-w-6xl px-4 py-5 sm:px-6")}>
       {/* Hero Header matching My Scheduled Flights (oryx-print-hidden so Print Sheet outputs ONLY the white manifest) */}
       <section className="oryx-print-hidden space-y-3">
-        {/* Top Row: Back link + Giant Registration + Side-profile Aircraft Photo */}
+        {!embedded && (
         <div className="flex flex-col overflow-x-clip px-1 sm:flex-row sm:items-end sm:justify-between sm:gap-4">
           <div className="shrink-0 space-y-1">
             {isLoadingStage ? (
@@ -935,10 +942,10 @@ export default function CargoFlightCenter() {
                 className="inline-flex items-center gap-1.5 text-xs font-semibold text-muted-foreground transition-colors hover:text-foreground"
               >
                 <RiArrowLeftLine className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Cargo Fleet</span>
+                <span>Cargo</span>
               </button>
             )}
-            <h1 className="whitespace-nowrap text-5xl font-black leading-none tracking-wider text-foreground sm:text-6xl lg:text-7xl">
+            <h1 className="whitespace-nowrap text-5xl font-black leading-none text-foreground sm:text-6xl lg:text-7xl">
               {registration}
             </h1>
           </div>
@@ -953,28 +960,20 @@ export default function CargoFlightCenter() {
             </div>
           )}
         </div>
+        )}
 
         {/* Route Strip Card (matches FlightAssignment leg card) */}
         <div className="rounded-2xl border border-border bg-card px-4 py-3 shadow-sm">
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
-            <span className="font-mono text-base font-bold tracking-tight text-foreground sm:text-lg">
+            <span className="text-base font-bold tracking-tight text-foreground sm:text-lg">
               QTR8{String(manifest.id).padStart(3, "0")}
             </span>
-            <Badge
-              variant={manifest.mode === "LIVE" ? "airborne" : "burgundy"}
-              className="font-mono text-[10px] font-bold"
-            >
-              {manifest.mode}
-            </Badge>
-            <StatusPill status={statusMeta.pill} label={statusMeta.label} />
+            <span className="text-sm text-muted-foreground">{manifest.mode === "LIVE" ? "Live" : "Virtual"}</span>
+            <span className="text-sm font-semibold text-primary">{statusMeta.label}</span>
             {isInFlightStage && gateBadge && (
-              <Badge
-                data-testid="live-status-badge"
-                variant={gateBadge.variant}
-                className="font-mono text-[10px]"
-              >
+              <span data-testid="live-status-badge" className="text-sm font-semibold text-status-airborne">
                 {gateBadge.label}
-              </Badge>
+              </span>
             )}
             <div className="ml-auto flex flex-wrap items-center gap-x-4 gap-y-1">
               {isInFlightStage && activeSimbriefUrl && (
@@ -1002,7 +1001,7 @@ export default function CargoFlightCenter() {
                     className="h-5 w-[30px] shrink-0 rounded-[3px] object-cover ring-1 ring-foreground/20 sm:h-6 sm:w-9"
                   />
                 )}
-                <p className="font-mono text-2xl font-bold leading-none tracking-tight text-foreground sm:text-3xl">
+                <p className="text-2xl font-bold leading-none tracking-tight text-foreground sm:text-3xl">
                   {manifest.origin_icao}
                 </p>
               </div>
@@ -1051,7 +1050,7 @@ export default function CargoFlightCenter() {
                     className="h-5 w-[30px] shrink-0 rounded-[3px] object-cover ring-1 ring-foreground/20 sm:h-6 sm:w-9"
                   />
                 )}
-                <p className="font-mono text-2xl font-bold leading-none tracking-tight text-foreground sm:text-3xl">
+                <p className="text-2xl font-bold leading-none tracking-tight text-foreground sm:text-3xl">
                   {displayDest}
                 </p>
               </div>
@@ -1116,7 +1115,7 @@ export default function CargoFlightCenter() {
                 <Badge
                   data-testid="awaiting-approval-card"
                   variant={isPirepRejected ? "stopped" : "tod"}
-                  className="h-9 gap-1.5 rounded-xl px-3.5 font-mono text-xs"
+                  className="h-9 gap-1.5 rounded-xl px-3.5 text-xs"
                 >
                   <RiAlertLine className="h-3.5 w-3.5" aria-hidden="true" />
                   <span>
@@ -1266,7 +1265,7 @@ export default function CargoFlightCenter() {
         >
           <div className="flex items-center gap-2">
             <RiAlertLine className="h-4 w-4 shrink-0" aria-hidden="true" />
-            <span className="font-mono">{clipboardError}</span>
+            <span className="">{clipboardError}</span>
           </div>
           <button
             type="button"
@@ -1305,7 +1304,7 @@ export default function CargoFlightCenter() {
           {/* Left: Smart Route Selector */}
           <Card className="lg:col-span-5">
             <CardHeader className="border-b border-border/70 px-4 py-3">
-              <CardTitle className="flex items-center gap-2 text-sm font-bold uppercase tracking-wide">
+              <CardTitle className="flex items-center gap-2 text-sm font-bold ">
                 <RiRouteLine className="h-4 w-4 text-brand" aria-hidden="true" />
                 <span>Smart Route Selector</span>
               </CardTitle>
@@ -1346,7 +1345,7 @@ export default function CargoFlightCenter() {
                   return (
                     <>
                       <div className="space-y-2">
-                        <p className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
+                        <p className="text-[11px] font-bold  text-muted-foreground">
                           Recommended Destinations ({rec.length})
                         </p>
                         {rec.length === 0 ? (
@@ -1375,7 +1374,7 @@ export default function CargoFlightCenter() {
                             type="button"
                             onClick={() => setShowHubStops((prev) => !prev)}
                             aria-expanded={hubsExpanded}
-                            className="flex w-full items-center justify-between rounded-lg border border-border bg-muted/40 px-3 py-2 text-[11px] font-bold uppercase tracking-wider text-muted-foreground hover:text-foreground"
+                            className="flex w-full items-center justify-between rounded-lg border border-border bg-muted/40 px-3 py-2 text-[11px] font-bold  text-muted-foreground hover:text-foreground"
                           >
                             <span>Hub &amp; Fuel Stops ({hubs.length})</span>
                             {hubsExpanded ? (
@@ -1401,7 +1400,7 @@ export default function CargoFlightCenter() {
 
                       {oor.length > 0 && (
                         <div className="space-y-2">
-                          <p className="text-[11px] font-bold uppercase tracking-wider text-destructive">
+                          <p className="text-[11px] font-bold  text-destructive">
                             Out of Range / Unavailable ({oor.length})
                           </p>
                           <div className="space-y-2">
@@ -1429,11 +1428,11 @@ export default function CargoFlightCenter() {
             <Card>
               <CardHeader className="border-b border-border/70 px-4 py-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <CardTitle className="flex items-center gap-2 text-sm font-bold uppercase tracking-wide">
+                  <CardTitle className="flex items-center gap-2 text-sm font-bold ">
                     <RiPlaneLine className="h-4 w-4 text-brand" aria-hidden="true" />
                     <span>Route Arc &amp; Range</span>
                   </CardTitle>
-                  <span className="font-mono text-xs text-muted-foreground">
+                  <span className="text-xs text-muted-foreground">
                     Max Range: {maxRangeNm.toLocaleString("en-US")} nm
                   </span>
                 </div>
@@ -1456,7 +1455,7 @@ export default function CargoFlightCenter() {
                       />
                       <span>Great-Circle Distance</span>
                     </span>
-                    <span className="font-mono font-bold text-foreground">
+                    <span className="font-bold text-foreground">
                       {selectedDistanceNm !== null ? (
                         <>
                           <span>
@@ -1486,25 +1485,25 @@ export default function CargoFlightCenter() {
                   className="grid grid-cols-1 gap-3 sm:grid-cols-2"
                 >
                   <div className="rounded-lg border border-status-airborne/30 bg-status-airborne/10 p-3">
-                    <p className="text-[11px] font-bold uppercase tracking-wider text-status-airborne">
+                    <p className="text-[11px] font-bold  text-status-airborne">
                       Delivering at {selectedDestIcao || "Destination"}
                     </p>
-                    <p className="mt-1 font-mono text-base font-extrabold text-foreground">
+                    <p className="mt-1 text-base font-extrabold text-foreground">
                       {deliverPallets.length} deliver
                     </p>
-                    <p className="font-mono text-xs text-muted-foreground">
+                    <p className="text-xs text-muted-foreground">
                       {deliverWeightKg.toLocaleString("en-US")} kg unloaded on arrival
                     </p>
                   </div>
 
                   <div className="rounded-lg border border-border bg-muted/30 p-3">
-                    <p className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
+                    <p className="text-[11px] font-bold  text-muted-foreground">
                       Through-Cargo Outcome
                     </p>
-                    <p className="mt-1 font-mono text-base font-extrabold text-foreground">
+                    <p className="mt-1 text-base font-extrabold text-foreground">
                       {throughPallets.length} stay onboard / drop open
                     </p>
-                    <p className="font-mono text-xs text-muted-foreground">
+                    <p className="text-xs text-muted-foreground">
                       {throughWeightKg.toLocaleString("en-US")} kg continuing or short-dropped
                     </p>
                   </div>
@@ -1515,7 +1514,7 @@ export default function CargoFlightCenter() {
             {/* Crew & Dispatch Details Card */}
             <Card>
               <CardHeader className="border-b border-border/70 px-4 py-3">
-                <CardTitle className="flex items-center gap-2 text-sm font-bold uppercase tracking-wide">
+                <CardTitle className="flex items-center gap-2 text-sm font-bold ">
                   <RiTeamLine className="h-4 w-4 text-brand" aria-hidden="true" />
                   <span>Crew Assignment &amp; Flight Filing</span>
                 </CardTitle>
@@ -1603,7 +1602,7 @@ export default function CargoFlightCenter() {
           {liveLandingCheck?.available && liveLandingCheck.landing_fpm !== null && (
             <div
               data-testid="live-landing-check"
-              className="mx-auto flex w-full max-w-4xl flex-wrap items-center gap-2 rounded-lg border border-border bg-card px-3.5 py-2 font-mono text-xs"
+              className="mx-auto flex w-full max-w-4xl flex-wrap items-center gap-2 rounded-lg border border-border bg-card px-3.5 py-2 text-xs"
             >
               <span className="font-bold text-foreground">
                 Detected Landing: {liveLandingCheck.landing_fpm} fpm
@@ -1629,7 +1628,7 @@ export default function CargoFlightCenter() {
                     ? "airborne"
                     : "stopped"
                 }
-                className="font-mono text-[10px]"
+                className="text-[10px]"
               >
                 {liveLandingCheck.status}
               </Badge>
@@ -1643,7 +1642,7 @@ export default function CargoFlightCenter() {
         <Card data-testid="post-flight-summary">
           <CardHeader className="border-b border-border/70 px-4 py-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <CardTitle className="flex items-center gap-2 text-sm font-bold uppercase tracking-wide">
+              <CardTitle className="flex items-center gap-2 text-sm font-bold ">
                 <RiCheckLine className="h-4 w-4 text-status-airborne" aria-hidden="true" />
                 <span>Post-Flight Summary</span>
               </CardTitle>
@@ -1665,15 +1664,15 @@ export default function CargoFlightCenter() {
             </div>
           </CardHeader>
           <CardContent className="space-y-4 p-4">
-            <div className="grid grid-cols-2 gap-3 rounded-xl border border-border bg-muted/25 p-4 font-mono text-xs sm:grid-cols-4">
+            <div className="grid grid-cols-2 gap-3 rounded-xl border border-border bg-muted/25 p-4 text-xs sm:grid-cols-4">
               <div>
-                <span className="text-[10px] uppercase text-muted-foreground">Sector</span>
+                <span className="text-[10px] text-muted-foreground">Sector</span>
                 <p className="font-bold text-foreground">
                   {manifest.origin_icao} &rarr; {manifest.destination_icao}
                 </p>
               </div>
               <div>
-                <span className="text-[10px] uppercase text-muted-foreground">Payload</span>
+                <span className="text-[10px] text-muted-foreground">Payload</span>
                 <p className="font-bold text-foreground">
                   {manifest.total_pallets}{" "}
                   {manifest.total_pallets === 1 ? "pallet" : "pallets"} &middot;{" "}
@@ -1681,7 +1680,7 @@ export default function CargoFlightCenter() {
                 </p>
               </div>
               <div>
-                <span className="text-[10px] uppercase text-muted-foreground">
+                <span className="text-[10px] text-muted-foreground">
                   Landing Rate
                 </span>
                 <p className="font-bold text-foreground">
@@ -1693,7 +1692,7 @@ export default function CargoFlightCenter() {
                 </p>
               </div>
               <div>
-                <span className="text-[10px] uppercase text-muted-foreground">
+                <span className="text-[10px] text-muted-foreground">
                   Arrived UTC
                 </span>
                 <p className="font-bold text-foreground">
@@ -1734,7 +1733,7 @@ export default function CargoFlightCenter() {
                         <TableCell>
                           <Badge
                             variant={unloadedActionBadgeVariant(item.unloaded_action)}
-                            className="font-mono text-[10px]"
+                            className="text-[10px]"
                           >
                             {item.unloaded_action}
                           </Badge>
@@ -1742,7 +1741,7 @@ export default function CargoFlightCenter() {
                         <TableCell>
                           <Badge
                             variant={landingCheckBadgeVariant(item.landing_check)}
-                            className="font-mono text-[10px]"
+                            className="text-[10px]"
                           >
                             {item.landing_check}
                           </Badge>

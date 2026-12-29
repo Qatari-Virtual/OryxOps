@@ -24,12 +24,15 @@ export default function CargoWarehouseMap({
   batches,
   renderBatches,
   onSelectAirport,
+  filters,
 }: {
   airports: AirportSummary[];
   selectedAirport: string;
   batches: WarehouseBatch[];
   renderBatches: (batches: WarehouseBatch[]) => React.ReactNode;
   onSelectAirport: (icao: string) => void;
+  /** Narrows the picked airport's pallets. */
+  filters?: React.ReactNode;
 }) {
   const [tier, setTier] = useState<(typeof TIERS)[number]>("ALL");
   const [hovered, setHovered] = useState<string | null>(null);
@@ -222,6 +225,7 @@ export default function CargoWarehouseMap({
                 <RiCloseLine aria-hidden="true" />
               </Button>
             </div>
+            {filters && <div className="px-3 pb-3">{filters}</div>}
             <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-3">
               {listed.length === 0 ? (
                 <p className="py-6 text-center text-sm font-semibold text-muted-foreground">No pallets match.</p>

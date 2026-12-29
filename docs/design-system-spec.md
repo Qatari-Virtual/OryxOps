@@ -256,9 +256,11 @@ Moved to [ui-patterns.md](ui-patterns.md), the guide for every screen.
 
 **Cargo Fleet (`/cargo`, `TASK-7.19`):** one column of aircraft rows; assigned route and deck load in the row (no selected-aircraft panel); reputation as one card with a ring each for the score, landing rate and on time, and the delivery window; open handoff legs only when there are any.
 
-**Warehouse (`/cargo/warehouse`, `TASK-7.20`):** filters (from, to, search, product, kind) above batches grouped under a heading per route. No pagination: the page and the Cargo Map load every pallet (`GET /cargo/warehouse` allows `page_size` up to 10000). A bar at the bottom shows reservations once there are any; claiming an aircraft is left to Cargo Fleet.
+**Pilot cargo pages (`TASK-7.21`):** two places, **Cargo** (`/cargo`: current flight on top, then aircraft and open legs) and **Cargo Map**, plus one page per flight.
 
-**Cargo Map (`/cargo/map`, `TASK-7.20`):** full screen like Fleet Tracker, using `TrackerMap`, a marker per airport. A floating panel (bottom sheet on phones) lists the airports with pallets; picking one draws its routes and lists its batches by route, where they can be reserved; picking a destination narrows to it. Same reservation bar.
+**Flight page (`/cargo/flight/:fleetId`):** underline steps Load, Depart, Fly, Deliver. Load and Deliver are the load bay; Depart and Fly are the flight's route, departure and PIREP. It opens on the step the flight has reached. `/cargo/dispatch/:fleetId` redirects to it, `/cargo/warehouse` redirects to the map, and `/cargo/flights/:manifestId` still shows a single manifest. No monospace or all-caps text.
+
+**Cargo Map (`/cargo/map`, `TASK-7.20`):** full screen like Fleet Tracker, using `TrackerMap`, a marker per airport. A floating panel (bottom sheet on phones) lists the airports with pallets; picking one draws its routes and lists its batches by route, where they can be reserved; picking a destination narrows to it. The airport's panel can be searched and filtered by product. A bar at the bottom shows reservations once there are any.
 
 **Fleet rows:** on phones the registration spans the screen with the aircraft overlapping it. City names use `--font-artistic` in `--primary`.
 

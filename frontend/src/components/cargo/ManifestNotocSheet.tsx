@@ -94,7 +94,7 @@ export default function ManifestNotocSheet({
               <SheetTitle className="text-base font-extrabold tracking-tight text-white">
                 Loadsheet &amp; Manifest
               </SheetTitle>
-              <SheetDescription className="font-mono text-xs text-white/75">
+              <SheetDescription className="text-xs text-white/75">
                 {deck.fleet.registration} &middot; {deck.fleet.type_icao} ({deck.fleet.mode})
               </SheetDescription>
             </div>
@@ -114,7 +114,7 @@ export default function ManifestNotocSheet({
               onSubmit={(e) => void handleDepartSubmit(e)}
               className="space-y-3 rounded-xl border border-border bg-muted/20 p-4 print:hidden"
             >
-              <p className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+              <p className="text-xs font-bold  text-muted-foreground">
                 Confirm Load &amp; Depart
               </p>
 

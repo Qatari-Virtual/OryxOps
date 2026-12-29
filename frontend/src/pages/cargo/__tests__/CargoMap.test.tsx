@@ -6,7 +6,18 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import authReducer from "@/store/slices/authSlice";
 import { oryxOpsApi } from "@/store/api/oryxOpsApi";
 import type { CargoFleetOut, CargoPalletOut } from "@/types/cargo";
-import CargoWarehouse from "../CargoWarehouse";
+import CargoMap from "../CargoMap";
+
+// MapLibre needs WebGL, which jsdom lacks: only the markers are rendered.
+vi.mock("@/components/ops/TrackerMap", () => ({
+  TrackerMap: ({ pins }: { pins: { id: string; content: React.ReactNode }[] }) => (
+    <div>{pins.map((pin) => <div key={pin.id}>{pin.content}</div>)}</div>
+  ),
+}));
+
+/** Picks an airport by its marker. */
+const pick = async (icao: string) =>
+  fireEvent.click(await screen.findByRole("button", { name: new RegExp(`^${icao}, .*pallets?$`) }));
 
 function jsonResponse(data: unknown, status = 200): Response {
   return new Response(JSON.stringify(data), {
@@ -31,7 +42,7 @@ function getRequestMethod(input: RequestInfo | URL, init?: RequestInit): string 
   return "GET";
 }
 
-function renderCargoWarehouse() {
+function renderCargoMap() {
   const store = configureStore({
     reducer: {
       auth: authReducer,
@@ -56,9 +67,9 @@ function renderCargoWarehouse() {
 
   return render(
     <Provider store={store}>
-      <MemoryRouter initialEntries={["/cargo/warehouse"]}>
+      <MemoryRouter initialEntries={["/cargo/map"]}>
         <Routes>
-          <Route path="/cargo/warehouse" element={<CargoWarehouse />} />
+          <Route path="/cargo/map" element={<CargoMap />} />
           <Route
             path="/cargo/dispatch/:fleetId"
             element={<div data-testid="dispatch-route">Dispatch Screen</div>}
@@ -195,7 +206,7 @@ function makeInitialPallets(): CargoPalletOut[] {
   ];
 }
 
-describe("CargoWarehouse Page (TASK-C4.2)", () => {
+describe("CargoMap Page (TASK-7.21)", () => {
   beforeEach(() => {
     vi.restoreAllMocks();
     if (!Element.prototype.hasPointerCapture) {
@@ -269,68 +280,20 @@ describe("CargoWarehouse Page (TASK-C4.2)", () => {
         });
       });
 
-    renderCargoWarehouse();
+    renderCargoMap();
 
+    await pick("OTHH");
     expect(await screen.findByText(/Racehorse Air Stall/i)).toBeInTheDocument();
-    expect(screen.getByText(/My Reservations: 1 \/ 60 Pallets/i)).toBeInTheDocument();
+    const asked = (query: string) => fetchSpy.mock.calls.some(([u]) => getRequestUrl(u).includes(query));
+    // The whole airport is asked for at once, with no paging.
+    await waitFor(() => expect(asked("page_size=10000")).toBe(true));
 
-    // Select EBLG airport from the left sidebar
-    // Pick EBLG from the airport select
-    fireEvent.keyDown(screen.getByRole("combobox", { name: "From airport" }), { key: "Enter" });
-    fireEvent.keyDown(await screen.findByRole("option", { name: /EBLG/ }), { key: "Enter" });
-    await waitFor(() => {
-      expect(
-        fetchSpy.mock.calls.some(([u]) =>
-          getRequestUrl(u).includes("current_icao=EBLG"),
-        ),
-      ).toBe(true);
-    });
+    fireEvent.change(screen.getByLabelText(/search pallets or routes/i), { target: { value: "QRDR" } });
+    await waitFor(() => expect(asked("search=QRDR")).toBe(true));
 
-    // Click Q-Prime modifier chip
-    fireEvent.mouseDown(screen.getByRole("tab", { name: "Q-Prime" }));
-    await waitFor(() => {
-      expect(
-        fetchSpy.mock.calls.some(([u]) =>
-          getRequestUrl(u).includes("is_q_prime=true"),
-        ),
-      ).toBe(true);
-    });
-
-    // Dangerous goods filter
-    fireEvent.mouseDown(screen.getByRole("tab", { name: "Dangerous goods" }));
-    await waitFor(() => {
-      expect(
-        fetchSpy.mock.calls.some(([u]) =>
-          getRequestUrl(u).includes("is_dangerous_goods=true"),
-        ),
-      ).toBe(true);
-    });
-
-    // The whole warehouse is asked for at once, with no paging.
-    expect(fetchSpy.mock.calls.some(([u]) => getRequestUrl(u).includes("page_size=10000"))).toBe(true);
-    expect(screen.queryByRole("button", { name: /Previous|Next/ })).not.toBeInTheDocument();
-
-    // Filter by destination & search
-    fireEvent.keyDown(screen.getByRole("combobox", { name: "To airport" }), { key: "Enter" });
-    fireEvent.keyDown(await screen.findByRole("option", { name: /\(OTHH\)/ }), { key: "Enter" });
-    await waitFor(() => {
-      expect(
-        fetchSpy.mock.calls.some(([u]) =>
-          getRequestUrl(u).includes("destination_icao=OTHH"),
-        ),
-      ).toBe(true);
-    });
-
-    fireEvent.change(screen.getByLabelText(/search pallets or routes/i), {
-      target: { value: "QRDR" },
-    });
-    await waitFor(() => {
-      expect(
-        fetchSpy.mock.calls.some(([u]) =>
-          getRequestUrl(u).includes("search=QRDR"),
-        ),
-      ).toBe(true);
-    });
+    fireEvent.keyDown(screen.getByRole("combobox", { name: "Filter product tier" }), { key: "Enter" });
+    fireEvent.keyDown(await screen.findByRole("option", { name: "QR Live" }), { key: "Enter" });
+    await waitFor(() => expect(asked("product_id=9")).toBe(true));
   }, 20_000);
 
   it("reserves and unreserves pallets with immediate UI cache updates and keeps the reservation bar to reservations", async () => {
@@ -381,8 +344,9 @@ describe("CargoWarehouse Page (TASK-C4.2)", () => {
         });
       });
 
-    renderCargoWarehouse();
+    renderCargoMap();
 
+    await pick("OTHH");
     expect(await screen.findByText(/Racehorse Air Stall/i)).toBeInTheDocument();
     expect(screen.getByRole("region", { name: "OTHH to EBLG" })).toHaveTextContent("Racehorse Air Stall");
     expect(screen.getByText(/My Reservations: 1 \/ 60 Pallets/i)).toBeInTheDocument();

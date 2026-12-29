@@ -164,13 +164,13 @@ export default function PalletInspector({
               className="flex flex-col items-center gap-1.5 text-muted-foreground"
             >
               <RiBox3Line size={40} aria-hidden="true" />
-              <span className="font-mono text-[11px]">{pallet.image_id}</span>
+              <span className="text-[11px]">{pallet.image_id}</span>
             </div>
           )}
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <span className="font-mono text-sm font-extrabold text-foreground">
+          <span className="text-sm font-extrabold text-foreground">
             {pallet.pallet_id}
           </span>
           <StatusPill status={pill.status} label={pill.label} />
@@ -189,7 +189,7 @@ export default function PalletInspector({
             <dd>
               <Badge
                 variant={pallet.effective_deck_rule === "MAIN_ONLY" ? "tod" : "outline"}
-                className="font-mono text-[10px]"
+                className="text-[10px]"
               >
                 {pallet.effective_deck_rule}
               </Badge>
@@ -198,21 +198,21 @@ export default function PalletInspector({
 
           <div className="flex items-center justify-between gap-3">
             <dt className="text-muted-foreground">Weight</dt>
-            <dd className="font-mono font-semibold text-foreground tabular-nums">
+            <dd className="font-semibold text-foreground tabular-nums">
               {pallet.weight_kg.toLocaleString()} kg
             </dd>
           </div>
 
           <div className="flex items-center justify-between gap-3">
             <dt className="text-muted-foreground">Footprint</dt>
-            <dd className="font-mono font-semibold text-foreground tabular-nums">
+            <dd className="font-semibold text-foreground tabular-nums">
               {pallet.slots_required} {pallet.slots_required === 1 ? "slot" : "slots"}
             </dd>
           </div>
 
           <div className="flex items-center justify-between gap-3">
             <dt className="text-muted-foreground">Route</dt>
-            <dd className="inline-flex items-center gap-1 font-mono font-semibold text-foreground">
+            <dd className="inline-flex items-center gap-1 font-semibold text-foreground">
               <span>{pallet.origin_icao}</span>
               <RiArrowRightLine size={12} aria-hidden="true" />
               <span>{pallet.destination_icao}</span>
@@ -222,7 +222,7 @@ export default function PalletInspector({
           {pallet.current_slot_code && (
             <div className="flex items-center justify-between gap-3">
               <dt className="text-muted-foreground">Assigned Slot</dt>
-              <dd className="font-mono font-semibold text-primary">
+              <dd className="font-semibold text-primary">
                 {pallet.current_slot_code}
               </dd>
             </div>
@@ -231,7 +231,7 @@ export default function PalletInspector({
           {handlingParts.length > 0 && (
             <div className="flex items-start justify-between gap-3">
               <dt className="text-muted-foreground">Handling</dt>
-              <dd className="text-right font-mono text-[11px] font-semibold text-foreground">
+              <dd className="text-right text-[11px] font-semibold text-foreground">
                 {handlingParts.join(" · ")}
               </dd>
             </div>
@@ -242,7 +242,7 @@ export default function PalletInspector({
               <RiTimeLine size={12} aria-hidden="true" />
               <span>Expiry</span>
             </dt>
-            <dd className="font-mono text-foreground">{formatExpiry(pallet.expires_at)}</dd>
+            <dd className="text-foreground">{formatExpiry(pallet.expires_at)}</dd>
           </div>
         </dl>
 

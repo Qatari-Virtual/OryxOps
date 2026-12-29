@@ -521,7 +521,7 @@ describe("CargoFlightCenter (TASK-C5.3)", () => {
       screen.queryByRole("button", { name: /Confirm Arrival/i }),
     ).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Load Bay/i })).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /Cargo Fleet/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Cargo$/i })).toBeInTheDocument();
   });
 
   it("hides Open Load / Unload Bay when COMPLETED manifest PIREP is not APPROVED", async () => {

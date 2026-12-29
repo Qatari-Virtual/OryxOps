@@ -168,10 +168,10 @@ export function CargoPirepModal({
         <form onSubmit={(e) => void handleSubmit(e)} className="space-y-3.5">
           {suggestion && (
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-muted/30 px-3 py-2 text-xs">
-              <span className="font-mono font-bold text-foreground">
+              <span className="font-bold text-foreground">
                 {suggestion.departure} &rarr; {suggestion.arrival} &middot; {suggestion.aircraft_icao}
               </span>
-              <Badge variant={isAutoDetected ? "airborne" : "outline"} className="font-mono text-[10px]">
+              <Badge variant={isAutoDetected ? "airborne" : "outline"} className="text-[10px]">
                 {isFetching
                   ? "Checking Flights..."
                   : isAutoDetected
@@ -184,7 +184,7 @@ export function CargoPirepModal({
           {/* ACARS-Style Recent Infinite Flight Picker (mirrors Oryxie) */}
           {recentFlights.length > 0 && (
             <div className="space-y-1.5">
-              <p className="font-mono text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+              <p className="text-[10px] font-bold  text-muted-foreground">
                 Recent Completed Flights
               </p>
               <div className="max-h-44 space-y-1.5 overflow-y-auto pr-0.5">
@@ -211,7 +211,7 @@ export function CargoPirepModal({
                           aria-hidden="true"
                         />
                         <div className="min-w-0">
-                          <div className="flex items-center gap-1.5 font-mono font-bold">
+                          <div className="flex items-center gap-1.5 font-bold">
                             <span>
                               {fl.origin_icao ?? "—"} &rarr; {fl.destination_icao ?? "—"}
                             </span>
@@ -225,14 +225,14 @@ export function CargoPirepModal({
                               </Badge>
                             )}
                           </div>
-                          <div className="truncate font-mono text-[10px] text-muted-foreground">
+                          <div className="truncate text-[10px] text-muted-foreground">
                             {fl.flight_date ?? "—"}
                             {fl.callsign ? ` · ${fl.callsign}` : ""}
                           </div>
                         </div>
                       </div>
 
-                      <div className="shrink-0 text-right font-mono text-[11px]">
+                      <div className="shrink-0 text-right text-[11px]">
                         <div className="font-bold text-foreground">
                           {fl.duration_minutes ? fmtMins(fl.duration_minutes) : "—"}
                         </div>
@@ -351,7 +351,7 @@ export function CargoPirepModal({
                 <span>Landing (fpm)</span>
                 {isLandingRateFromApi && (
                   <span
-                    className="inline-flex items-center gap-0.5 rounded bg-muted px-1 py-0.5 font-mono text-[9px] font-bold text-foreground"
+                    className="inline-flex items-center gap-0.5 rounded bg-muted px-1 py-0.5 text-[9px] font-bold text-foreground"
                     title="Auto-filled from telemetry and locked"
                   >
                     <RiLockLine className="h-2.5 w-2.5" aria-hidden="true" />
@@ -378,7 +378,7 @@ export function CargoPirepModal({
             </div>
           </div>
 
-          <p className="font-mono text-[10.5px] text-muted-foreground">
+          <p className="text-[10.5px] text-muted-foreground">
             Max allowed landing rate:{" "}
             <span className="font-bold text-foreground">
               -{Math.abs(landingCheck?.governing_max_fpm ?? 500)} fpm
@@ -388,7 +388,7 @@ export function CargoPirepModal({
           {suggestion?.dual_pilot && totalMinutes > 0 && (
             <div className="rounded-lg border border-border bg-muted/25 px-3 py-2 text-[11px] text-muted-foreground">
               <span className="font-semibold text-foreground">Dual-pilot 50/50 split (LIVE): </span>
-              <span className="font-mono">
+              <span className="">
                 Captain #{suggestion.departure_pilot_id} = {fmtMins(p1Mins)} &middot; FO #{suggestion.arrival_pilot_id} = {fmtMins(p2Mins)}
               </span>
             </div>

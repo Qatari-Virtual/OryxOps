@@ -325,7 +325,7 @@ export function CargoFlightResultDialog({
               <span className="h-5 w-px bg-border" aria-hidden="true" />
               <span
                 className={cn(
-                  "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider",
+                  "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[10px] font-bold  ",
                   TONE_BADGE[tone],
                 )}
               >
@@ -335,10 +335,10 @@ export function CargoFlightResultDialog({
             </div>
 
             <div className="flex items-center gap-1.5 pr-8">
-              <span className="rounded-md border border-border bg-muted px-2 py-0.5 font-mono text-[11px] font-semibold text-muted-foreground tabular-nums">
+              <span className="rounded-md border border-border bg-muted px-2 py-0.5 text-[11px] font-semibold text-muted-foreground tabular-nums">
                 {manifestCode}
               </span>
-              <span className="rounded-md border border-primary/35 bg-primary/10 px-2 py-0.5 font-mono text-[10px] font-bold uppercase tracking-wider text-primary">
+              <span className="rounded-md border border-primary/35 bg-primary/10 px-2 py-0.5  text-[10px] font-bold  text-primary">
                 {manifest.mode}
               </span>
             </div>
@@ -355,12 +355,12 @@ export function CargoFlightResultDialog({
                     className="h-4 w-6 shrink-0 rounded-[3px] object-cover ring-1 ring-foreground/15"
                   />
                 )}
-                <span className="font-mono text-xl font-bold leading-none tracking-wide text-foreground">
+                <span className="text-xl font-bold leading-none text-foreground">
                   {manifest.origin_icao}
                 </span>
               </div>
               <div className="mt-1 flex items-baseline gap-1.5">
-                <span className="font-mono text-[9px] font-bold uppercase tracking-wider text-muted-foreground/75">
+                <span className="text-[9px] font-bold  text-muted-foreground/75">
                   DEP
                 </span>
                 {origMeta?.city && (
@@ -385,7 +385,7 @@ export function CargoFlightResultDialog({
                 )}
                 <span className="h-px flex-1 border-t border-dashed border-primary/50" />
               </div>
-              <span className="truncate font-mono text-[10px] text-muted-foreground tabular-nums">
+              <span className="truncate text-[10px] text-muted-foreground tabular-nums">
                 {aircraftIcao} &middot; {registration ?? `Fleet #${manifest.fleet_id}`} &middot;{" "}
                 {manifest.total_pallets} Pallets &middot;{" "}
                 {manifest.total_weight_kg.toLocaleString("en-US")} kg
@@ -394,7 +394,7 @@ export function CargoFlightResultDialog({
 
             <div className="min-w-[84px] text-right">
               <div className="flex items-center justify-end gap-1.5">
-                <span className="font-mono text-xl font-bold leading-none tracking-wide text-foreground">
+                <span className="text-xl font-bold leading-none text-foreground">
                   {manifest.destination_icao}
                 </span>
                 {destFlag && (
@@ -411,7 +411,7 @@ export function CargoFlightResultDialog({
                     {destMeta.city}
                   </span>
                 )}
-                <span className="font-mono text-[9px] font-bold uppercase tracking-wider text-muted-foreground/75">
+                <span className="text-[9px] font-bold  text-muted-foreground/75">
                   ARR
                 </span>
               </div>
@@ -437,7 +437,7 @@ export function CargoFlightResultDialog({
               </p>
             </div>
             <div className="shrink-0 text-right">
-              <div className={cn("font-mono text-2xl font-bold leading-none tabular-nums", TONE_TEXT[tone])}>
+              <div className={cn(" text-2xl font-bold leading-none tabular-nums", TONE_TEXT[tone])}>
                 {scoreValue}
                 {scoreDenom && (
                   <span className="ml-1 text-xs font-medium text-muted-foreground">
@@ -445,7 +445,7 @@ export function CargoFlightResultDialog({
                   </span>
                 )}
               </div>
-              <p className="mt-1 font-mono text-[9.5px] font-bold uppercase tracking-wider text-muted-foreground">
+              <p className="mt-1  text-[9.5px] font-bold  text-muted-foreground">
                 {scoreCaption}
               </p>
             </div>
@@ -461,7 +461,7 @@ export function CargoFlightResultDialog({
                 Your submitted PIREP was rejected by staff in CrewCenter. Check the flight
                 duration, date, and matching route in the picker, then submit again.
               </p>
-              <p className="font-mono text-[10.5px] text-muted-foreground">
+              <p className="text-[10.5px] text-muted-foreground">
                 departure_pirep_id cleared automatically &middot; Ready to re-submit
               </p>
             </div>
@@ -472,13 +472,13 @@ export function CargoFlightResultDialog({
                 {/* Landing Rate Card */}
                 <div className="space-y-2 rounded-xl border border-border bg-muted/40 px-3.5 py-3">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="inline-flex items-center gap-1.5 text-[10.5px] font-bold uppercase tracking-wider text-muted-foreground">
+                    <span className="inline-flex items-center gap-1.5 text-[10.5px] font-bold  text-muted-foreground">
                       <RiFlightLandLine className="h-3.5 w-3.5" aria-hidden="true" />
                       <span>Landing Rate</span>
                     </span>
                     <span
                       className={cn(
-                        "font-mono text-[11.5px] font-bold tabular-nums",
+                        " text-[11.5px] font-bold tabular-nums",
                         landingTone === "muted" ? "text-muted-foreground" : TONE_TEXT[landingTone],
                       )}
                     >
@@ -486,10 +486,10 @@ export function CargoFlightResultDialog({
                     </span>
                   </div>
                   <div className="flex items-baseline justify-between gap-2">
-                    <span className="font-mono text-[17px] font-bold text-foreground tabular-nums">
+                    <span className="text-[17px] font-bold text-foreground tabular-nums">
                       {effectiveFpm != null ? `-${effectiveFpm} fpm` : "Not recorded"}
                     </span>
-                    <span className="font-mono text-[10.5px] text-muted-foreground tabular-nums">
+                    <span className="text-[10.5px] text-muted-foreground tabular-nums">
                       Limit -{maxFpm} fpm
                     </span>
                   </div>
@@ -499,7 +499,7 @@ export function CargoFlightResultDialog({
                       style={{ width: `${landingPct}%` }}
                     />
                   </div>
-                  <div className="flex items-center justify-between font-mono text-[10.5px] text-muted-foreground">
+                  <div className="flex items-center justify-between text-[10.5px] text-muted-foreground">
                     <span>
                       {landingTotal > 0
                         ? `${landingPass} / ${landingTotal} pallets passed`
@@ -518,13 +518,13 @@ export function CargoFlightResultDialog({
                 {/* Delivery SLA Card */}
                 <div className="space-y-2 rounded-xl border border-border bg-muted/40 px-3.5 py-3">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="inline-flex items-center gap-1.5 text-[10.5px] font-bold uppercase tracking-wider text-muted-foreground">
+                    <span className="inline-flex items-center gap-1.5 text-[10.5px] font-bold  text-muted-foreground">
                       <RiTimeLine className="h-3.5 w-3.5" aria-hidden="true" />
                       <span>Delivery SLA</span>
                     </span>
                     <span
                       className={cn(
-                        "font-mono text-[11.5px] font-bold tabular-nums",
+                        " text-[11.5px] font-bold tabular-nums",
                         timeTone === "muted" ? "text-muted-foreground" : TONE_TEXT[timeTone],
                       )}
                     >
@@ -532,14 +532,14 @@ export function CargoFlightResultDialog({
                     </span>
                   </div>
                   <div className="flex items-baseline justify-between gap-2">
-                    <span className="font-mono text-[17px] font-bold text-foreground tabular-nums">
+                    <span className="text-[17px] font-bold text-foreground tabular-nums">
                       {isTransitOnly
                         ? "0 Due"
                         : timeTotal > 0
                           ? `${timePass} / ${timeTotal} Due`
                           : "Pending"}
                     </span>
-                    <span className="font-mono text-[10.5px] text-muted-foreground">
+                    <span className="text-[10.5px] text-muted-foreground">
                       {isTransitOnly ? "Transit Stop" : "Q-Prime 3d · Std 7d"}
                     </span>
                   </div>
@@ -549,7 +549,7 @@ export function CargoFlightResultDialog({
                       style={{ width: `${timePct}%` }}
                     />
                   </div>
-                  <div className="flex items-center justify-between font-mono text-[10.5px] text-muted-foreground">
+                  <div className="flex items-center justify-between text-[10.5px] text-muted-foreground">
                     <span>
                       {isTransitOnly
                         ? `${transitCount} carried over`
@@ -619,14 +619,14 @@ export function CargoFlightResultDialog({
                         >
                           <div className="min-w-0">
                             <div className="flex flex-wrap items-center gap-1.5">
-                              <span className="font-mono text-[11.5px] font-semibold text-foreground">
+                              <span className="text-[11.5px] font-semibold text-foreground">
                                 {it.pallet_id}
                               </span>
-                              <span className="rounded border border-border bg-muted px-1 py-0.5 font-mono text-[9.5px] font-semibold text-muted-foreground">
+                              <span className="rounded border border-border bg-muted px-1 py-0.5 text-[9.5px] font-semibold text-muted-foreground">
                                 {it.slot_code}
                               </span>
                               {pal?.is_q_prime && (
-                                <span className="inline-flex items-center gap-0.5 font-mono text-[9.5px] font-bold text-[var(--brand-gold)]">
+                                <span className="inline-flex items-center gap-0.5 text-[9.5px] font-bold text-[var(--brand-gold)]">
                                   <RiVipCrownFill className="h-3 w-3" aria-hidden="true" />
                                   <span>Q-PRIME</span>
                                 </span>
@@ -639,7 +639,7 @@ export function CargoFlightResultDialog({
                           </div>
                           <span
                             className={cn(
-                              "shrink-0 rounded-md border px-1.5 py-0.5 font-mono text-[9.5px] font-bold",
+                              "shrink-0 rounded-md border px-1.5 py-0.5  text-[9.5px] font-bold",
                               TONE_BADGE[tagTone],
                             )}
                           >

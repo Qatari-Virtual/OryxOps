@@ -244,7 +244,7 @@ export function AirportLocationBadge({ icao }: { icao?: string }) {
           {meta.city} Warehouse
         </span>
       )}
-      <span className="rounded bg-primary px-1.5 py-0.5 font-mono text-xs font-extrabold tracking-wide text-primary-foreground">
+      <span className="rounded bg-primary px-1.5 py-0.5  text-xs font-extrabold text-primary-foreground">
         {icao}
       </span>
     </span>
@@ -287,7 +287,7 @@ export function PilotRibbon({
           <RiUserLine className="h-2.5 w-2.5" aria-hidden="true" />
         </span>
       )}
-      <span className="truncate font-mono uppercase tracking-wide">
+      <span className="truncate  ">
         {label}
         {callsign ? ` · ${callsign}` : ""}
       </span>
@@ -382,7 +382,7 @@ function MinimalPalletCard({
           {/* Prominent upper-left batch count badge */}
           <span
             data-testid="batch-count-badge"
-            className="pointer-events-none absolute top-1.5 left-1.5 z-10 inline-flex items-center rounded-lg bg-primary px-2 py-1 font-mono text-[13px] font-black leading-none text-primary-foreground shadow-sm tabular-nums"
+            className="pointer-events-none absolute top-1.5 left-1.5 z-10 inline-flex items-center rounded-lg bg-primary px-2 py-1 text-[13px] font-black leading-none text-primary-foreground shadow-sm tabular-nums"
           >
             {batch.pallets.length}&times;
           </span>
@@ -409,18 +409,18 @@ function MinimalPalletCard({
               {batch.deckRule === "MAIN_ONLY" && (
                 <Badge
                   variant="outline"
-                  className="border-border bg-card/90 px-1.5 py-0 font-mono text-[9px] font-bold text-foreground"
+                  className="border-border bg-card/90 px-1.5 py-0 text-[9px] font-bold text-foreground"
                 >
                   MAIN
                 </Badge>
               )}
               {!isDeliveredBatch && ownership.reservedByMe > 0 && (
-                <Badge variant="airborne" className="px-1.5 py-0 font-mono text-[9px]">
+                <Badge variant="airborne" className="px-1.5 py-0 text-[9px]">
                   {ownership.reservedByMe} Yours
                 </Badge>
               )}
               {!isDeliveredBatch && ownership.reservedByOther > 0 && (
-                <Badge variant="tod" className="px-1.5 py-0 font-mono text-[9px]">
+                <Badge variant="tod" className="px-1.5 py-0 text-[9px]">
                   {ownership.reservedByOther} Held
                 </Badge>
               )}
@@ -463,7 +463,7 @@ function MinimalPalletCard({
               className="flex flex-col items-center gap-1 text-muted-foreground"
             >
               <RiBox3Line size={30} aria-hidden="true" />
-              <span className="font-mono text-[10px]">{batch.idPrefix}</span>
+              <span className="text-[10px]">{batch.idPrefix}</span>
             </div>
           )}
         </div>
@@ -471,10 +471,10 @@ function MinimalPalletCard({
         {/* Tight 2-line info block: Line 1 Tier + Flag/ICAO, Line 2 single-line pure name (zero dead gap) */}
         <div className="space-y-1 px-2.5 pt-1 pb-1.5">
           <div className="flex items-center justify-between gap-2">
-            <span className={cn("truncate text-[9.5px] font-extrabold leading-none tracking-wider uppercase", tierColorClass)}>
+            <span className={cn("truncate text-[9.5px] font-extrabold leading-none  ", tierColorClass)}>
               {batch.tierName}
             </span>
-            <span className="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-primary/40 bg-primary/15 px-2 py-0.5 font-mono text-[11.5px] font-black leading-none tracking-wide text-foreground shadow-xs">
+            <span className="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-primary/40 bg-primary/15 px-2 py-0.5  text-[11.5px] font-black leading-none text-foreground shadow-xs">
               {flagUrl && !flagError ? (
                 <img
                   src={flagUrl}
@@ -514,7 +514,7 @@ function MinimalPalletCard({
               </button>
               <span
                 aria-label="Load quantity"
-                className="min-w-[1.25rem] text-center font-mono text-[11px] font-bold tabular-nums text-foreground"
+                className="min-w-[1.25rem] text-center text-[11px] font-bold tabular-nums text-foreground"
               >
                 {clampedQty}
               </span>
@@ -553,11 +553,11 @@ function MinimalPalletCard({
             )}
           </>
         ) : isDeliveredBatch ? (
-          <p className="w-full py-0.5 text-center font-mono text-[10.5px] font-semibold text-emerald-600 dark:text-emerald-400">
+          <p className="w-full py-0.5 text-center text-[10.5px] font-semibold text-emerald-600 dark:text-emerald-400">
             Delivered{deliveredSample?.delivered_by_callsign ? ` by ${deliveredSample.delivered_by_callsign}` : ""}
           </p>
         ) : (
-          <p className="w-full py-0.5 text-center font-mono text-[10.5px] text-muted-foreground">
+          <p className="w-full py-0.5 text-center text-[10.5px] text-muted-foreground">
             Held{heldSample?.reserved_by_callsign ? ` by ${heldSample.reserved_by_callsign}` : " by another pilot"}
           </p>
         )}
@@ -681,7 +681,7 @@ export default function WarehouseBayGrid({
               variant="outline"
               size="sm"
               onClick={() => setDestFilter(null)}
-              className="h-7 gap-1 rounded-full px-2.5 font-mono text-[11px] font-bold"
+              className="h-7 gap-1 rounded-full px-2.5 text-[11px] font-bold"
             >
               <span>{destFilter}</span>
               <RiCloseLine className="h-3.5 w-3.5" aria-hidden="true" />
@@ -689,7 +689,7 @@ export default function WarehouseBayGrid({
           )}
 
           {isLoadingMore && (
-            <span className="font-mono text-[11px] text-muted-foreground">
+            <span className="text-[11px] text-muted-foreground">
               Syncing {pallets.length}/{totalAvailableCount}...
             </span>
           )}
@@ -721,7 +721,7 @@ export default function WarehouseBayGrid({
             No cargo waiting{airportIcao ? ` at ${airportIcao}` : ""}
           </p>
           <p className="max-w-xs text-xs text-muted-foreground">
-            Reserve cargo from the Warehouse or wait for the next batch spawn.
+            Reserve cargo on the Cargo Map or wait for the next batch.
           </p>
         </Card>
       ) : batches.length === 0 ? (
