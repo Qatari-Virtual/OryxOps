@@ -255,11 +255,6 @@ async def submit_cargo_pirep(
             detail=f"PIREP #{manifest.departure_pirep_id} is already linked to this leg",
         )
 
-    fleet = (
-        await db.execute(select(CargoFleet).where(CargoFleet.id == manifest.fleet_id))
-    ).scalar_one()
-    ac_icao = (fleet.profile.type_icao if fleet.profile else "B77F").upper()
-
     # Cargo PIREPs always submit under CrewCenter's "ROTW (or Events)" aircraft (id=11)
     aircraft_id = 11
 
