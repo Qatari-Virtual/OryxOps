@@ -648,12 +648,8 @@ async def get_manifest_landing_check(
         if orig and dest and fo == orig and fd == dest:
             matched_flight = f
             break
-    if matched_flight is None:
-        for f in flights:
-            if f.get("landingStats"):
-                matched_flight = f
-                break
 
+    # Never fall back to an unrelated route's landingStats — return UNAVAILABLE instead.
     if matched_flight is None:
         return CargoLandingCheckOut(
             manifest_id=manifest.id,

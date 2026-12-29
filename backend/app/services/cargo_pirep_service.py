@@ -538,20 +538,50 @@ async def submit_cargo_pirep(
             except (TypeError, ValueError):
                 pass
         if main_db is not None:
+            dep = manifest.origin_icao.upper()
+            arr = manifest.destination_icao.upper()
+            min_date = (
+                manifest.departed_at.date()
+                if getattr(manifest, "departed_at", None) is not None
+                else flight_date
+            )
+            # First try exact match on flightnum + aircraftid=11 + date >= min_date
             row = (
                 await main_db.execute(
                     text(
                         "SELECT id FROM pireps "
                         "WHERE pilotid = :pid AND departure = :dep AND arrival = :arr "
+                        "AND aircraftid = 11 AND date >= :min_date "
+                        "AND UPPER(TRIM(flightnum)) = :flt "
                         "ORDER BY id DESC LIMIT 1"
                     ),
                     {
                         "pid": target_pilot_id,
-                        "dep": manifest.origin_icao.upper(),
-                        "arr": manifest.destination_icao.upper(),
+                        "dep": dep,
+                        "arr": arr,
+                        "min_date": min_date,
+                        "flt": clean_flt,
                     },
                 )
             ).first()
+            if row is None:
+                # Fallback: still require aircraftid=11 and date >= min_date (never grab ancient PIREPs)
+                row = (
+                    await main_db.execute(
+                        text(
+                            "SELECT id FROM pireps "
+                            "WHERE pilotid = :pid AND departure = :dep AND arrival = :arr "
+                            "AND aircraftid = 11 AND date >= :min_date "
+                            "ORDER BY id DESC LIMIT 1"
+                        ),
+                        {
+                            "pid": target_pilot_id,
+                            "dep": dep,
+                            "arr": arr,
+                            "min_date": min_date,
+                        },
+                    )
+                ).first()
             if row is not None:
                 return int(row[0])
         return None
@@ -653,29 +683,19 @@ async def sync_manifest_pirep_statuses(
         min_date = departed_at.date() if departed_at is not None else None
 
         async def _find_latest_pirep_id(target_pilot_id: int) -> int | None:
-            if min_date is not None:
-                row = (
-                    await main_db.execute(
-                        text(
-                            "SELECT id FROM pireps "
-                            "WHERE pilotid = :pid AND departure = :dep AND arrival = :arr "
-                            "AND date >= :min_date "
-                            "ORDER BY id DESC LIMIT 1"
-                        ),
-                        {"pid": target_pilot_id, "dep": dep_orig, "arr": arr_dest, "min_date": min_date},
-                    )
-                ).first()
-            else:
-                row = (
-                    await main_db.execute(
-                        text(
-                            "SELECT id FROM pireps "
-                            "WHERE pilotid = :pid AND departure = :dep AND arrival = :arr "
-                            "ORDER BY id DESC LIMIT 1"
-                        ),
-                        {"pid": target_pilot_id, "dep": dep_orig, "arr": arr_dest},
-                    )
-                ).first()
+            if min_date is None:
+                return None
+            row = (
+                await main_db.execute(
+                    text(
+                        "SELECT id FROM pireps "
+                        "WHERE pilotid = :pid AND departure = :dep AND arrival = :arr "
+                        "AND aircraftid = 11 AND date >= :min_date "
+                        "ORDER BY id DESC LIMIT 1"
+                    ),
+                    {"pid": target_pilot_id, "dep": dep_orig, "arr": arr_dest, "min_date": min_date},
+                )
+            ).first()
             return int(row[0]) if row is not None else None
 
         if getattr(m, "departure_pirep_id", None) is None and getattr(m, "departure_pilot_id", None) is not None:
