@@ -99,7 +99,7 @@ describe("WarehouseBayGrid (Minimal Repo-Native Cards)", () => {
     expect(within(liveCard).getByText(/1 Yours/i)).toBeInTheDocument();
     expect(within(liveCard).getByText(/1 Held/i)).toBeInTheDocument();
     expect(within(liveCard).getByText("Q-Prime")).toBeInTheDocument();
-    expect(screen.getByText("DG")).toBeInTheDocument();
+    expect(screen.getByText("Dangerous goods")).toBeInTheDocument();
 
     const img = screen.getByAltText("Racehorse Air Stall");
     fireEvent.error(img);
@@ -223,7 +223,7 @@ describe("WarehouseBayGrid (Minimal Repo-Native Cards)", () => {
     expect(screen.getByText(/No cargo waiting at OTHH/i)).toBeInTheDocument();
   });
 
-  it("displays highlighted airport badge and HELD pilot avatar ribbon", () => {
+  it("says who holds a held load", () => {
     const heldPallet = makePallet({
       pallet_id: "HELD-QRV005",
       status: "RESERVED",
@@ -240,13 +240,6 @@ describe("WarehouseBayGrid (Minimal Repo-Native Cards)", () => {
       />,
     );
 
-    expect(screen.getByTestId("toolbar-airport-badge")).toHaveTextContent("Doha");
-    expect(screen.getByTestId("toolbar-airport-badge")).toHaveTextContent("OTHH");
-    const ribbon = screen.getByTestId("pilot-ribbon-held");
-    expect(ribbon).toHaveTextContent("HELD · QRV005");
-    expect(within(ribbon).getByRole("img", { name: "QRV005" })).toHaveAttribute(
-      "src",
-      "https://example.com/qrv005.png",
-    );
+    expect(screen.getByTestId("pilot-ribbon-held")).toHaveTextContent("1 held by QRV005");
   });
 });

@@ -20,7 +20,7 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
-import { StatusPill, type FlightStatus } from "@/components/ui/status-pill";
+import type { FlightStatus } from "@/components/ui/status-pill";
 import { B77FLowerDeckHull, B77FMainDeckHull } from "./B77FDeckHull";
 import { getCargoAssetUrl } from "@/store/api/cargoApi";
 import { cn } from "@/lib/utils";
@@ -292,7 +292,7 @@ function DeckSlotButton({
       {isDropHighlight && (
         <span
           aria-hidden="true"
-          className="pointer-events-none absolute -top-6 left-1/2 z-30 -translate-x-1/2 whitespace-nowrap rounded-md bg-primary px-1.5 py-0.5 font-mono text-[9px] font-bold tracking-wider text-primary-foreground shadow-sm"
+          className="pointer-events-none absolute -top-6 left-1/2 z-30 -translate-x-1/2 whitespace-nowrap rounded-md bg-primary px-1.5 py-0.5  text-[9px] font-bold text-primary-foreground shadow-sm"
         >
           DROP · {label}
         </span>
@@ -300,7 +300,7 @@ function DeckSlotButton({
       {pallet && isDueHere && (
         <span
           aria-hidden="true"
-          className="pointer-events-none absolute top-0.5 left-0.5 rounded bg-[var(--cargo-due-border)] px-1 py-0 font-mono text-[6.5px] font-black leading-[1.3] tracking-tight text-white uppercase shadow-xs"
+          className="pointer-events-none absolute top-0.5 left-0.5 rounded bg-[var(--cargo-due-border)] px-1 py-0  text-[6.5px] font-black leading-[1.3] tracking-tight text-white shadow-xs"
         >
           DUE
         </span>
@@ -313,7 +313,7 @@ function DeckSlotButton({
       )}
       <span
         className={cn(
-          "font-mono font-bold leading-tight",
+          " font-bold leading-tight",
           compact ? "text-[11px]" : "text-[11px]",
         )}
       >
@@ -330,12 +330,12 @@ function DeckSlotButton({
         </span>
       )}
       {pallet && enlarged && (
-        <span className="max-w-full truncate font-mono text-[8.5px] opacity-85 tabular-nums">
+        <span className="max-w-full truncate text-[8.5px] opacity-85 tabular-nums">
           {pallet.destination_icao} &middot; {formatCompactWeight(pallet.weight_kg)}
         </span>
       )}
       {pallet && mergedLabel && (
-        <span className="mt-0.5 rounded bg-foreground/10 px-1 py-0 font-mono text-[8px] font-bold">
+        <span className="mt-0.5 rounded bg-foreground/10 px-1 py-0 text-[8px] font-bold">
           {occupant?.span} slots
         </span>
       )}
@@ -352,7 +352,7 @@ function DeckSlotButton({
       <TooltipContent side="top">
         {pallet ? (
           <div className="space-y-0.5">
-            <div className="font-mono font-semibold">
+            <div className="font-semibold">
               {slotCode} · {pallet.pallet_id}
             </div>
             <div>
@@ -370,6 +370,20 @@ function DeckSlotButton({
       </TooltipContent>
     </Tooltip>
   );
+}
+
+const PHONE = "(max-width: 639px)";
+
+function useIsPhone() {
+  const [phone, setPhone] = React.useState(() => Boolean(window.matchMedia?.(PHONE)?.matches));
+  React.useEffect(() => {
+    const query = window.matchMedia?.(PHONE);
+    if (!query?.addEventListener) return;
+    const update = () => setPhone(query.matches);
+    query.addEventListener("change", update);
+    return () => query.removeEventListener("change", update);
+  }, []);
+  return phone;
 }
 
 function VerticalDeckPreview({
@@ -432,7 +446,7 @@ function VerticalDeckPreview({
         <div
           key={slotCode}
           data-testid={`deck-slot-${slotCode}`}
-          className="flex min-h-[74px] items-center justify-center rounded-xl border border-dashed border-border bg-muted/20 px-3 py-2 text-xs font-mono text-muted-foreground"
+          className="flex min-h-[74px] items-center justify-center rounded-xl border border-dashed border-border bg-muted/20 px-3 py-2 text-xs text-muted-foreground"
         >
           <span>{slotCode} &middot; Empty</span>
         </div>
@@ -464,25 +478,25 @@ function VerticalDeckPreview({
         </div>
         <div className="min-w-0 flex-1 space-y-0.5">
           <div className="flex flex-wrap items-center gap-1.5">
-            <span className="font-mono text-[11px] font-bold">
+            <span className="text-[11px] font-bold">
               {spanNote ?? slotCode}
             </span>
-            <span className="truncate text-[10px] font-semibold uppercase opacity-85">
+            <span className="truncate text-[10px] font-semibold opacity-85">
               {pallet.tier_name}
             </span>
             {isDueHere && (
-              <span className="rounded bg-[var(--cargo-due-border)] px-1.5 py-0 font-mono text-[9px] font-black text-white uppercase">
+              <span className="rounded bg-[var(--cargo-due-border)] px-1.5 py-0 text-[9px] font-black text-white ">
                 DUE
               </span>
             )}
             {(pallet.is_dangerous_goods || pallet.effective_deck_rule === "MAIN_ONLY") && (
-              <span className="rounded bg-destructive/15 px-1 py-0 font-mono text-[9px] font-bold text-destructive">
+              <span className="rounded bg-destructive/15 px-1 py-0 text-[9px] font-bold text-destructive">
                 {pallet.is_dangerous_goods ? "DG" : "MAIN"}
               </span>
             )}
           </div>
           <p className="truncate text-xs font-bold leading-tight">{pallet.display_name}</p>
-          <p className="truncate font-mono text-[10.5px] opacity-85 tabular-nums">
+          <p className="truncate text-[10.5px] opacity-85 tabular-nums">
             {pallet.pallet_id} &middot; {pallet.destination_icao} &middot;{" "}
             {pallet.weight_kg.toLocaleString("en-US")} kg
           </p>
@@ -495,7 +509,7 @@ function VerticalDeckPreview({
     <div data-testid="vertical-deck-preview" className="mx-auto max-w-3xl space-y-5 py-2">
       {/* Nose header */}
       <div className="flex flex-col items-center gap-1">
-        <div className="flex items-center gap-1.5 rounded-full border border-border bg-muted/50 px-3 py-1 font-mono text-[10px] font-bold tracking-widest text-muted-foreground uppercase">
+        <div className="flex items-center gap-1.5 rounded-full border border-border bg-muted/50 px-3 py-1  text-[10px] font-bold text-muted-foreground ">
           <RiPlaneLine className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
           <span>Nose &middot; Main Deck ({mainSlots.length} Slots)</span>
         </div>
@@ -528,7 +542,7 @@ function VerticalDeckPreview({
 
       {/* Lower Deck Belly Hold */}
       <div className="space-y-2">
-        <div className="text-center font-mono text-[10px] font-bold tracking-widest text-muted-foreground uppercase">
+        <div className="text-center  text-[10px] font-bold text-muted-foreground ">
           Lower Deck Belly Hold ({lowerSlots.length} Slots &middot; BF 1–5 / BA 6–10)
         </div>
         <div className="grid grid-cols-1 gap-2 rounded-2xl border border-border bg-muted/15 p-3 sm:grid-cols-2">
@@ -581,9 +595,11 @@ export default function B77FDeckMap({
       setInternalViewMode(next);
     }
   };
-  const isEnlarged = viewMode === "enlarged";
-  const isPreview = viewMode === "preview";
-  const isCompactLayout = compact && viewMode === "compact";
+  // On a phone the whole plane would be too small to read, so it is the zoomed one, scrolled sideways.
+  const isPhone = useIsPhone() && compact;
+  const isEnlarged = viewMode === "enlarged" || isPhone;
+  const isPreview = viewMode === "preview" && !isPhone;
+  const isCompactLayout = compact && viewMode === "compact" && !isPhone;
 
   const [internalDrag, setInternalDrag] = React.useState<{
     pallet: CargoPalletOut;
@@ -768,7 +784,7 @@ export default function B77FDeckMap({
     <TooltipProvider delayDuration={150}>
       <Card
         className={cn(
-          "overflow-hidden border border-border bg-card shadow-sm",
+          "overflow-hidden border border-border bg-card shadow-sm max-sm:-mx-4 max-sm:rounded-none max-sm:border-x-0 max-sm:shadow-none",
           className,
         )}
       >
@@ -780,12 +796,12 @@ export default function B77FDeckMap({
                 Aircraft Load Bay — {aircraftTitle} ({deck.fleet.registration})
               </CardTitle>
               {deck.fleet.mode === "LIVE" && (
-                <Badge variant="airborne" className="text-[10px] font-bold uppercase">
+                <Badge variant="airborne" className="text-[10px] font-bold ">
                   LIVE
                 </Badge>
               )}
             </div>
-            <span className="font-mono text-[11px] text-muted-foreground">
+            <span className="text-[11px] text-muted-foreground">
               MD-01..MD-{String(mainSlots.length).padStart(2, "0")} · LD-01..LD-
               {String(lowerSlots.length).padStart(2, "0")}
             </span>
@@ -795,40 +811,19 @@ export default function B77FDeckMap({
         {/* Telemetry & Action Bar — C4.9 layout: left = Aircraft ID/Mode/Status, center = kg + bar + %, right = slots + views + Clear */}
         <div
           className={cn(
-            "flex items-center justify-between gap-2 border-b border-border/70 bg-muted/40 text-xs",
+            "flex flex-wrap items-center justify-between gap-2 border-b border-border/70 bg-muted/40 text-xs",
             compact
-              ? "flex-nowrap overflow-x-auto no-scrollbar px-3 py-1 whitespace-nowrap"
+              ? "px-3 py-1 whitespace-nowrap"
               : "flex-wrap px-5 py-2.5",
           )}
         >
           {compact ? (
             <>
-              {/* Left: Aircraft identity (moved down from top global header) */}
-              <div className="flex shrink-0 items-center gap-1.5">
-                <span className="font-mono text-xs font-extrabold tracking-tight text-foreground">
-                  {deck.fleet.registration}
-                </span>
-                <Badge variant="outline" className="hidden px-1.5 py-0 font-mono text-[9.5px] sm:inline-flex">
-                  {deck.fleet.type_icao}
-                </Badge>
-                <Badge
-                  variant={deck.fleet.mode === "LIVE" ? "airborne" : "burgundy"}
-                  className="hidden px-1.5 py-0 font-mono text-[9.5px] font-bold md:inline-flex"
-                >
-                  {deck.fleet.mode}
-                </Badge>
-                <StatusPill
-                  status={compactStatusPill.status}
-                  label={compactStatusPill.label}
-                  className="hidden py-0.5 text-[9.5px] xl:inline-flex"
-                />
-              </div>
-
               {/* Center: Payload kg + progress bar + % */}
               <div className="flex shrink-0 items-center gap-2">
                 <strong
                   data-testid="payload-kg-readout"
-                  className="font-mono text-[11.5px] font-bold text-foreground tabular-nums"
+                  className="text-[11.5px] font-bold text-foreground tabular-nums"
                 >
                   {deck.total_weight_kg.toLocaleString("en-US")} / {maxPayloadKg.toLocaleString("en-US")} kg
                 </strong>
@@ -841,7 +836,7 @@ export default function B77FDeckMap({
                 />
                 <span
                   data-testid="payload-percent-readout"
-                  className="font-mono text-[11.5px] font-bold text-primary tabular-nums"
+                  className="text-[11.5px] font-bold text-primary tabular-nums"
                 >
                   {payloadPercent}%
                 </span>
@@ -851,14 +846,14 @@ export default function B77FDeckMap({
               <div className="flex shrink-0 items-center gap-2">
                 <span
                   data-testid="slots-loaded-readout"
-                  className="font-mono text-[11.5px] font-bold text-foreground tabular-nums"
+                  className="text-[11.5px] font-bold text-foreground tabular-nums"
                 >
                   {occupiedCount}/{totalSlots}
                 </span>
                 <div
                   role="group"
                   aria-label="Deck view mode"
-                  className="inline-flex h-7 items-center rounded-md border border-border bg-card p-0.5"
+                  className="inline-flex items-center gap-1 max-sm:hidden"
                 >
                   {(
                     [
@@ -874,10 +869,10 @@ export default function B77FDeckMap({
                       title={`${label} view`}
                       onClick={() => setViewMode(id)}
                       className={cn(
-                        "inline-flex h-6 items-center gap-1 rounded px-1.5 text-[10.5px] font-semibold transition-colors",
+                        "inline-flex items-center gap-1 border-b-2 px-2 py-1 text-xs font-semibold transition-colors",
                         viewMode === id
-                          ? "bg-primary text-primary-foreground"
-                          : "text-muted-foreground hover:text-foreground",
+                          ? "border-primary text-primary"
+                          : "border-transparent text-muted-foreground hover:text-foreground",
                       )}
                     >
                       <Icon className="h-3.5 w-3.5" aria-hidden="true" />
@@ -888,12 +883,12 @@ export default function B77FDeckMap({
                 {onClearDeck && (
                   <Button
                     type="button"
-                    variant="outline"
+                    variant="ghost"
                     size="sm"
                     aria-label="Clear Deck"
                     disabled={busy || deck.loaded_pallets.length === 0}
                     onClick={onClearDeck}
-                    className="h-7 gap-1 px-2 text-xs text-red-600 hover:border-red-300 hover:bg-red-50 hover:text-red-700 dark:text-red-400 dark:hover:bg-red-950/40"
+                    className="gap-1 px-2"
                   >
                     <RiDeleteBinLine className="h-3.5 w-3.5" />
                     <span>Clear</span>
@@ -908,13 +903,13 @@ export default function B77FDeckMap({
                   Payload Utilized:{" "}
                   <strong
                     data-testid="payload-kg-readout"
-                    className="font-mono font-bold text-foreground tabular-nums"
+                    className="font-bold text-foreground tabular-nums"
                   >
                     {deck.total_weight_kg.toLocaleString("en-US")} / {maxPayloadKg.toLocaleString("en-US")} kg
                   </strong>{" "}
                   <span
                     data-testid="payload-lbs-readout"
-                    className="font-mono text-[11px] text-muted-foreground"
+                    className="text-[11px] text-muted-foreground"
                   >
                     ({deck.total_weight_lbs.toLocaleString("en-US")} lbs)
                   </span>
@@ -928,14 +923,14 @@ export default function B77FDeckMap({
                 />
                 <span
                   data-testid="payload-percent-readout"
-                  className="font-mono font-bold text-primary tabular-nums"
+                  className="font-bold text-primary tabular-nums"
                 >
                   {payloadPercent}%
                 </span>
               </div>
 
               <div className="flex flex-wrap items-center gap-3 text-muted-foreground">
-                <span data-testid="slots-loaded-readout" className="shrink-0 font-mono font-semibold text-foreground tabular-nums">
+                <span data-testid="slots-loaded-readout" className="shrink-0 font-semibold text-foreground tabular-nums">
                   {occupiedCount} / {totalSlots} Slots Loaded ({slotPercent}%)
                 </span>
                 <span className="shrink-0 text-border">|</span>
@@ -949,7 +944,7 @@ export default function B77FDeckMap({
                           type="button"
                           onClick={() => onClickDestination(icao)}
                           className={cn(
-                            "rounded-full border px-2 py-0.5 font-mono text-[10px] font-bold transition-colors",
+                            "rounded-full border px-2 py-0.5  text-[10px] font-bold transition-colors",
                             activeDestinationFilter === icao
                               ? "border-primary bg-primary text-primary-foreground"
                               : "border-border bg-card text-foreground hover:border-primary/40",
@@ -959,12 +954,12 @@ export default function B77FDeckMap({
                         </button>
                       ))
                     ) : (
-                      <strong className="font-mono text-foreground">
+                      <strong className="text-foreground">
                         {destinationBreakdown.map(([icao, count]) => `${icao} (${count})`).join(" · ")}
                       </strong>
                     )
                   ) : (
-                    <strong className="font-mono text-foreground">Empty</strong>
+                    <strong className="text-foreground">Empty</strong>
                   )}
                 </span>
               </div>
@@ -1052,7 +1047,7 @@ export default function B77FDeckMap({
             <div className={cn(isCompactLayout || isEnlarged ? "space-y-1" : "min-w-[780px]")}>
               {(!isCompactLayout && !isEnlarged) || draggingPallet ? (
                 <div className={cn("mb-1 flex items-center justify-between", isCompactLayout || isEnlarged ? "pl-11" : "pl-[12.6%]")}>
-                  <span className="text-[10.5px] font-bold tracking-wider text-muted-foreground uppercase">
+                  <span className="text-[10.5px] font-bold text-muted-foreground ">
                     MAIN DECK &middot; {mainSlots.length} SLOTS{isEnlarged ? " · SCROLLABLE ZOOM VIEW" : " · MAX HEIGHT 3.0M"}
                   </span>
                   {draggingPallet && (
@@ -1086,26 +1081,26 @@ export default function B77FDeckMap({
                     data-testid="deck-tab-main"
                     onClick={() => setActiveDeck("MAIN")}
                     className={cn(
-                      "rounded-md border px-2.5 py-0.5 font-mono text-[10px] font-bold tracking-wider uppercase transition-colors",
+                      "border-b-2 px-2 py-1.5 text-sm font-semibold tabular-nums transition-colors",
                       activeDeck === "MAIN"
-                        ? "border-primary bg-primary text-primary-foreground"
-                        : "border-border bg-background/60 text-muted-foreground hover:text-foreground",
+                        ? "border-primary text-primary"
+                        : "border-transparent text-muted-foreground hover:text-foreground",
                     )}
                   >
-                    Main Deck ({mainOccupiedCount}/{mainSlots.length})
+                    Main deck {mainOccupiedCount}/{mainSlots.length}
                   </button>
                   <button
                     type="button"
                     data-testid="deck-tab-lower"
                     onClick={() => setActiveDeck("LOWER")}
                     className={cn(
-                      "rounded-md border px-2.5 py-0.5 font-mono text-[10px] font-bold tracking-wider uppercase transition-colors",
+                      "border-b-2 px-2 py-1.5 text-sm font-semibold tabular-nums transition-colors",
                       activeDeck === "LOWER"
-                        ? "border-primary bg-primary text-primary-foreground"
-                        : "border-border bg-background/60 text-muted-foreground hover:text-foreground",
+                        ? "border-primary text-primary"
+                        : "border-transparent text-muted-foreground hover:text-foreground",
                     )}
                   >
-                    Lower Deck ({lowerOccupiedCount}/{lowerSlots.length})
+                    Lower deck {lowerOccupiedCount}/{lowerSlots.length}
                   </button>
                 </div>
               )}
@@ -1115,7 +1110,7 @@ export default function B77FDeckMap({
                 {(isCompactLayout || isEnlarged) && (
                   <span
                     aria-hidden="true"
-                    className="w-10 shrink-0 font-mono text-[9.5px] font-bold tracking-wider text-muted-foreground uppercase"
+                    className="w-10 shrink-0  text-[9.5px] font-bold text-muted-foreground max-sm:hidden"
                   >
                     MD {mainSlots.length}
                   </span>
@@ -1277,12 +1272,12 @@ export default function B77FDeckMap({
               )}
             >
               {isCompactLayout || isEnlarged ? (
-                <span className="w-10 shrink-0 font-mono text-[9.5px] font-bold tracking-wider text-muted-foreground uppercase">
+                <span className="w-10 shrink-0  text-[9.5px] font-bold text-muted-foreground ">
                   LD {lowerSlots.length}
                 </span>
               ) : (
                 <div className="flex flex-wrap items-center justify-between gap-2 pl-[12.6%]">
-                  <span className="text-[10.5px] font-bold tracking-wider text-muted-foreground uppercase">
+                  <span className="text-[10.5px] font-bold text-muted-foreground ">
                     LOWER DECK BELLY HOLD ({lowerSlots.length} SLOTS &middot; BF 1–5 / BA 6–10 &middot; ANY ONLY)
                   </span>
                   {isDragMainOnly ? (

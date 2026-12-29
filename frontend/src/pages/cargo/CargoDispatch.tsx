@@ -1,9 +1,7 @@
 import * as React from "react";
-import { createPortal } from "react-dom";
 import { useNavigate, useParams } from "react-router-dom";
 import {
   RiAlertLine,
-  RiArrowLeftLine,
   RiBox3Line,
   RiCheckLine,
   RiCloseLine,
@@ -21,7 +19,6 @@ import ManifestNotocSheet from "@/components/cargo/ManifestNotocSheet";
 import PalletInspector from "@/components/cargo/PalletInspector";
 import WarehouseBayGrid, {
   AirportLocationBadge,
-  PilotRibbon,
 } from "@/components/cargo/WarehouseBayGrid";
 import { HoldToConfirmButton } from "@/components/kokonut/hold-to-confirm";
 import { Badge } from "@/components/ui/badge";
@@ -127,7 +124,7 @@ function DeliveredBatchCard({
   const flagUrl = getCargoFlagUrl(batch.destinationIcao);
 
   return (
-    <Card
+    <div
       role="button"
       tabIndex={0}
       data-testid={`delivered-batch-${batch.key}`}
@@ -138,70 +135,53 @@ function DeliveredBatchCard({
           onSelect(batch);
         }
       }}
-      className="group cursor-pointer overflow-hidden border border-border bg-card transition-colors hover:border-emerald-500/50"
+      className="flex cursor-pointer items-center gap-3 border-t border-border py-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring md:rounded-2xl md:border-x md:border-b md:bg-card md:px-4"
     >
-      <div className="relative flex h-[96px] w-full items-center justify-center overflow-hidden p-1 pt-1.5">
-        <span
-          data-testid="delivered-batch-count-badge"
-          className="pointer-events-none absolute top-1.5 left-1.5 z-10 inline-flex items-center rounded-lg bg-emerald-700 px-2 py-1 font-mono text-[12px] font-black leading-none text-white shadow-sm tabular-nums"
+      <div className="min-w-0 flex-1">
+        <p className="flex items-center gap-2">
+          {flagUrl && !flagErr && (
+            <img src={flagUrl} alt="" className="h-4 w-6 rounded-[2px] object-cover" onError={() => setFlagErr(true)} />
+          )}
+          <span className="text-2xl font-black leading-none tracking-tight text-foreground">{batch.destinationIcao}</span>
+        </p>
+        <p className="mt-1.5 truncate text-sm font-semibold text-foreground" title={batch.displayName}>
+          {batch.displayName}
+        </p>
+        <p className="text-sm tabular-nums text-muted-foreground">
+          <span data-testid="delivered-batch-count-badge">{batch.pallets.length}&times;</span>
+          {` \u00b7 ${batch.tierName}`}
+        </p>
+        <p
+          data-testid="pilot-ribbon-delivered"
+          className="inline-flex items-center gap-1 text-sm font-semibold text-emerald-700 dark:text-emerald-400"
         >
-          {batch.pallets.length}&times;
-        </span>
+          <RiCheckLine className="size-4" aria-hidden="true" />
+          Delivered{sample?.delivered_by_callsign ? ` by ${sample.delivered_by_callsign}` : ""}
+        </p>
+      </div>
+      <span className="flex h-20 w-28 shrink-0 items-center justify-center">
         {!imgErr ? (
           <img
             src={getCargoAssetUrl(batch.imageId)}
             alt={batch.displayName}
-            className="h-full w-full object-contain drop-shadow-sm transition-transform duration-150 group-hover:scale-[1.04]"
+            className="h-full w-full object-contain drop-shadow-md"
             onError={() => setImgErr(true)}
           />
         ) : (
           <RiBox3Line size={28} className="text-muted-foreground" aria-hidden="true" />
         )}
-        <PilotRibbon
-          label="DELIVERED"
-          callsign={sample?.delivered_by_callsign}
-          avatarUrl={sample?.delivered_by_avatar}
-          tone="emerald"
-        />
-      </div>
-      <div className="space-y-1 px-2.5 pt-1 pb-2">
-        <div className="flex items-center justify-between gap-1.5">
-          <span className="truncate font-mono text-[9.5px] font-bold leading-none text-muted-foreground uppercase">
-            {batch.tierName}
-          </span>
-          <span className="inline-flex shrink-0 items-center gap-1 rounded border border-emerald-500/35 bg-emerald-500/10 px-1.5 py-0.5 font-mono text-[10px] font-extrabold leading-none text-foreground">
-            {flagUrl && !flagErr && (
-              <img
-                src={flagUrl}
-                alt={batch.destinationIcao}
-                className="h-2.5 w-3.5 rounded-[2px] object-cover"
-                onError={() => setFlagErr(true)}
-              />
-            )}
-            <span>{batch.destinationIcao}</span>
-          </span>
-        </div>
-        <p className="truncate text-[12.5px] font-semibold leading-tight text-foreground" title={batch.displayName}>
-          {batch.displayName}
-        </p>
-      </div>
-    </Card>
+      </span>
+    </div>
   );
 }
 
-export default function CargoDispatch() {
+export default function CargoDispatch({ mode: opMode = "load" }: { mode?: "load" | "unload" }) {
   const { fleetId: fleetIdParam } = useParams<{ fleetId: string }>();
   const navigate = useNavigate();
   const currentPilotId = useAppSelector((state) => state.auth.user?.id);
   const pilotCallsign = useAppSelector(
     (state) => state.auth.user?.callsign ?? state.auth.user?.username ?? undefined,
   );
-
-  // Portal into Layout's global top bar (`#layout-header-slot`) when mounted
-  const [headerSlot, setHeaderSlot] = React.useState<HTMLElement | null>(null);
-  React.useEffect(() => {
-    setHeaderSlot(document.getElementById("layout-header-slot"));
-  }, []);
 
   const fleetId = Number(fleetIdParam);
   const validFleetId = Number.isInteger(fleetId) && fleetId > 0;
@@ -349,15 +329,6 @@ export default function CargoDispatch() {
   const [unloadCargoToWarehouse, { isLoading: isUnloading }] =
     useUnloadCargoToWarehouseMutation();
 
-  const [opMode, setOpMode] = React.useState<DispatchOpMode>("load");
-  const autoSwitchedUnloadRef = React.useRef(false);
-  React.useEffect(() => {
-    if (!deck || autoSwitchedUnloadRef.current) return;
-    if (deck.fleet.status === "IN_FLIGHT") {
-      setOpMode("unload");
-      autoSwitchedUnloadRef.current = true;
-    }
-  }, [deck]);
   const [selectedPalletId, setSelectedPalletId] = React.useState<string | null>(null);
   const [inspectedBatch, setInspectedBatch] = React.useState<WarehouseBatch | null>(null);
   const [deckViewMode, setDeckViewMode] = React.useState<DeckViewMode>("compact");
@@ -544,7 +515,7 @@ export default function CargoDispatch() {
     }
     if (!palletId) return;
     if (isInFlight) {
-      if (deck?.manifest) navigate(`/cargo/flights/${deck.manifest.id}`);
+      if (deck?.manifest) navigate(`/cargo/flight/${fleetId}?step=fly`);
       return;
     }
     void handleUnloadToWarehouse([palletId]);
@@ -576,7 +547,7 @@ export default function CargoDispatch() {
         <RiAlertLine size={32} className="mx-auto mb-3 text-destructive" aria-hidden="true" />
         <h1 className="text-xl font-bold text-foreground">Invalid cargo aircraft ID</h1>
         <Button className="mt-4" variant="outline" onClick={() => navigate("/cargo")}>
-          Back to Cargo Fleet
+          Back to Cargo
         </Button>
       </div>
     );
@@ -599,7 +570,7 @@ export default function CargoDispatch() {
           </div>
           <div className="flex justify-center gap-2">
             <Button variant="outline" onClick={() => navigate("/cargo")}>
-              Back to Cargo Fleet
+              Back to Cargo
             </Button>
             <Button onClick={() => void refetchDeck()}>Retry</Button>
           </div>
@@ -615,78 +586,26 @@ export default function CargoDispatch() {
     (p) => p.destination_icao.toUpperCase() === currentAirportIcao.toUpperCase(),
   ).length;
 
-  // Global top header bar: clean LOAD | UNLOAD toggle + actions (zero aircraft clutter / clipping)
   const headerBarContent = (
-    <div className="flex w-full min-w-0 items-center justify-between gap-2 whitespace-nowrap">
-      <div className="flex min-w-0 flex-1 items-center gap-2 overflow-hidden">
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          onClick={() => navigate("/cargo")}
-          className="h-8 shrink-0 gap-1 px-2 text-xs text-muted-foreground hover:text-foreground"
-        >
-          <RiArrowLeftLine className="h-3.5 w-3.5" aria-hidden="true" />
-          <span className="hidden sm:inline">Fleet</span>
-        </Button>
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <span
+        title="Time left on the claim"
+        className={cn(
+          "inline-flex items-center gap-1.5 text-sm tabular-nums",
+          claimCountdown === "Expired" ? "text-destructive" : "text-muted-foreground",
+        )}
+      >
+        <RiTimeLine className="size-4" aria-hidden="true" />
+        {claimCountdown}
+      </span>
 
-        <div className="h-4 w-px shrink-0 bg-border" />
-
-        {/* Primary LOAD | UNLOAD toggle */}
-        <div
-          role="group"
-          aria-label="Cargo operation mode"
-          className="inline-flex h-8 shrink-0 items-center rounded-lg border border-border bg-muted/60 p-0.5"
-        >
-          <button
-            type="button"
-            aria-pressed={opMode === "load"}
-            onClick={() => setOpMode("load")}
-            className={cn(
-              "inline-flex h-7 items-center gap-1.5 rounded-md px-3 text-xs font-extrabold tracking-wide uppercase transition-colors",
-              opMode === "load"
-                ? "bg-primary text-primary-foreground shadow-xs"
-                : "text-muted-foreground hover:text-foreground",
-            )}
-          >
-            <RiUploadLine className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>Load</span>
-          </button>
-          <button
-            type="button"
-            aria-pressed={opMode === "unload"}
-            onClick={() => setOpMode("unload")}
-            className={cn(
-              "inline-flex h-7 items-center gap-1.5 rounded-md px-3 text-xs font-extrabold tracking-wide uppercase transition-colors",
-              opMode === "unload"
-                ? "bg-primary text-primary-foreground shadow-xs"
-                : "text-muted-foreground hover:text-foreground",
-            )}
-          >
-            <RiDownloadLine className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>Unload</span>
-          </button>
-        </div>
-
-        <span
-          title={`Claim status: ${claimCountdown}`}
-          className={cn(
-            "hidden shrink-0 items-center gap-1 font-mono text-[11px] xl:inline-flex",
-            claimCountdown === "Expired" ? "text-destructive" : "text-muted-foreground",
-          )}
-        >
-          <RiTimeLine className="h-3 w-3" aria-hidden="true" />
-          <span>{claimCountdown}</span>
-        </span>
-      </div>
-
-      <div className="flex shrink-0 items-center gap-1.5">
+      <div className="flex flex-wrap items-center gap-1.5">
         {fleet.status === "CLAIMED" && !isInFlight && (
           <HoldToConfirmButton
             duration={1500}
             disabled={deckBusy}
             onConfirm={() => void handleReleaseClaim()}
-            className="inline-flex h-8 items-center rounded-md border border-border bg-transparent px-2.5 text-xs font-medium text-muted-foreground hover:border-destructive/40 hover:bg-destructive/10 hover:text-destructive disabled:opacity-50"
+            className="inline-flex h-8 min-h-0 items-center rounded-md border border-border bg-transparent px-2.5 py-0 text-xs font-medium text-muted-foreground hover:border-destructive/40 hover:bg-destructive/10 hover:text-destructive disabled:opacity-50"
           >
             <span>Release</span>
           </HoldToConfirmButton>
@@ -732,7 +651,7 @@ export default function CargoDispatch() {
           className="h-8 gap-1.5 px-2.5 text-xs"
         >
           <RiFileList3Line className="h-3.5 w-3.5" aria-hidden="true" />
-          <span className="hidden md:inline">Loadsheet</span>
+          <span className="max-sm:hidden">Loadsheet</span>
         </Button>
 
         <Button
@@ -742,12 +661,12 @@ export default function CargoDispatch() {
           loading={isOpeningManifest}
           onClick={async () => {
             if (manifest) {
-              navigate(`/cargo/flights/${manifest.id}`);
+              navigate(`/cargo/flight/${fleetId}?step=${isInFlight ? "fly" : "depart"}`);
               return;
             }
             try {
-              const opened = await openCargoManifest(fleetId).unwrap();
-              navigate(`/cargo/flights/${opened.id}`);
+              await openCargoManifest(fleetId).unwrap();
+              navigate(`/cargo/flight/${fleetId}?step=depart`);
             } catch (err) {
               setErrorBanner(
                 formatDispatchError(err, "Could not open dispatch manifest."),
@@ -757,7 +676,7 @@ export default function CargoDispatch() {
           className="h-8 gap-1.5 px-3 text-xs font-semibold"
         >
           <RiFlightTakeoffLine className="h-3.5 w-3.5" aria-hidden="true" />
-          <span>{loadedCount > 0 ? `Dispatch (${loadedCount})` : "Dispatch (Ferry)"}</span>
+          <span>{loadedCount > 0 ? `Depart with ${loadedCount}` : "Depart empty"}</span>
         </Button>
       </div>
     </div>
@@ -810,19 +729,8 @@ export default function CargoDispatch() {
     ) : undefined;
 
   return (
-    <div
-      className={cn(
-        "flex flex-col gap-2 px-3 py-2 sm:px-4",
-        deckViewMode !== "preview" && "lg:h-[calc(100vh-3.5rem)] lg:overflow-hidden",
-      )}
-    >
-      {headerSlot
-        ? createPortal(headerBarContent, headerSlot)
-        : (
-          <header className="shrink-0 rounded-xl border border-border bg-card px-3 py-2">
-            {headerBarContent}
-          </header>
-        )}
+    <div className="flex flex-col gap-3">
+      {headerBarContent}
 
       {/* Alerts / Active In-Flight Notice */}
       {(errorBanner || statusNotice || (isInFlight && manifest)) && (
@@ -866,21 +774,21 @@ export default function CargoDispatch() {
               <CardContent className="flex flex-col gap-2.5 p-3 sm:flex-row sm:items-center sm:justify-between">
                 <div className="flex items-center gap-2">
                   <RiFlightLandLine className="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
-                  <p className="text-xs font-bold uppercase tracking-wide text-foreground">
+                  <p className="text-xs font-bold  text-foreground">
                     Active Flight ({manifest.origin_icao} &rarr; {manifest.destination_icao})
                   </p>
-                  <Badge variant="airborne" className="font-mono text-[10px]">
-                    {manifest.status}
-                  </Badge>
+                  <span className="text-sm text-muted-foreground">
+                    {manifest.status === "AWAITING_PIREP" ? "Awaiting PIREP" : "In flight"}
+                  </span>
                 </div>
                 <Button
                   type="button"
                   size="sm"
-                  onClick={() => navigate(`/cargo/flights/${manifest.id}`)}
+                  onClick={() => navigate(`/cargo/flight/${fleetId}?step=fly`)}
                   className="h-8 shrink-0 gap-1.5 text-xs"
                 >
                   <RiFlightTakeoffLine className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>Open Dispatch Center</span>
+                  <span>Open flight</span>
                 </Button>
               </CardContent>
             </Card>
@@ -906,7 +814,7 @@ export default function CargoDispatch() {
                     Loading locked while aircraft is {fleet.status}
                   </p>
                   <p className="mt-1 text-xs text-muted-foreground">
-                    Switch to Unload or complete the active leg in the Flight Dispatch Center.
+                    Finish this flight on the Fly step.
                   </p>
                 </Card>
               ) : (
@@ -972,7 +880,7 @@ export default function CargoDispatch() {
 
                 {/* Batched Delivered Pallets at This Airport (immediately below drop zone) */}
                 {deliveredBatches.length > 0 && (
-                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6">
+                  <div className="grid grid-cols-1 md:grid-cols-2 md:gap-3">
                     {deliveredBatches.map((batch) => (
                       <DeliveredBatchCard
                         key={batch.key}
@@ -989,14 +897,9 @@ export default function CargoDispatch() {
 
               {/* Joined Toolbar Footer: Left = Deliver / Onboard, Center = [flag] City Warehouse ICAO, Right = Unload Due + Unload All */}
               <div className="grid shrink-0 grid-cols-1 items-center gap-2 border-t border-border bg-muted/30 px-3 py-2 sm:grid-cols-[1fr_auto_1fr]">
-                <div className="flex flex-wrap items-center gap-2">
-                  <Badge variant="airborne" className="font-mono text-[11px] font-bold">
-                    Deliver ({deliveredPallets.length})
-                  </Badge>
-                  <Badge variant="outline" className="font-mono text-[11px] font-semibold">
-                    Onboard ({loadedCount})
-                  </Badge>
-                </div>
+                <p className="text-sm tabular-nums text-muted-foreground">
+                  {deliveredPallets.length} delivered here &middot; {loadedCount} on board
+                </p>
 
                 <div className="flex justify-center">
                   <AirportLocationBadge icao={currentAirportIcao} />
@@ -1007,11 +910,11 @@ export default function CargoDispatch() {
                     <Button
                       type="button"
                       size="sm"
-                      onClick={() => navigate(`/cargo/flights/${manifest.id}`)}
+                      onClick={() => navigate(`/cargo/flight/${fleetId}?step=fly`)}
                       className="h-7 gap-1.5 px-2.5 text-[11.5px]"
                     >
                       <RiFlightLandLine className="h-3.5 w-3.5" aria-hidden="true" />
-                      <span>Open Dispatch</span>
+                      <span>Open flight</span>
                     </Button>
                   ) : (
                     <>
@@ -1112,7 +1015,7 @@ export default function CargoDispatch() {
                   <dl className="space-y-2.5 rounded-xl border border-border bg-card p-4 text-xs">
                     <div className="flex items-center justify-between gap-3">
                       <dt className="text-muted-foreground">Destination</dt>
-                      <dd className="inline-flex items-center gap-1.5 font-mono font-bold text-foreground">
+                      <dd className="inline-flex items-center gap-1.5 font-bold text-foreground">
                         {flagUrl && (
                           <img
                             src={flagUrl}
@@ -1128,7 +1031,7 @@ export default function CargoDispatch() {
                       <dt className="text-muted-foreground">
                         {isDeliveredBatch ? "Delivered Count" : "Available Count"}
                       </dt>
-                      <dd className="font-mono font-semibold text-foreground tabular-nums">
+                      <dd className="font-semibold text-foreground tabular-nums">
                         {activeBatchPallets.length}{" "}
                         {activeBatchPallets.length === 1 ? "pallet" : "pallets"}
                         {!isDeliveredBatch && ownership.reservedByMe > 0
@@ -1143,7 +1046,7 @@ export default function CargoDispatch() {
                     {isDeliveredBatch && deliveredSample?.delivered_by_callsign && (
                       <div className="flex items-center justify-between gap-3">
                         <dt className="text-muted-foreground">Delivered By</dt>
-                        <dd className="inline-flex items-center gap-1.5 font-mono font-bold text-emerald-700 dark:text-emerald-300">
+                        <dd className="inline-flex items-center gap-1.5 font-bold text-emerald-700 dark:text-emerald-300">
                           {deliveredSample.delivered_by_avatar && (
                             <img
                               src={deliveredSample.delivered_by_avatar}
@@ -1158,14 +1061,14 @@ export default function CargoDispatch() {
 
                     <div className="flex items-center justify-between gap-3">
                       <dt className="text-muted-foreground">Total Weight</dt>
-                      <dd className="font-mono font-semibold text-foreground tabular-nums">
+                      <dd className="font-semibold text-foreground tabular-nums">
                         {totalKg.toLocaleString("en-US")} kg
                       </dd>
                     </div>
 
                     <div className="flex items-center justify-between gap-3">
                       <dt className="text-muted-foreground">Avg per Pallet</dt>
-                      <dd className="font-mono font-semibold text-foreground tabular-nums">
+                      <dd className="font-semibold text-foreground tabular-nums">
                         {avgKg.toLocaleString("en-US")} kg
                       </dd>
                     </div>
@@ -1175,7 +1078,7 @@ export default function CargoDispatch() {
                       <dd>
                         <Badge
                           variant={inspectedBatch.deckRule === "MAIN_ONLY" ? "stopped" : "outline"}
-                          className="font-mono text-[10px]"
+                          className="text-[10px]"
                         >
                           {inspectedBatch.deckRule}
                         </Badge>
@@ -1184,7 +1087,7 @@ export default function CargoDispatch() {
 
                     <div className="flex items-center justify-between gap-3">
                       <dt className="text-muted-foreground">Footprint</dt>
-                      <dd className="font-mono font-semibold text-foreground tabular-nums">
+                      <dd className="font-semibold text-foreground tabular-nums">
                         {slotsPerPallet} {slotsPerPallet === 1 ? "slot" : "slots"} / pallet
                       </dd>
                     </div>
@@ -1192,7 +1095,7 @@ export default function CargoDispatch() {
                     {handling.length > 0 && (
                       <div className="flex items-start justify-between gap-3">
                         <dt className="text-muted-foreground">Handling</dt>
-                        <dd className="text-right font-mono text-[11px] font-semibold text-foreground">
+                        <dd className="text-right text-[11px] font-semibold text-foreground">
                           {handling.join(" · ")}
                         </dd>
                       </div>
@@ -1201,7 +1104,7 @@ export default function CargoDispatch() {
                     {expiryLabel && (
                       <div className="flex items-center justify-between gap-3">
                         <dt className="text-muted-foreground">Earliest Expiry</dt>
-                        <dd className="font-mono font-semibold text-foreground">
+                        <dd className="font-semibold text-foreground">
                           {expiryLabel}
                         </dd>
                       </div>

@@ -4,6 +4,7 @@ import {
   RiAlertLine,
   RiArrowRightLine,
   RiBox3Line,
+  RiCheckLine,
   RiCloseLine,
   RiFlashlightLine,
   RiMagicLine,
@@ -11,9 +12,7 @@ import {
   RiSubtractLine,
   RiUserLine,
 } from "@remixicon/react";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   getBatchOwnershipCounts,
@@ -27,21 +26,6 @@ import { getCargoAirportMeta, getCargoFlagUrl } from "@/lib/cargoAirports";
 import { cn } from "@/lib/utils";
 import { getCargoAssetUrl } from "@/store/api/cargoApi";
 import type { CargoPalletOut } from "@/types/cargo";
-
-const TIER_TEXT_COLOR: Record<string, string> = {
-  Qrgeneral: "text-[var(--cargo-tier-general-fg)]",
-  Qrpharma: "text-[var(--cargo-tier-pharma-fg)]",
-  Qrdrive: "text-[var(--cargo-tier-drive-fg)]",
-  Qrfresh: "text-[var(--cargo-tier-fresh-fg)]",
-  Qrlive: "text-[var(--cargo-tier-live-fg)]",
-  Qraerospace: "text-[var(--cargo-tier-aerospace-fg)]",
-  Qrcourier: "text-sky-600 dark:text-sky-300",
-  Qrmail: "text-slate-600 dark:text-slate-300",
-  Qrmasterpiece: "text-rose-600 dark:text-rose-300",
-  Qrsecurelift: "text-amber-600 dark:text-amber-300",
-  Qrtechlift: "text-indigo-600 dark:text-indigo-300",
-  Qrenergylift: "text-orange-600 dark:text-orange-300",
-};
 
 export interface WarehouseBayGridProps {
   pallets: CargoPalletOut[];
@@ -244,54 +228,10 @@ export function AirportLocationBadge({ icao }: { icao?: string }) {
           {meta.city} Warehouse
         </span>
       )}
-      <span className="rounded bg-primary px-1.5 py-0.5 font-mono text-xs font-extrabold tracking-wide text-primary-foreground">
+      <span className="rounded bg-primary px-1.5 py-0.5  text-xs font-extrabold text-primary-foreground">
         {icao}
       </span>
     </span>
-  );
-}
-
-export function PilotRibbon({
-  label,
-  callsign,
-  avatarUrl,
-  tone,
-}: {
-  label: "HELD" | "DELIVERED";
-  callsign?: string | null;
-  avatarUrl?: string | null;
-  tone: "amber" | "emerald";
-}) {
-  const [imgErr, setImgErr] = React.useState(false);
-  const toneClass =
-    tone === "emerald"
-      ? "border-emerald-400/50 bg-emerald-700/90 text-white"
-      : "border-amber-400/50 bg-amber-600/90 text-white";
-  return (
-    <div
-      data-testid={`pilot-ribbon-${label.toLowerCase()}`}
-      className={cn(
-        "pointer-events-none absolute inset-x-1.5 bottom-1 z-10 flex items-center justify-center gap-1.5 rounded-md border px-1.5 py-0.5 text-[9.5px] font-bold shadow-sm backdrop-blur-xs",
-        toneClass,
-      )}
-    >
-      {avatarUrl && !imgErr ? (
-        <img
-          src={avatarUrl}
-          alt={callsign ?? label}
-          className="h-4 w-4 shrink-0 rounded-full object-cover ring-1 ring-white/60"
-          onError={() => setImgErr(true)}
-        />
-      ) : (
-        <span className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-white/25">
-          <RiUserLine className="h-2.5 w-2.5" aria-hidden="true" />
-        </span>
-      )}
-      <span className="truncate font-mono uppercase tracking-wide">
-        {label}
-        {callsign ? ` · ${callsign}` : ""}
-      </span>
-    </div>
   );
 }
 
@@ -326,8 +266,6 @@ function MinimalPalletCard({
   const clampedQty = maxQty > 0 ? Math.min(Math.max(1, qty), maxQty) : 0;
   const nextLoadable = loadablePallets[0] ?? null;
   const flagUrl = getCargoFlagUrl(batch.destinationIcao);
-  const tierColorClass = TIER_TEXT_COLOR[batch.idPrefix] ?? "text-primary";
-
   React.useEffect(() => {
     setImgError(false);
   }, [batch.imageId]);
@@ -346,8 +284,12 @@ function MinimalPalletCard({
     onLoadBatch(loadablePallets.map((p) => p.pallet_id));
   };
 
+  const city = getCargoAirportMeta(batch.destinationIcao)?.city;
+  const tonnes = batch.pallets.reduce((sum, p) => sum + (p.weight_kg || 0), 0) / 1000;
+  const amber = "text-amber-600 dark:text-amber-400";
+
   return (
-    <Card
+    <article
       data-testid={`staging-batch-${batch.key}`}
       draggable={Boolean(nextLoadable) && !busy}
       onDragStart={(e) => {
@@ -356,14 +298,11 @@ function MinimalPalletCard({
       }}
       onDragEnd={() => onDragEndPallet?.()}
       className={cn(
-        "group flex flex-col overflow-hidden border bg-card transition-colors duration-150",
+        "flex flex-col border-t border-border py-3 md:rounded-2xl md:border-x md:border-b md:bg-card md:px-4",
         nextLoadable && "cursor-grab active:cursor-grabbing",
-        isSelected
-          ? "border-primary ring-2 ring-primary/25"
-          : "border-border hover:border-primary/50",
+        isSelected && "bg-muted/50 md:border-primary",
       )}
     >
-      {/* Clickable preview + minimal summary (opens detail & single-pallet Sheet) */}
       <div
         role="button"
         tabIndex={0}
@@ -375,194 +314,128 @@ function MinimalPalletCard({
             onInspect(batch);
           }
         }}
-        className="flex flex-1 cursor-pointer flex-col focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+        className="flex flex-1 cursor-pointer items-center gap-3 rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
-        {/* Tight transparent frame with prominent burgundy batch count badge (e.g. 4x) */}
-        <div className="relative flex h-[94px] w-full items-center justify-center overflow-hidden p-0.5 pt-1.5">
-          {/* Prominent upper-left batch count badge */}
-          <span
-            data-testid="batch-count-badge"
-            className="pointer-events-none absolute top-1.5 left-1.5 z-10 inline-flex items-center rounded-lg bg-primary px-2 py-1 font-mono text-[13px] font-black leading-none text-primary-foreground shadow-sm tabular-nums"
-          >
-            {batch.pallets.length}&times;
-          </span>
+        <div className="min-w-0 flex-1">
+          <p className="flex flex-wrap items-center gap-x-2">
+            {flagUrl && !flagError && (
+              <img
+                src={flagUrl}
+                alt=""
+                className="h-4 w-6 rounded-[2px] object-cover"
+                onError={() => setFlagError(true)}
+              />
+            )}
+            <span className="text-2xl font-black leading-none tracking-tight text-foreground">
+              {batch.destinationIcao}
+            </span>
+            {city && <span className="text-sm text-primary [font-family:var(--font-artistic)]">{city}</span>}
+          </p>
+          <h3 title={batch.displayName} className="mt-1.5 truncate text-sm font-semibold text-foreground">
+            {batch.displayName}
+          </h3>
+          <p className="text-sm tabular-nums text-muted-foreground">
+            <span data-testid="batch-count-badge">{batch.pallets.length}&times;</span>
+            {` \u00b7 ${tonnes.toFixed(1)} t \u00b7 ${batch.tierName}`}
+            {batch.deckRule === "MAIN_ONLY" && " \u00b7 Main deck"}
+          </p>
+          <p className="flex flex-wrap items-center gap-x-3 text-sm font-semibold empty:hidden">
+            {!isDeliveredBatch && ownership.reservedByMe > 0 && (
+              <span className="inline-flex items-center gap-1 text-primary">
+                <RiUserLine className="size-4" aria-hidden="true" />
+                {ownership.reservedByMe} yours
+              </span>
+            )}
+            {!isDeliveredBatch && ownership.reservedByOther > 0 && (
+              <span data-testid="pilot-ribbon-held" className={cn("inline-flex items-center gap-1", amber)}>
+                <RiUserLine className="size-4" aria-hidden="true" />
+                {ownership.reservedByOther} held
+                {heldSample?.reserved_by_callsign ? ` by ${heldSample.reserved_by_callsign}` : ""}
+              </span>
+            )}
+            {deliveredSample && (
+              <span
+                data-testid="pilot-ribbon-delivered"
+                className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-400"
+              >
+                <RiCheckLine className="size-4" aria-hidden="true" />
+                Delivered
+                {deliveredSample.delivered_by_callsign ? ` by ${deliveredSample.delivered_by_callsign}` : ""}
+              </span>
+            )}
+            {batch.isDangerousGoods && (
+              <span className={cn("inline-flex items-center gap-1", amber)}>
+                <RiAlertLine className="size-4" aria-hidden="true" />
+                Dangerous goods
+              </span>
+            )}
+            {batch.isQPrime && (
+              <span className={cn("inline-flex items-center gap-1", amber)}>
+                <RiFlashlightLine className="size-4" aria-hidden="true" />
+                Q-Prime
+              </span>
+            )}
+          </p>
+        </div>
 
-          {/* Upper-right special handling / ownership flags */}
-          {(batch.isDangerousGoods ||
-            batch.isQPrime ||
-            batch.deckRule === "MAIN_ONLY" ||
-            ownership.reservedByMe > 0 ||
-            ownership.reservedByOther > 0) && (
-            <div className="pointer-events-none absolute top-1.5 right-1.5 z-10 flex flex-wrap justify-end gap-1">
-              {batch.isDangerousGoods && (
-                <Badge variant="stopped" className="gap-0.5 px-1.5 py-0 text-[9px] font-bold">
-                  <RiAlertLine className="h-2.5 w-2.5" aria-hidden="true" />
-                  <span>DG</span>
-                </Badge>
-              )}
-              {batch.isQPrime && (
-                <Badge variant="gold" className="gap-0.5 px-1.5 py-0 text-[9px] font-bold">
-                  <RiFlashlightLine className="h-2.5 w-2.5" aria-hidden="true" />
-                  <span>Q-Prime</span>
-                </Badge>
-              )}
-              {batch.deckRule === "MAIN_ONLY" && (
-                <Badge
-                  variant="outline"
-                  className="border-border bg-card/90 px-1.5 py-0 font-mono text-[9px] font-bold text-foreground"
-                >
-                  MAIN
-                </Badge>
-              )}
-              {!isDeliveredBatch && ownership.reservedByMe > 0 && (
-                <Badge variant="airborne" className="px-1.5 py-0 font-mono text-[9px]">
-                  {ownership.reservedByMe} Yours
-                </Badge>
-              )}
-              {!isDeliveredBatch && ownership.reservedByOther > 0 && (
-                <Badge variant="tod" className="px-1.5 py-0 font-mono text-[9px]">
-                  {ownership.reservedByOther} Held
-                </Badge>
-              )}
-            </div>
-          )}
-
-          {deliveredSample ? (
-            <PilotRibbon
-              label="DELIVERED"
-              callsign={deliveredSample.delivered_by_callsign}
-              avatarUrl={deliveredSample.delivered_by_avatar}
-              tone="emerald"
-            />
-          ) : heldSample && maxQty === 0 ? (
-            <PilotRibbon
-              label="HELD"
-              callsign={heldSample.reserved_by_callsign}
-              avatarUrl={heldSample.reserved_by_avatar}
-              tone="amber"
-            />
-          ) : heldSample ? (
-            <PilotRibbon
-              label="HELD"
-              callsign={heldSample.reserved_by_callsign}
-              avatarUrl={heldSample.reserved_by_avatar}
-              tone="amber"
-            />
-          ) : null}
-
+        <span className="flex h-20 w-28 shrink-0 items-center justify-center sm:w-32">
           {!imgError ? (
             <img
               src={getCargoAssetUrl(batch.imageId)}
               alt={batch.displayName}
-              className="pointer-events-none h-full w-full object-contain drop-shadow-sm transition-transform duration-150 group-hover:scale-[1.04]"
+              className="pointer-events-none h-full w-full object-contain drop-shadow-md"
               onError={() => setImgError(true)}
             />
           ) : (
-            <div
-              data-testid={`batch-image-fallback-${batch.imageId}`}
-              className="flex flex-col items-center gap-1 text-muted-foreground"
-            >
+            <span data-testid={`batch-image-fallback-${batch.imageId}`} className="text-muted-foreground">
               <RiBox3Line size={30} aria-hidden="true" />
-              <span className="font-mono text-[10px]">{batch.idPrefix}</span>
-            </div>
+            </span>
           )}
-        </div>
-
-        {/* Tight 2-line info block: Line 1 Tier + Flag/ICAO, Line 2 single-line pure name (zero dead gap) */}
-        <div className="space-y-1 px-2.5 pt-1 pb-1.5">
-          <div className="flex items-center justify-between gap-2">
-            <span className={cn("truncate text-[9.5px] font-extrabold leading-none tracking-wider uppercase", tierColorClass)}>
-              {batch.tierName}
-            </span>
-            <span className="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-primary/40 bg-primary/15 px-2 py-0.5 font-mono text-[11.5px] font-black leading-none tracking-wide text-foreground shadow-xs">
-              {flagUrl && !flagError ? (
-                <img
-                  src={flagUrl}
-                  alt={batch.destinationIcao}
-                  className="h-3.5 w-5 rounded-[2px] object-cover ring-1 ring-black/15"
-                  onError={() => setFlagError(true)}
-                />
-              ) : (
-                <RiArrowRightLine className="h-3 w-3 text-primary" aria-hidden="true" />
-              )}
-              <span>{batch.destinationIcao}</span>
-            </span>
-          </div>
-
-          <h3
-            title={batch.displayName}
-            className="truncate text-[12.5px] font-semibold leading-tight text-foreground"
-          >
-            {batch.displayName}
-          </h3>
-        </div>
+        </span>
       </div>
 
-      {/* Single compact action row */}
-      <div className="flex items-center gap-1 border-t border-border/80 px-2 py-1">
-        {maxQty > 0 && onLoadBatch ? (
-          <>
-            <div className="inline-flex h-6 shrink-0 items-center rounded-md border border-border bg-muted/50 px-0.5">
-              <button
+      {maxQty > 0 && onLoadBatch && (
+        <div className="mt-2 flex items-center justify-end gap-2">
+          {maxQty > 1 && (
+            <div className="inline-flex shrink-0 items-center gap-1">
+              <Button
                 type="button"
+                variant="ghost"
+                size="sm"
                 disabled={busy || clampedQty <= 1}
                 onClick={() => setQty((prev) => Math.max(1, prev - 1))}
                 aria-label={`Decrease load quantity for ${batch.displayName}`}
-                className="flex h-5 w-5 items-center justify-center rounded text-foreground transition-colors hover:bg-card disabled:opacity-40"
+                className="px-2"
               >
-                <RiSubtractLine className="h-3 w-3" aria-hidden="true" />
-              </button>
-              <span
-                aria-label="Load quantity"
-                className="min-w-[1.25rem] text-center font-mono text-[11px] font-bold tabular-nums text-foreground"
-              >
+                <RiSubtractLine className="size-4" aria-hidden="true" />
+              </Button>
+              <span aria-label="Load quantity" className="min-w-5 text-center text-sm font-bold tabular-nums">
                 {clampedQty}
               </span>
-              <button
+              <Button
                 type="button"
+                variant="ghost"
+                size="sm"
                 disabled={busy || clampedQty >= maxQty}
                 onClick={() => setQty((prev) => Math.min(maxQty, prev + 1))}
                 aria-label={`Increase load quantity for ${batch.displayName}`}
-                className="flex h-5 w-5 items-center justify-center rounded text-foreground transition-colors hover:bg-card disabled:opacity-40"
+                className="px-2"
               >
-                <RiAddLine className="h-3 w-3" aria-hidden="true" />
-              </button>
-            </div>
-
-            <Button
-              type="button"
-              size="sm"
-              disabled={busy}
-              onClick={handleLoadQty}
-              className="h-6 flex-1 px-2 text-[11px] font-semibold"
-            >
-              Load
-            </Button>
-
-            {maxQty > 1 && (
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                disabled={busy}
-                onClick={handleLoadAll}
-                className="h-6 shrink-0 px-2 text-[10.5px] font-semibold"
-              >
-                All ({maxQty})
+                <RiAddLine className="size-4" aria-hidden="true" />
               </Button>
-            )}
-          </>
-        ) : isDeliveredBatch ? (
-          <p className="w-full py-0.5 text-center font-mono text-[10.5px] font-semibold text-emerald-600 dark:text-emerald-400">
-            Delivered{deliveredSample?.delivered_by_callsign ? ` by ${deliveredSample.delivered_by_callsign}` : ""}
-          </p>
-        ) : (
-          <p className="w-full py-0.5 text-center font-mono text-[10.5px] text-muted-foreground">
-            Held{heldSample?.reserved_by_callsign ? ` by ${heldSample.reserved_by_callsign}` : " by another pilot"}
-          </p>
-        )}
-      </div>
-    </Card>
+            </div>
+          )}
+          <Button type="button" size="sm" disabled={busy} onClick={handleLoadQty} className="max-sm:flex-1">
+            Load
+          </Button>
+          {maxQty > 1 && (
+            <Button type="button" variant="outline" size="sm" disabled={busy} onClick={handleLoadAll}>
+              All ({maxQty})
+            </Button>
+          )}
+        </div>
+      )}
+    </article>
   );
 }
 
@@ -658,18 +531,19 @@ export default function WarehouseBayGrid({
   return (
     <div className={cn("space-y-2 pb-2", className)}>
       {/* Single ultra-slim bar: Left = Reserved / Available, Center = [flag] City Warehouse ICAO, Right = Auto-Pack */}
-      <div className="sticky top-0 z-10 grid grid-cols-1 items-center gap-2 rounded-xl border border-border bg-card/95 px-2.5 py-1.5 backdrop-blur-md sm:grid-cols-[1fr_auto_1fr]">
+      <div className="sticky top-0 z-10 flex items-center justify-between gap-2 bg-background">
         <div className="flex flex-wrap items-center gap-2">
           <Tabs
             value={effectiveTab}
             onValueChange={(value) => setUserTab(value as StagingTab)}
+            variant="underline"
             className="w-auto"
           >
-            <TabsList className="h-7 p-0.5">
-              <TabsTrigger value="reserved" className="h-6 px-2.5 text-[11.5px]">
+            <TabsList>
+              <TabsTrigger value="reserved">
                 Reserved ({myReservedPallets.length})
               </TabsTrigger>
-              <TabsTrigger value="available" className="h-6 px-2.5 text-[11.5px]">
+              <TabsTrigger value="available">
                 Available ({loadableAirportCount})
               </TabsTrigger>
             </TabsList>
@@ -678,10 +552,10 @@ export default function WarehouseBayGrid({
           {destFilter && (
             <Button
               type="button"
-              variant="outline"
+              variant="ghost"
               size="sm"
               onClick={() => setDestFilter(null)}
-              className="h-7 gap-1 rounded-full px-2.5 font-mono text-[11px] font-bold"
+              className="gap-1"
             >
               <span>{destFilter}</span>
               <RiCloseLine className="h-3.5 w-3.5" aria-hidden="true" />
@@ -689,14 +563,10 @@ export default function WarehouseBayGrid({
           )}
 
           {isLoadingMore && (
-            <span className="font-mono text-[11px] text-muted-foreground">
+            <span className="text-[11px] text-muted-foreground">
               Syncing {pallets.length}/{totalAvailableCount}...
             </span>
           )}
-        </div>
-
-        <div className="flex justify-center">
-          <AirportLocationBadge icao={airportIcao} />
         </div>
 
         <div className="flex justify-end">
@@ -705,7 +575,7 @@ export default function WarehouseBayGrid({
             size="sm"
             disabled={busy || filteredLoadableIds.length === 0 || !onAutoPack}
             onClick={() => onAutoPack?.(filteredLoadableIds)}
-            className="h-7 shrink-0 gap-1.5 px-2.5 text-[11.5px]"
+            className="shrink-0 gap-1.5"
           >
             <RiMagicLine className="h-3.5 w-3.5" aria-hidden="true" />
             <span>Auto-Pack</span>
@@ -715,38 +585,25 @@ export default function WarehouseBayGrid({
 
       {/* Tight Cargo Card Grid (minimal side dead space, more cards visible above the fold) */}
       {pallets.length === 0 ? (
-        <Card className="flex min-h-[180px] flex-col items-center justify-center gap-2 border-dashed p-8 text-center">
-          <RiBox3Line className="h-8 w-8 text-muted-foreground/70" aria-hidden="true" />
-          <p className="text-sm font-semibold text-foreground">
-            No cargo waiting{airportIcao ? ` at ${airportIcao}` : ""}
-          </p>
-          <p className="max-w-xs text-xs text-muted-foreground">
-            Reserve cargo from the Warehouse or wait for the next batch spawn.
-          </p>
-        </Card>
+        <p className="py-3 text-sm text-muted-foreground">
+          No cargo waiting{airportIcao ? ` at ${airportIcao}` : ""}
+        </p>
       ) : batches.length === 0 ? (
-        <Card className="flex min-h-[150px] flex-col items-center justify-center gap-2 border-dashed p-6 text-center">
-          <RiBox3Line className="h-7 w-7 text-muted-foreground/70" aria-hidden="true" />
-          <p className="text-sm font-semibold text-foreground">
-            {destFilter
-              ? `No cargo headed to ${destFilter}`
-              : "No reserved cargo left"}
-          </p>
-          <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
-            {effectiveTab === "reserved" && myReservedPallets.length === 0 && (
-              <Button type="button" variant="outline" size="sm" onClick={() => setUserTab("available")}>
-                View Available ({loadableAirportCount})
-              </Button>
-            )}
-            {destFilter && (
-              <Button type="button" variant="ghost" size="sm" onClick={() => setDestFilter(null)}>
-                Clear Filter
-              </Button>
-            )}
-          </div>
-        </Card>
+        <div className="flex flex-wrap items-center gap-2 py-3 text-sm text-muted-foreground">
+          <p>{destFilter ? `No cargo headed to ${destFilter}` : "No reserved cargo left"}</p>
+          {effectiveTab === "reserved" && myReservedPallets.length === 0 && (
+            <Button type="button" variant="outline" size="sm" onClick={() => setUserTab("available")}>
+              View Available ({loadableAirportCount})
+            </Button>
+          )}
+          {destFilter && (
+            <Button type="button" variant="ghost" size="sm" onClick={() => setDestFilter(null)}>
+              Clear Filter
+            </Button>
+          )}
+        </div>
       ) : (
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6">
+        <div className="grid grid-cols-1 md:grid-cols-2 md:gap-3">
           {batches.map((batch) => (
             <MinimalPalletCard
               key={batch.key}

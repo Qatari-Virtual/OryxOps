@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { configureStore } from "@reduxjs/toolkit";
 import { Provider } from "react-redux";
@@ -227,6 +228,19 @@ function makeInitialState() {
   };
 }
 
+/** The flight page picks the mode from its Load and Deliver steps. */
+function Steps() {
+  const [mode, setMode] = useState<"load" | "unload">("load");
+  return (
+    <>
+      <button type="button" onClick={() => setMode("unload")}>
+        Deliver step
+      </button>
+      <CargoDispatch mode={mode} />
+    </>
+  );
+}
+
 function renderCargoDispatch(fleetId = "1") {
   const store = configureStore({
     reducer: {
@@ -254,8 +268,8 @@ function renderCargoDispatch(fleetId = "1") {
     <Provider store={store}>
       <MemoryRouter initialEntries={[`/cargo/dispatch/${fleetId}`]}>
         <Routes>
-          <Route path="/cargo/dispatch/:fleetId" element={<CargoDispatch />} />
-          <Route path="/cargo/flights/:manifestId" element={<div data-testid="flight-center-route">Flight Center</div>} />
+          <Route path="/cargo/dispatch/:fleetId" element={<Steps />} />
+          <Route path="/cargo/flight/:fleetId" element={<div data-testid="flight-center-route">Flight Center</div>} />
           <Route path="/cargo" element={<div data-testid="cargo-fleet-route">Cargo Fleet</div>} />
         </Routes>
       </MemoryRouter>
@@ -356,16 +370,9 @@ describe("CargoDispatch (TASK-C4.7)", () => {
 
     renderCargoDispatch("1");
 
-    // 1. Global top bar has LOAD | UNLOAD toggle; deck bar holds aircraft identity; middle toolbar holds airport badge
-    const topBar = await screen.findByRole("banner");
-    expect(within(topBar).getByRole("button", { name: /^Load$/i })).toHaveAttribute("aria-pressed", "true");
-    expect(within(topBar).getByRole("button", { name: /^Unload$/i })).toHaveAttribute("aria-pressed", "false");
-    expect(within(topBar).getByRole("button", { name: /Loadsheet/i })).toBeInTheDocument();
-    expect(within(topBar).getByRole("button", { name: /^Release$/i })).toBeInTheDocument();
-    expect(screen.getByText("A7-BFA")).toBeInTheDocument();
-    expect(screen.getByText("B77F")).toBeInTheDocument();
-    expect(screen.getByText("LIVE")).toBeInTheDocument();
-    expect(screen.getByTestId("toolbar-airport-badge")).toHaveTextContent("OTHH");
+    // 1. The deck bar holds aircraft identity; actions sit on the page above it
+    expect(await screen.findByRole("button", { name: /Loadsheet/i })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: /^Release$/i })).toBeInTheDocument();
     expect(await screen.findByRole("heading", { name: /Equine Air Stall/i })).toBeInTheDocument();
 
     // 2. Load Qrlive1000001 from batch card (Reserved tab)
@@ -437,7 +444,7 @@ describe("CargoDispatch (TASK-C4.7)", () => {
 
     // Close sheet and click Dispatch (2) -> /cargo/flights/:manifestId
     fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
-    fireEvent.click(screen.getByRole("button", { name: /Dispatch \(2\)/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Depart with 2/i }));
     expect(await screen.findByTestId("flight-center-route")).toBeInTheDocument();
   });
 
@@ -651,11 +658,11 @@ describe("CargoDispatch (TASK-C4.7)", () => {
     });
 
     // Switch to flipped UNLOAD mode
-    fireEvent.click(screen.getByRole("button", { name: /^Unload$/i }));
+    fireEvent.click(screen.getByRole("button", { name: "Deliver step" }));
     expect(await screen.findByTestId("unload-drop-zone")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Unload Due/i })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Unload All/i })).toBeInTheDocument();
-    expect(screen.getByTestId("pilot-ribbon-delivered")).toHaveTextContent("DELIVERED · QRV009");
+    expect(screen.getByTestId("pilot-ribbon-delivered")).toHaveTextContent("Delivered by QRV009");
   });
 
   it("supports Unload Due (matching destination) and Unload All inside unified Unload panel", async () => {
@@ -725,9 +732,9 @@ describe("CargoDispatch (TASK-C4.7)", () => {
     });
 
     renderCargoDispatch("1");
-    await screen.findByText(/A7-BFA/i);
+    await screen.findByTestId("payload-kg-readout");
 
-    fireEvent.click(screen.getByRole("button", { name: /^Unload$/i }));
+    fireEvent.click(screen.getByRole("button", { name: "Deliver step" }));
     expect(await screen.findByTestId("unload-unified-panel")).toBeInTheDocument();
 
     // Due slot highlighted on deck
@@ -740,15 +747,15 @@ describe("CargoDispatch (TASK-C4.7)", () => {
       expect(unloadBodies[0]).toMatchObject({ scope: "due" });
     });
     expect(await screen.findByText(/Express Courier Box/i)).toBeInTheDocument();
-    expect(screen.getByTestId("pilot-ribbon-delivered")).toHaveTextContent("DELIVERED · QRV003");
-    expect(screen.getByText(/Onboard \(1\)/i)).toBeInTheDocument();
+    expect(screen.getByTestId("pilot-ribbon-delivered")).toHaveTextContent("Delivered by QRV003");
+    expect(screen.getByText(/1 on board/i)).toBeInTheDocument();
 
     // Click Unload All -> unloads remaining through-cargo pallet
     fireEvent.click(screen.getByRole("button", { name: /Unload All/i }));
     await waitFor(() => {
       expect(unloadBodies[1]).toMatchObject({ scope: "all" });
     });
-    expect(await screen.findByText(/Onboard \(0\)/i)).toBeInTheDocument();
+    expect(await screen.findByText(/0 on board/i)).toBeInTheDocument();
   });
 
   it("batches identical DELIVERED pallets by delivering pilot and opens summary sheet without Load All", async () => {
@@ -795,12 +802,12 @@ describe("CargoDispatch (TASK-C4.7)", () => {
     });
 
     renderCargoDispatch("1");
-    await screen.findByText(/A7-BFA/i);
+    await screen.findByTestId("payload-kg-readout");
 
-    fireEvent.click(screen.getByRole("button", { name: /^Unload$/i }));
+    fireEvent.click(screen.getByRole("button", { name: "Deliver step" }));
 
     // Toolbar counts all 4 individual delivered pallets, while grid renders 2 batched cards (3× and 1×)
-    expect(await screen.findByText(/Deliver \(4\)/i)).toBeInTheDocument();
+    expect(await screen.findByText(/4 delivered here/i)).toBeInTheDocument();
     const cards = screen.getAllByTestId(/^delivered-batch-(?!count-badge)/);
     expect(cards).toHaveLength(2);
 

@@ -164,7 +164,7 @@ describe("CargoFleet (TASK-C4.1)", () => {
     fireEvent.click(screen.getAllByRole("button", { name: /claim & load/i })[0]);
     await waitFor(() => {
       expect(mockClaim).toHaveBeenCalledWith({ fleetId: 1 });
-      expect(mockNavigate).toHaveBeenCalledWith("/cargo/dispatch/1");
+      expect(mockNavigate).toHaveBeenCalledWith("/cargo/flight/1");
     });
   });
 
@@ -177,7 +177,7 @@ describe("CargoFleet (TASK-C4.1)", () => {
     );
 
     fireEvent.click(screen.getAllByRole("button", { name: /open deck/i })[0]);
-    expect(mockNavigate).toHaveBeenCalledWith("/cargo/dispatch/2");
+    expect(mockNavigate).toHaveBeenCalledWith("/cargo/flight/2");
   });
 
   it("renders Open Multi-Leg Handoffs and claims an open handoff leg", async () => {
@@ -264,7 +264,7 @@ describe("CargoFleet (TASK-C4.1)", () => {
     expect(screen.getByText(/My Active Cargo Flight/i)).toBeInTheDocument();
     expect(screen.getByText(/OTHH → TBD/i)).toBeInTheDocument();
     expect(screen.getByText(/2 pallets · 5,200 kg/i)).toBeInTheDocument();
-    const link = screen.getByRole("link", { name: /Open Dispatch Center/i });
-    expect(link).toHaveAttribute("href", "/cargo/flights/88");
+    const link = screen.getByRole("link", { name: /Open flight/i });
+    expect(link).toHaveAttribute("href", "/cargo/flight/2");
   });
 });

@@ -3,7 +3,7 @@ import { Link, useNavigate } from "react-router-dom";
 import {
   RiAlertLine,
   RiArrowRightLine,
-  RiBox3Line,
+  RiEarthLine,
   RiFlightTakeoffLine,
   RiPlaneLine,
   RiTimeLine,
@@ -101,7 +101,7 @@ function ActiveCargoFlightCard({ frame }: { frame: CargoFleetOut }) {
           </p>
         </div>
         <Link
-          to={`/cargo/dispatch/${frame.id}`}
+          to={`/cargo/flight/${frame.id}`}
           className={cn(
             buttonVariants({ variant: "default", size: "sm" }),
             "gap-1.5",
@@ -152,7 +152,7 @@ function ActiveCargoFlightCard({ frame }: { frame: CargoFleetOut }) {
           </span>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5 font-mono text-sm font-bold text-foreground">
+        <div className="flex flex-wrap items-center gap-2.5 text-sm font-bold text-foreground">
           <span>
             {manifest.origin_icao} &rarr; {destLabel}
           </span>
@@ -166,21 +166,21 @@ function ActiveCargoFlightCard({ frame }: { frame: CargoFleetOut }) {
       <div className="flex flex-wrap items-center gap-2">
         {manifest.status === "LOADING" && (
           <Link
-            to={`/cargo/dispatch/${frame.id}`}
+            to={`/cargo/flight/${frame.id}?step=load`}
             className={buttonVariants({ variant: "outline", size: "sm" })}
           >
             Edit Load Bay
           </Link>
         )}
         <Link
-          to={`/cargo/flights/${manifest.id}`}
+          to={`/cargo/flight/${frame.id}`}
           className={cn(
             buttonVariants({ variant: "default", size: "sm" }),
             "gap-1.5",
           )}
         >
           <RiFlightTakeoffLine size={15} aria-hidden="true" />
-          <span>Open Dispatch Center</span>
+          <span>Open flight</span>
         </Link>
       </div>
     </Card>
@@ -276,7 +276,7 @@ function FleetRow({
             </Button>
           ) : frame.status === "IN_FLIGHT" ? (
             <Link
-              to={inFlightManifestId ? `/cargo/flights/${inFlightManifestId}` : `/cargo/dispatch/${frame.id}`}
+              to={inFlightManifestId ? `/cargo/flights/${inFlightManifestId}` : `/cargo/flight/${frame.id}`}
               className={cn(buttonVariants({ size: "sm" }), "gap-1.5 max-sm:w-full")}
             >
               Open Dispatch
@@ -398,7 +398,7 @@ export default function CargoFleet() {
     setClaimingId(frame.id);
     try {
       await claimCargoFleet({ fleetId: frame.id }).unwrap();
-      navigate(`/cargo/dispatch/${frame.id}`);
+      navigate(`/cargo/flight/${frame.id}`);
     } catch (err) {
       setActionError(claimErrorMessage(err));
     } finally {
@@ -434,7 +434,7 @@ export default function CargoFleet() {
           isClaiming={isClaiming && claimingId === frame.id}
           photo={photo}
           onClaim={() => void handleClaim(frame)}
-          onOpenDeck={() => navigate(`/cargo/dispatch/${frame.id}`)}
+          onOpenDeck={() => navigate(`/cargo/flight/${frame.id}`)}
         />
       ))}
     </div>
@@ -442,11 +442,11 @@ export default function CargoFleet() {
 
   return (
     <Page
-      title="Cargo Fleet"
+      title="Cargo"
       actions={
-        <Button type="button" variant="outline" size="sm" onClick={() => navigate("/cargo/warehouse")} className="gap-2">
-          <RiBox3Line size={16} aria-hidden="true" />
-          Browse Warehouse
+        <Button type="button" variant="outline" size="sm" onClick={() => navigate("/cargo/map")} className="gap-2">
+          <RiEarthLine size={16} aria-hidden="true" />
+          Cargo Map
         </Button>
       }
     >

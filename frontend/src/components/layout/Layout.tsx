@@ -13,7 +13,6 @@ import {
   RiRocket2Fill,
   RiShieldCheckLine,
   RiSettings3Line,
-  RiStackLine,
   RiEarthLine,
   RiSunLine,
   type RemixiconComponentType,
@@ -40,8 +39,7 @@ const pilotNavItems: NavItem[] = [
 ];
 
 const cargoNavItems: NavItem[] = [
-  { path: "/cargo", label: "Cargo Fleet", icon: RiBox3Line },
-  { path: "/cargo/warehouse", label: "Warehouse", icon: RiStackLine },
+  { path: "/cargo", label: "Cargo", icon: RiBox3Line },
   { path: "/cargo/map", label: "Cargo Map", icon: RiEarthLine },
 ];
 
@@ -315,10 +313,7 @@ export default function Layout() {
             )}
           </button>
 
-          <div
-            id="layout-header-slot"
-            className="flex flex-1 min-w-0 items-center gap-2 overflow-x-auto no-scrollbar"
-          />
+          <div className="flex-1" />
           <div className="flex items-center gap-1.5 sm:gap-3">
             {pendingApprovals > 0 && isExecutive && (
               <button
