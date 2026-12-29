@@ -658,7 +658,7 @@ export default function WarehouseBayGrid({
   return (
     <div className={cn("space-y-2 pb-2", className)}>
       {/* Single ultra-slim bar: Left = Reserved / Available, Center = [flag] City Warehouse ICAO, Right = Auto-Pack */}
-      <div className="sticky top-0 z-10 grid grid-cols-1 items-center gap-2 rounded-xl border border-border bg-card/95 px-2.5 py-1.5 backdrop-blur-md sm:grid-cols-[1fr_auto_1fr]">
+      <div className="sticky top-0 z-10 flex items-center justify-between gap-2 sm:grid rounded-xl border border-border bg-card/95 px-2.5 py-1.5 backdrop-blur-md sm:grid-cols-[1fr_auto_1fr]">
         <div className="flex flex-wrap items-center gap-2">
           <Tabs
             value={effectiveTab}
@@ -695,7 +695,8 @@ export default function WarehouseBayGrid({
           )}
         </div>
 
-        <div className="flex justify-center">
+        {/* The page already names the airport on a phone. */}
+        <div className="flex justify-center max-sm:hidden">
           <AirportLocationBadge icao={airportIcao} />
         </div>
 

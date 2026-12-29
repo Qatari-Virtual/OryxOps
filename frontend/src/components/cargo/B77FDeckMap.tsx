@@ -10,6 +10,7 @@ import {
   RiPlaneLine,
   RiZoomInLine,
 } from "@remixicon/react";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -372,6 +373,93 @@ function DeckSlotButton({
   );
 }
 
+/** On a phone the plane drawing is too small to read, so the deck is a grid of its slots. */
+function PhoneDeck({
+  decks,
+  slotOccupancy,
+  highlightDueForIcao,
+  dimNonDue,
+  onSelectPallet,
+}: {
+  decks: { key: "MAIN" | "LOWER"; label: string; slots: string[] }[];
+  slotOccupancy: Map<string, { pallet: CargoPalletOut; isAnchor: boolean }>;
+  highlightDueForIcao?: string;
+  dimNonDue: boolean;
+  onSelectPallet?: (pallet: CargoPalletOut) => void;
+}) {
+  const [shown, setShown] = React.useState<"MAIN" | "LOWER">("MAIN");
+  const loaded = (slots: string[]) => slots.filter((code) => slotOccupancy.has(code)).length;
+  const deck = decks.find((d) => d.key === shown) ?? decks[0];
+
+  return (
+    <div className="space-y-2">
+      <Tabs variant="underline" value={shown} onValueChange={(value) => setShown(value as "MAIN" | "LOWER")}>
+        <TabsList aria-label="Deck" className="w-full justify-start">
+          {decks.map((d) => (
+            <TabsTrigger key={d.key} value={d.key}>
+              {d.label}
+              <span className="ml-1.5 tabular-nums opacity-60">
+                {loaded(d.slots)}/{d.slots.length}
+              </span>
+            </TabsTrigger>
+          ))}
+        </TabsList>
+      </Tabs>
+      <ul className="grid grid-cols-5 gap-1.5">
+        {deck.slots.map((code) => {
+          const occupant = slotOccupancy.get(code);
+          const pallet = occupant?.pallet;
+          const due = Boolean(
+            pallet && pallet.destination_icao.toUpperCase() === highlightDueForIcao?.toUpperCase(),
+          );
+          return (
+            <li key={code}>
+              <button
+                type="button"
+                data-testid={`deck-slot-${code}`}
+                aria-label={pallet ? `${code} loaded with ${pallet.pallet_id}` : `${code} empty slot`}
+                disabled={!pallet}
+                onClick={() => pallet && onSelectPallet?.(pallet)}
+                className={cn(
+                  "relative flex aspect-square w-full items-center justify-center overflow-hidden rounded-lg border",
+                  !pallet && "border-dashed border-border",
+                  pallet && (due ? "border-2 border-[var(--cargo-due-border)] bg-[var(--cargo-due-bg)]" : "border-border bg-muted/40"),
+                  pallet && dimNonDue && !due && "opacity-50",
+                )}
+              >
+                {pallet && (
+                  <img
+                    src={getCargoAssetUrl(pallet.image_id)}
+                    alt=""
+                    className={cn("h-full w-full object-contain p-1", !occupant.isAnchor && "opacity-40")}
+                  />
+                )}
+                <span className="absolute bottom-0.5 left-1 text-[10px] font-semibold tabular-nums text-muted-foreground">
+                  {formatSlotNumber(code)}
+                </span>
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
+}
+
+const PHONE = "(max-width: 639px)";
+
+function useIsPhone() {
+  const [phone, setPhone] = React.useState(() => Boolean(window.matchMedia?.(PHONE)?.matches));
+  React.useEffect(() => {
+    const query = window.matchMedia?.(PHONE);
+    if (!query?.addEventListener) return;
+    const update = () => setPhone(query.matches);
+    query.addEventListener("change", update);
+    return () => query.removeEventListener("change", update);
+  }, []);
+  return phone;
+}
+
 function VerticalDeckPreview({
   mainSlots,
   lowerSlots,
@@ -581,6 +669,7 @@ export default function B77FDeckMap({
       setInternalViewMode(next);
     }
   };
+  const isPhone = useIsPhone() && compact;
   const isEnlarged = viewMode === "enlarged";
   const isPreview = viewMode === "preview";
   const isCompactLayout = compact && viewMode === "compact";
@@ -804,7 +893,7 @@ export default function B77FDeckMap({
           {compact ? (
             <>
               {/* Left: Aircraft identity (moved down from top global header) */}
-              <div className="flex shrink-0 items-center gap-1.5">
+              <div className="flex shrink-0 items-center gap-1.5 max-sm:hidden">
                 <span className="text-xs font-extrabold tracking-tight text-foreground">
                   {deck.fleet.registration}
                 </span>
@@ -851,7 +940,7 @@ export default function B77FDeckMap({
                 <div
                   role="group"
                   aria-label="Deck view mode"
-                  className="inline-flex h-7 items-center rounded-md border border-border bg-card p-0.5"
+                  className="max-sm:hidden inline-flex h-7 items-center rounded-md border border-border bg-card p-0.5"
                 >
                   {(
                     [
@@ -1031,7 +1120,18 @@ export default function B77FDeckMap({
         </div>
 
         <CardContent className={cn(isCompactLayout || isEnlarged ? "px-3 py-1.5" : "overflow-x-auto px-5 pt-3 pb-4")}>
-          {isPreview ? (
+          {isPhone ? (
+            <PhoneDeck
+              decks={[
+                { key: "MAIN", label: "Main deck", slots: mainSlots },
+                { key: "LOWER", label: "Lower deck", slots: lowerSlots },
+              ]}
+              slotOccupancy={slotOccupancy}
+              highlightDueForIcao={highlightDueForIcao}
+              dimNonDue={dimNonDue}
+              onSelectPallet={onSelectPallet}
+            />
+          ) : isPreview ? (
             <VerticalDeckPreview
               mainSlots={mainSlots}
               lowerSlots={lowerSlots}

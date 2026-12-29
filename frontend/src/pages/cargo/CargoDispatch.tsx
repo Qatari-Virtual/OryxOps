@@ -617,7 +617,7 @@ export default function CargoDispatch({ mode: opMode = "load" }: { mode?: "load"
             duration={1500}
             disabled={deckBusy}
             onConfirm={() => void handleReleaseClaim()}
-            className="inline-flex h-8 items-center rounded-md border border-border bg-transparent px-2.5 text-xs font-medium text-muted-foreground hover:border-destructive/40 hover:bg-destructive/10 hover:text-destructive disabled:opacity-50"
+            className="inline-flex h-8 min-h-0 items-center rounded-md border border-border bg-transparent px-2.5 py-0 text-xs font-medium text-muted-foreground hover:border-destructive/40 hover:bg-destructive/10 hover:text-destructive disabled:opacity-50"
           >
             <span>Release</span>
           </HoldToConfirmButton>
@@ -663,7 +663,7 @@ export default function CargoDispatch({ mode: opMode = "load" }: { mode?: "load"
           className="h-8 gap-1.5 px-2.5 text-xs"
         >
           <RiFileList3Line className="h-3.5 w-3.5" aria-hidden="true" />
-          <span>Loadsheet</span>
+          <span className="max-sm:hidden">Loadsheet</span>
         </Button>
 
         <Button
