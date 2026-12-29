@@ -277,7 +277,13 @@ async def open_manifest_for_fleet(
 ) -> CargoManifest:
     """Return the active manifest for a claimed fleet, or open a new LOADING one
     (attaching any carried-over onboard pallets, or allowing an empty ferry flight)."""
-    fleet = await _get_fleet_with_profile(db, fleet_id, for_update=True)
+    fleet = (
+        await db.execute(
+            select(CargoFleet).where(CargoFleet.id == fleet_id).with_for_update()
+        )
+    ).scalar_one_or_none()
+    if fleet is None:
+        raise HTTPException(status_code=404, detail="Aircraft not found")
     if fleet.status == "IN_FLIGHT":
         existing = await _get_active_manifest_for_fleet(db, fleet.id)
         if existing is not None:
