@@ -100,19 +100,10 @@ vi.mock("@/store/api/cargoApi", () => ({
       airline_reputation: 4.68,
       avg_time_score: 2.3,
       avg_landing_score: 2.38,
-      max_score: 5.0,
       completed_manifests: 12,
       scored_manifests: 10,
-      time_evaluated_manifests: 10,
-      landing_evaluated_manifests: 12,
       qprime_sla_days: 3,
       standard_sla_days: 7,
-      time_pass_count: 18,
-      time_total_count: 20,
-      time_pass_rate: 90.0,
-      landing_pass_count: 95,
-      landing_total_count: 100,
-      landing_pass_rate: 95.0,
       recent_manifests: [],
     },
     isLoading: false,
@@ -128,7 +119,7 @@ vi.mock("@/store/api/cargoApi", () => ({
 }));
 
 describe("CargoFleet (TASK-C4.1)", () => {
-  it("renders separated LIVE and VIRTUAL sections, Cargo Reputation, and filters by search", () => {
+  it("renders separated LIVE and VIRTUAL sections and filters by search", () => {
     render(
       <MemoryRouter>
         <CargoFleet />
@@ -139,7 +130,6 @@ describe("CargoFleet (TASK-C4.1)", () => {
     expect(screen.getAllByText("A7-VFA").length).toBeGreaterThanOrEqual(1);
     expect(screen.getByText(/LIVE Fleet/i)).toBeInTheDocument();
     expect(screen.getByText(/VIRTUAL POOL/i)).toBeInTheDocument();
-    expect(screen.getByText("4.68")).toBeInTheDocument();
     // On the ground is the normal state, so it is not labelled.
     expect(screen.queryByText(/on ground/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/ACARS/i)).not.toBeInTheDocument();
@@ -149,6 +139,18 @@ describe("CargoFleet (TASK-C4.1)", () => {
     fireEvent.change(search, { target: { value: "A7-BFA" } });
     expect(screen.getByTestId("fleet-row-A7-BFA")).toBeInTheDocument();
     expect(screen.queryByTestId("fleet-row-A7-VFA")).not.toBeInTheDocument();
+  });
+
+  it("draws the reputation scores as rings (TASK-7.19)", () => {
+    render(
+      <MemoryRouter>
+        <CargoFleet />
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByRole("progressbar", { name: "Reputation" })).toHaveAttribute("aria-valuenow", "4.68");
+    expect(screen.getByRole("progressbar", { name: "Landing rate" })).toHaveAttribute("aria-valuenow", "2.38");
+    expect(screen.getByRole("progressbar", { name: "On time" })).toHaveAttribute("aria-valuenow", "2.3");
   });
 
   it("claims a READY frame and navigates to its dispatch page", async () => {

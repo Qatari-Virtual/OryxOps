@@ -56,7 +56,7 @@ export function Stat({ label, value, note }: { label: string; value: React.React
   return (
     <div>
       <p className="text-xs font-semibold text-muted-foreground">{label}</p>
-      <p className="font-mono text-2xl font-bold tabular-nums text-foreground">{value}</p>
+      <p className="text-2xl font-bold tabular-nums text-foreground">{value}</p>
       {note && <p className="text-xs text-muted-foreground">{note}</p>}
     </div>
   );

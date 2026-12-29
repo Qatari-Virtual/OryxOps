@@ -12,7 +12,7 @@ import {
 } from "@remixicon/react";
 
 import { ShimmerInput } from "@/components/kokonut/shimmer-input";
-import { Page, Section, Stat } from "@/components/layout/Page";
+import { Page, Section } from "@/components/layout/Page";
 import { aircraftPhoto } from "@/components/ops/FlightAssignment";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -294,31 +294,61 @@ function FleetRow({
   );
 }
 
+/** A score drawn as a ring, with the number inside and its name below. */
+function Ring({ label, score, max }: { label: string; score: number | null | undefined; max: number }) {
+  const percent = score == null ? 0 : Math.min(100, Math.max(0, (score / max) * 100));
+  return (
+    <div className="flex flex-col items-center gap-1.5">
+      <div
+        role="progressbar"
+        aria-label={label}
+        aria-valuemin={0}
+        aria-valuemax={max}
+        aria-valuenow={score ?? undefined}
+        className="relative size-20"
+      >
+        <svg viewBox="0 0 36 36" className="size-full -rotate-90" aria-hidden="true">
+          <circle cx="18" cy="18" r="16" fill="none" strokeWidth="3" className="stroke-muted" />
+          {percent > 0 && (
+            <circle
+              cx="18"
+              cy="18"
+              r="16"
+              fill="none"
+              strokeWidth="3"
+              strokeLinecap="round"
+              pathLength="100"
+              strokeDasharray={`${percent} 100`}
+              className="stroke-primary"
+            />
+          )}
+        </svg>
+        <span className="absolute inset-0 flex flex-col items-center justify-center tabular-nums">
+          <span className="text-lg font-bold leading-none text-foreground">{score == null ? "\u2014" : score.toFixed(2)}</span>
+          <span className="mt-0.5 text-[11px] text-muted-foreground">of {max}</span>
+        </span>
+      </div>
+      <p className="text-xs font-semibold text-muted-foreground">{label}</p>
+    </div>
+  );
+}
+
 function CargoReputation() {
   const { data: rep, isLoading } = useGetCargoReputationQuery();
-  const score = (value: number | null | undefined) => (value == null ? "\u2014" : value.toFixed(2));
-  const passed = (rate: number | null | undefined) => (rate == null ? "of 2.50" : `of 2.50 \u00b7 ${rate}% pass`);
+  if (isLoading) return <Skeleton className="h-36 w-full rounded-2xl" />;
 
   return (
-    <Card data-testid="cargo-reputation-card" className="p-4">
-      {isLoading ? (
-        <Skeleton className="h-14 w-full" />
-      ) : (
-        <div className="flex flex-wrap gap-x-10 gap-y-3">
-          <Stat
-            label="Cargo reputation"
-            value={score(rep?.airline_reputation)}
-            note={`of 5.00 \u00b7 ${rep?.scored_manifests ?? 0} of ${rep?.completed_manifests ?? 0} flights scored`}
-          />
-          <Stat label="Landing rate" value={score(rep?.avg_landing_score)} note={passed(rep?.landing_pass_rate)} />
-          <Stat label="On time" value={score(rep?.avg_time_score)} note={passed(rep?.time_pass_rate)} />
-          <Stat
-            label="Deliver within"
-            value={`${rep?.qprime_sla_days ?? 3} days`}
-            note={`Q-Prime \u00b7 standard ${rep?.standard_sla_days ?? 7} days`}
-          />
-        </div>
-      )}
+    <Card data-testid="cargo-reputation-card" className="flex flex-col gap-4 p-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">
+      <div className="flex justify-between gap-4 sm:justify-start sm:gap-10">
+        <Ring label="Reputation" score={rep?.airline_reputation} max={5} />
+        <Ring label="Landing rate" score={rep?.avg_landing_score} max={2.5} />
+        <Ring label="On time" score={rep?.avg_time_score} max={2.5} />
+      </div>
+      <div className="border-t border-border pt-3 text-center sm:border-l sm:border-t-0 sm:py-1 sm:pl-8 sm:text-right">
+        <p className="text-xs font-semibold text-muted-foreground">Deliver within</p>
+        <p className="text-2xl font-bold tabular-nums text-foreground">{rep?.qprime_sla_days ?? 3} days</p>
+        <p className="text-xs text-muted-foreground">Q-Prime &middot; standard {rep?.standard_sla_days ?? 7} days</p>
+      </div>
     </Card>
   );
 }

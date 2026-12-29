@@ -70,6 +70,7 @@ All technical specifications, design tokens, and sprint execution plans are orga
 - [**AGENTS.md**](file:///c:/Users/bum90/Bumy/Coding/OryxOps/AGENTS.md) — Contributor & AI Agent Instructions (The Iron Law of SDD)
 - [**Documentation Index**](file:///c:/Users/bum90/Bumy/Coding/OryxOps/docs/README.md) — Directory map and reading guide
 - [**Spec-Driven Development Guide**](file:///c:/Users/bum90/Bumy/Coding/OryxOps/docs/spec-driven-development.md) — SDD workflow, test requirements, and DoD
+- [**UI Patterns**](docs/ui-patterns.md): how every screen is built. Read it before any UI work.
 - [**Design System Specification**](file:///c:/Users/bum90/Bumy/Coding/OryxOps/docs/design-system-spec.md) — Qatar Airways Virtual brand tokens, Al-Annabi palette, shadcn & Kokonut UI architecture
 - [**Design Inspiration Reference**](file:///c:/Users/bum90/Bumy/Coding/OryxOps/docs/design-inspiration.md) — Visual screenshots & component blueprints from `qatarivirtual.com`
 - [**Component Showcase Specification**](file:///c:/Users/bum90/Bumy/Coding/OryxOps/docs/component-showcase-spec.md) — Showcase page contract, proof-of-concept widgets, and interactive playground
