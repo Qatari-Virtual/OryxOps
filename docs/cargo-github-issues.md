@@ -1,5 +1,7 @@
 # Qatar Airways Cargo VA — Copy-Paste GitHub Issues
 
+> **Older layout advice.** For how screens are laid out and which components to use, follow [ui-patterns.md](ui-patterns.md); this document does not override it. `BentoGrid` and `GlowCard` mentioned below are no longer used.
+
 > Every issue follows the `AGENTS.md` template. **`TASK-C1` and `TASK-C2` (backend) are already complete.**  
 > **Start with `TASK-C0`**, then assign **`C3.1–C3.7`** (Admin UI) and **`C4.1–C4.7`** (Pilot UI) completely in parallel.
 

@@ -1,5 +1,7 @@
 # Design Inspiration & Visual Reference 🎨📸
 
+> **Older layout advice.** For how screens are laid out and which components to use, follow [ui-patterns.md](ui-patterns.md); this document does not override it.
+
 > Visual reference patterns, typography, and component blueprints captured directly from the **Qatar Airways Virtual** landing portal (`qatarivirtual.com`).
 
 ---
