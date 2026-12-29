@@ -1,5 +1,4 @@
 import { lazy, Suspense } from "react";
-// Trigger deployment update
 import { useState, useEffect } from "react";
 import { Routes, Route, Navigate, useLocation } from "react-router-dom";
 import { RiLockLine } from "@remixicon/react";
