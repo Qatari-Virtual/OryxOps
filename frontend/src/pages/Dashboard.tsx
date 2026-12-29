@@ -5,6 +5,7 @@ import { RiArrowRightLine } from "@remixicon/react";
 import { FlightAssignment } from "@/components/ops/FlightAssignment";
 import { SadOryx } from "@/components/ops/SadOryx";
 import { ReleaseButton, TakeoffTimer } from "@/components/ops/TakeoffRelease";
+import { Page } from "@/components/layout/Page";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -83,10 +84,7 @@ export default function Dashboard() {
   });
 
   return (
-    <div className="mx-auto max-w-4xl space-y-5 px-4 py-6 sm:px-6 sm:py-8">
-      <h1 className="text-2xl font-extrabold tracking-tight text-foreground sm:text-3xl">
-        My Scheduled Flights
-      </h1>
+    <Page title="My Scheduled Flights">
 
       {mine.data?.linked === false ? (
         <Card className="p-6 text-center">
@@ -149,6 +147,6 @@ export default function Dashboard() {
       ) : (
         <Skeleton className="h-80 w-full rounded-2xl" />
       )}
-    </div>
+    </Page>
   );
 }

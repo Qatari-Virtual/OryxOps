@@ -1,5 +1,7 @@
 # OryxOps Cargo Ops — Complete Data & Design Brief (for Google Stitch)
 
+> **Older layout advice.** For how screens are laid out and which components to use, follow [ui-patterns.md](ui-patterns.md); this document does not override it.
+
 > **Purpose:** Complete, single-source-of-truth inventory of **every single piece of data, state, field, enum, rule, catalog item, asset, endpoint, route, and design token** generated and displayed by **Qatar Airways Virtual — OryxOps Cargo Ops (v2)**.
 >
 > Feed this Markdown file directly into **Google Stitch** (or any UI/UX design tool) when designing new screens, redesigning existing pages, or prototyping **Cargo Reputation** and **Admin** dashboards.

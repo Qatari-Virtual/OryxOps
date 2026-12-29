@@ -1,5 +1,7 @@
 # Qatar Airways Cargo VA — Frontend Task Guide (Ready for Parallel Coders)
 
+> **Older layout advice.** For how screens are laid out and which components to use, follow [ui-patterns.md](ui-patterns.md); this document does not override it. `BentoGrid` and `GlowCard` mentioned below are no longer used.
+
 > **Status:** Backend Foundation (`TASK-C1` & `TASK-C2`) is **COMPLETE** in this repo!  
 > **Companion Docs:**  
 > - Product Rules & Concepts → [`docs/cargo-system-plan.md`](cargo-system-plan.md)  
