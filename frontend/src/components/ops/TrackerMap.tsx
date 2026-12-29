@@ -100,7 +100,16 @@ export function TrackerMap({
   panel,
   hover,
   center,
+  label = "Fleet map",
+  padding,
+  worldCopies = false,
 }: {
+  /** What screen readers call the map. */
+  label?: string;
+  /** One margin around what is fitted, in place of the tracker's panel-aware ones. */
+  padding?: number | maplibregl.PaddingOptions;
+  /** Repeat the world sideways, so that anything can be moved clear of a panel. */
+  worldCopies?: boolean;
   pins: Pin[];
   /** Airport codes. */
   labels: { id: string; position: Point; text: string; className: string }[];
@@ -128,7 +137,7 @@ export function TrackerMap({
       center: [45, 28],
       zoom: 2,
       // One world: lines and labels would otherwise repeat to the left and right.
-      renderWorldCopies: false,
+      renderWorldCopies: worldCopies,
       dragRotate: false,
       pitchWithRotate: false,
       touchPitch: false,
@@ -241,10 +250,10 @@ export function TrackerMap({
         [Math.max(...lons), Math.max(...lats)],
       ],
       {
-        padding: narrow
+        padding: padding ?? (narrow
           // The list is a sheet over the lower 36% on phones.
           ? { top: 190, right: 30, bottom: panel ? Math.round(container.current!.clientHeight * 0.36) + 50 : 60, left: 30 }
-          : { top: 120, right: panel ? 390 : 80, bottom: 150, left: 80 },
+          : { top: 120, right: panel ? 390 : 80, bottom: 150, left: 80 }),
         maxZoom: 5,
         duration: 900,
       },
@@ -270,7 +279,7 @@ export function TrackerMap({
     <>
       {/* MapLibre makes its container relative, so the size comes from the wrapper. */}
       <div className="absolute inset-0">
-        <div ref={container} className="tracker-map h-full w-full" role="region" aria-label="Fleet map" />
+        <div ref={container} className="tracker-map h-full w-full" role="region" aria-label={label} />
       </div>
       {map &&
         labels.map((label) => (
