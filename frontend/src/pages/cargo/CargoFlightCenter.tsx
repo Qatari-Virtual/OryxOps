@@ -55,6 +55,7 @@ import {
   WORLD_COUNTRY_PATHS,
 } from "@/lib/worldMapPaths";
 import { CargoPirepModal } from "@/components/cargo/CargoPirepModal";
+import { aircraftPhoto } from "@/components/ops/FlightAssignment";
 import {
   useCancelPlannedCargoLegMutation,
   useClaimOpenCargoLegMutation,
@@ -900,236 +901,297 @@ export default function CargoFlightCenter() {
   const cleanArrivalUpper = arrivalIcaoInput.trim().toUpperCase();
   const hasNotoc = manifest.has_notoc || notocIds.size > 0;
 
+  const registration = deck?.fleet.registration ?? `Fleet #${manifest.fleet_id}`;
+  const aircraftIcao = deck?.fleet.type_icao ?? "B77F";
+  const heroPhoto = aircraftPhoto(aircraftIcao, "Qatar Airways", aircraftIcao);
+  const isPirepRejected = manifest.departure_pirep_status === "REJECTED";
+  const isPirepApproved = manifest.departure_pirep_status === "APPROVED";
+  const origFlag = getCargoFlagUrl(manifest.origin_icao);
+  const destFlag = displayDest !== "TBD" ? getCargoFlagUrl(displayDest) : null;
+  const origMeta = getCargoAirportMeta(manifest.origin_icao);
+  const destMeta = displayDest !== "TBD" ? getCargoAirportMeta(displayDest) : null;
+
   return (
     <div className="mx-auto max-w-[1440px] space-y-4 px-4 py-5 sm:px-6">
-      {/* Single Clean Hero Header (oryx-print-hidden so Print Sheet outputs ONLY the white manifest) */}
-      <header className="oryx-print-hidden flex flex-col gap-3 rounded-xl border border-border bg-card px-4 py-3.5 shadow-sm lg:flex-row lg:items-center lg:justify-between">
-        <div className="flex flex-wrap items-center gap-3">
-          {isLoadingStage ? (
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              onClick={() => navigate(`/cargo/dispatch/${manifest.fleet_id}`)}
-              className="gap-1.5 px-2 text-muted-foreground hover:text-foreground"
-            >
-              <RiArrowLeftLine className="h-4 w-4" aria-hidden="true" />
-              <span>Load Bay</span>
-            </Button>
-          ) : (
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              onClick={() => navigate("/cargo")}
-              className="gap-1.5 px-2 text-muted-foreground hover:text-foreground"
-            >
-              <RiArrowLeftLine className="h-4 w-4" aria-hidden="true" />
-              <span>Cargo Fleet</span>
-            </Button>
+      {/* Hero Header matching My Scheduled Flights (oryx-print-hidden so Print Sheet outputs ONLY the white manifest) */}
+      <section className="oryx-print-hidden space-y-3">
+        {/* Top Row: Back link + Giant Registration + Side-profile Aircraft Photo */}
+        <div className="flex flex-col overflow-x-clip px-1 sm:flex-row sm:items-end sm:justify-between sm:gap-4">
+          <div className="shrink-0 space-y-1">
+            {isLoadingStage ? (
+              <button
+                type="button"
+                onClick={() => navigate(`/cargo/dispatch/${manifest.fleet_id}`)}
+                className="inline-flex items-center gap-1.5 text-xs font-semibold text-muted-foreground transition-colors hover:text-foreground"
+              >
+                <RiArrowLeftLine className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Load Bay</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => navigate("/cargo")}
+                className="inline-flex items-center gap-1.5 text-xs font-semibold text-muted-foreground transition-colors hover:text-foreground"
+              >
+                <RiArrowLeftLine className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Cargo Fleet</span>
+              </button>
+            )}
+            <h1 className="whitespace-nowrap text-5xl font-black leading-none tracking-wider text-foreground sm:text-6xl lg:text-7xl">
+              {registration}
+            </h1>
+          </div>
+
+          {heroPhoto && (
+            <div className="relative w-full min-w-0 max-w-xs sm:max-w-sm lg:max-w-md lg:-mb-3">
+              <img
+                src={heroPhoto}
+                alt={aircraftIcao}
+                className="w-full drop-shadow-lg"
+              />
+            </div>
           )}
-
-          <div className="hidden h-8 w-px bg-border sm:block" />
-
-          {/* Big Flag + Route Hero Header */}
-          {(() => {
-            const origFlag = getCargoFlagUrl(manifest.origin_icao);
-            const destFlag = displayDest !== "TBD" ? getCargoFlagUrl(displayDest) : null;
-            const origMeta = getCargoAirportMeta(manifest.origin_icao);
-            const destMeta = displayDest !== "TBD" ? getCargoAirportMeta(displayDest) : null;
-            return (
-              <div className="flex flex-wrap items-center gap-3">
-                <div className="flex items-center gap-2">
-                  {origFlag && (
-                    <img
-                      src={origFlag}
-                      alt={manifest.origin_icao}
-                      className="h-5 w-7 rounded-[2px] object-cover ring-1 ring-black/15"
-                    />
-                  )}
-                  <div className="leading-tight">
-                    <span className="block font-mono text-lg font-extrabold tracking-tight text-foreground">
-                      {manifest.origin_icao}
-                    </span>
-                    {origMeta?.city && (
-                      <span className="block text-[10px] font-medium text-muted-foreground">
-                        {origMeta.city}
-                      </span>
-                    )}
-                  </div>
-                </div>
-
-                <RiArrowRightLine className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
-
-                <div className="flex items-center gap-2">
-                  {destFlag && (
-                    <img
-                      src={destFlag}
-                      alt={displayDest}
-                      className="h-5 w-7 rounded-[2px] object-cover ring-1 ring-black/15"
-                    />
-                  )}
-                  <div className="leading-tight">
-                    <span className="block font-mono text-lg font-extrabold tracking-tight text-foreground">
-                      {displayDest}
-                    </span>
-                    {destMeta?.city && (
-                      <span className="block text-[10px] font-medium text-muted-foreground">
-                        {destMeta.city}
-                      </span>
-                    )}
-                  </div>
-                </div>
-
-                <div className="flex flex-wrap items-center gap-1.5 pl-1">
-                  <Badge
-                    variant={manifest.mode === "LIVE" ? "airborne" : "burgundy"}
-                    className="font-mono text-[10px] font-bold"
-                  >
-                    {manifest.mode}
-                  </Badge>
-                  <StatusPill status={statusMeta.pill} label={statusMeta.label} />
-                  {isInFlightStage && gateBadge && (
-                    <Badge
-                      data-testid="live-status-badge"
-                      variant={gateBadge.variant}
-                      className="font-mono text-[10px]"
-                    >
-                      {gateBadge.label}
-                    </Badge>
-                  )}
-                  <span className="hidden font-mono text-[11px] text-muted-foreground xl:inline">
-                    &middot; QTR8{String(manifest.id).padStart(3, "0")} &middot;{" "}
-                    {deck?.fleet.registration ?? `Fleet #${manifest.fleet_id}`}
-                  </span>
-                </div>
-              </div>
-            );
-          })()}
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          {isLoadingStage && (
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => navigate(`/cargo/dispatch/${manifest.fleet_id}`)}
-              className="gap-1.5"
+        {/* Route Strip Card (matches FlightAssignment leg card) */}
+        <div className="rounded-2xl border border-border bg-card px-4 py-3 shadow-sm">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+            <span className="font-mono text-base font-bold tracking-tight text-foreground sm:text-lg">
+              QTR8{String(manifest.id).padStart(3, "0")}
+            </span>
+            <Badge
+              variant={manifest.mode === "LIVE" ? "airborne" : "burgundy"}
+              className="font-mono text-[10px] font-bold"
             >
-              <RiEditLine className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Edit Deck</span>
-            </Button>
-          )}
-
-          {isLoadingStage && isDeparturePilot && (
-            <Button
-              type="button"
-              size="sm"
-              loading={isDeparting}
-              disabled={!canConfirmDepart}
-              onClick={() => void handleConfirmDepart()}
-              className="gap-1.5 bg-brand text-white hover:bg-brand-dark"
-            >
-              <RiFlightTakeoffLine className="h-4 w-4" aria-hidden="true" />
-              <span>Confirm Dispatch &amp; Depart</span>
-            </Button>
-          )}
-
-          {isInFlightStage && activeSimbriefUrl && (
-            <a
-              href={activeSimbriefUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border bg-card px-3 text-xs font-semibold text-foreground transition-colors hover:bg-muted/60"
-            >
-              <RiExternalLinkLine className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Open in SimBrief</span>
-            </a>
-          )}
-
-          {manifest.status === "COMPLETED" && (
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              data-testid="view-flight-result-btn"
-              onClick={() => {
-                void refetchLandingCheck();
-                setFlightResultOpen(true);
-              }}
-              className="h-8 gap-1.5 px-3 text-xs"
-            >
-              <RiCheckLine className="h-3.5 w-3.5 text-emerald-500" aria-hidden="true" />
-              <span>Flight Result</span>
-            </Button>
-          )}
-
-          {isInFlightStage && isAssignedPilot && manifest.status === "AWAITING_PIREP" && (
-            <div className="flex items-center gap-1.5">
+              {manifest.mode}
+            </Badge>
+            <StatusPill status={statusMeta.pill} label={statusMeta.label} />
+            {isInFlightStage && gateBadge && (
               <Badge
-                data-testid="awaiting-approval-card"
-                variant="tod"
-                className="h-8 gap-1.5 px-3 font-mono text-xs"
+                data-testid="live-status-badge"
+                variant={gateBadge.variant}
+                className="font-mono text-[10px]"
               >
-                <RiAlertLine className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>
-                  {manifest.departure_pirep_status === "APPROVED"
-                    ? `PIREP Approved${manifest.departure_pirep_id ? ` #${manifest.departure_pirep_id}` : ""}`
-                    : manifest.departure_pirep_status === "REJECTED"
-                      ? `PIREP Rejected${manifest.departure_pirep_id ? ` #${manifest.departure_pirep_id}` : ""}`
-                      : `Waiting for Staff Approval${manifest.departure_pirep_id ? ` (#${manifest.departure_pirep_id})` : ""}`}
-                </span>
+                {gateBadge.label}
               </Badge>
+            )}
+            <div className="ml-auto flex flex-wrap items-center gap-x-4 gap-y-1">
+              {isInFlightStage && activeSimbriefUrl && (
+                <a
+                  href={activeSimbriefUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 text-xs font-semibold text-primary hover:underline"
+                >
+                  <span>Open in SimBrief</span>
+                  <RiExternalLinkLine className="h-3.5 w-3.5" aria-hidden="true" />
+                </a>
+              )}
+            </div>
+          </div>
+
+          <div className="mt-3 grid grid-cols-2 items-center gap-x-3 md:grid-cols-[auto_minmax(0,1fr)_auto] md:items-end md:gap-6">
+            {/* Origin */}
+            <div className="min-w-0">
+              <div className="flex items-center gap-2">
+                {origFlag && (
+                  <img
+                    src={origFlag}
+                    alt={manifest.origin_icao}
+                    className="h-5 w-[30px] shrink-0 rounded-[3px] object-cover ring-1 ring-foreground/20 sm:h-6 sm:w-9"
+                  />
+                )}
+                <p className="font-mono text-2xl font-bold leading-none tracking-tight text-foreground sm:text-3xl">
+                  {manifest.origin_icao}
+                </p>
+              </div>
+              {origMeta?.city && (
+                <p className="mt-1 truncate font-[family-name:var(--font-artistic)] text-xl leading-tight text-primary sm:text-2xl">
+                  {origMeta.city}
+                </p>
+              )}
+            </div>
+
+            {/* Route Progress Bar */}
+            <div className="order-last col-span-2 mt-2 min-w-0 md:order-none md:col-span-1 md:mt-0 md:pb-2.5">
+              <div className="relative flex h-1.5 items-center rounded-full bg-muted-foreground/25">
+                <span
+                  className={cn(
+                    "h-full rounded-full transition-all",
+                    manifest.status === "COMPLETED"
+                      ? "w-full bg-emerald-500"
+                      : isInFlightStage
+                        ? "w-2/3 bg-primary"
+                        : "w-1/12 bg-primary/50",
+                  )}
+                />
+                <span
+                  className={cn(
+                    "absolute top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full bg-card p-1 shadow ring-1",
+                    manifest.status === "COMPLETED"
+                      ? "left-full text-emerald-500 ring-emerald-500"
+                      : isInFlightStage
+                        ? "left-2/3 text-primary ring-primary"
+                        : "left-[8%] text-primary ring-primary/60",
+                  )}
+                >
+                  <RiPlaneLine className="h-3.5 w-3.5 rotate-90" aria-hidden="true" />
+                </span>
+              </div>
+            </div>
+
+            {/* Destination */}
+            <div className="min-w-0 justify-self-end text-right">
+              <div className="flex flex-row-reverse items-center gap-2">
+                {destFlag && (
+                  <img
+                    src={destFlag}
+                    alt={displayDest}
+                    className="h-5 w-[30px] shrink-0 rounded-[3px] object-cover ring-1 ring-foreground/20 sm:h-6 sm:w-9"
+                  />
+                )}
+                <p className="font-mono text-2xl font-bold leading-none tracking-tight text-foreground sm:text-3xl">
+                  {displayDest}
+                </p>
+              </div>
+              {destMeta?.city && (
+                <p className="mt-1 truncate font-[family-name:var(--font-artistic)] text-xl leading-tight text-primary sm:text-2xl">
+                  {destMeta.city}
+                </p>
+              )}
+            </div>
+          </div>
+        </div>
+
+        {/* Action Row */}
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            {isLoadingStage && (
               <Button
                 type="button"
                 variant="outline"
                 size="sm"
-                data-testid="refresh-pirep-status-btn"
-                onClick={async () => {
-                  const res = await refetchManifest();
-                  void refetchChain();
-                  void refetchLandingCheck();
-                  const latest = res.data;
-                  if (latest?.departure_pirep_status === "APPROVED") {
-                    invalidateAfterApproval();
-                    setFlightResultOpen(true);
-                  } else if (latest?.departure_pirep_status === "REJECTED") {
-                    setStatusNotice(
-                      `PIREP${latest.departure_pirep_id ? ` #${latest.departure_pirep_id}` : ""} was rejected — please re-file.`,
-                    );
-                  } else if (latest?.departure_pirep_id) {
-                    setStatusNotice(
-                      `PIREP #${latest.departure_pirep_id} is still pending staff approval.`,
-                    );
-                  } else {
-                    setStatusNotice("No linked PIREP ID found yet — try again in a moment.");
-                  }
-                }}
-                className="h-8 gap-1.5 px-2.5 text-xs"
+                onClick={() => navigate(`/cargo/dispatch/${manifest.fleet_id}`)}
+                className="h-9 gap-1.5 rounded-xl px-4"
               >
-                <RiRefreshLine
-                  className={cn("h-3.5 w-3.5", isLandingFetching && "animate-spin")}
-                  aria-hidden="true"
-                />
-                <span>Refresh</span>
+                <RiEditLine className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Edit Deck</span>
               </Button>
-            </div>
-          )}
+            )}
 
-          {isInFlightStage && isAssignedPilot && manifest.status !== "AWAITING_PIREP" && (
-            <Button
-              type="button"
-              size="sm"
-              onClick={() => setPirepModalOpen(true)}
-              className="gap-1.5 bg-brand px-4 text-white hover:bg-brand-dark"
-            >
-              <RiFileList3Line className="h-4 w-4" aria-hidden="true" />
-              <span>File PIREP</span>
-            </Button>
-          )}
+            {isLoadingStage && isDeparturePilot && (
+              <Button
+                type="button"
+                size="sm"
+                loading={isDeparting}
+                disabled={!canConfirmDepart}
+                onClick={() => void handleConfirmDepart()}
+                className="h-9 gap-1.5 rounded-xl bg-brand px-4 text-white hover:bg-brand-dark"
+              >
+                <RiFlightTakeoffLine className="h-4 w-4" aria-hidden="true" />
+                <span>Confirm Dispatch &amp; Depart</span>
+              </Button>
+            )}
+
+            {manifest.status === "COMPLETED" && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                data-testid="view-flight-result-btn"
+                onClick={() => {
+                  void refetchLandingCheck();
+                  setFlightResultOpen(true);
+                }}
+                className="h-9 gap-1.5 rounded-xl px-4 text-xs font-semibold"
+              >
+                <RiCheckLine className="h-3.5 w-3.5 text-emerald-500" aria-hidden="true" />
+                <span>Flight Result</span>
+              </Button>
+            )}
+
+            {isInFlightStage && isAssignedPilot && manifest.status === "AWAITING_PIREP" && (
+              <div className="flex flex-wrap items-center gap-2">
+                <Badge
+                  data-testid="awaiting-approval-card"
+                  variant={isPirepRejected ? "stopped" : "tod"}
+                  className="h-9 gap-1.5 rounded-xl px-3.5 font-mono text-xs"
+                >
+                  <RiAlertLine className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>
+                    {isPirepApproved
+                      ? `PIREP Approved${manifest.departure_pirep_id ? ` #${manifest.departure_pirep_id}` : ""}`
+                      : isPirepRejected
+                        ? `PIREP Rejected${manifest.departure_pirep_id ? ` #${manifest.departure_pirep_id}` : ""}`
+                        : `Waiting for Staff Approval${manifest.departure_pirep_id ? ` (#${manifest.departure_pirep_id})` : ""}`}
+                  </span>
+                </Badge>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  data-testid="refresh-pirep-status-btn"
+                  onClick={async () => {
+                    const res = await refetchManifest();
+                    void refetchChain();
+                    void refetchLandingCheck();
+                    const latest = res.data;
+                    if (latest?.departure_pirep_status === "APPROVED") {
+                      setErrorBanner(null);
+                      invalidateAfterApproval();
+                      setFlightResultOpen(true);
+                    } else if (latest?.departure_pirep_status === "REJECTED") {
+                      setStatusNotice(null);
+                      setErrorBanner(
+                        `PIREP${latest.departure_pirep_id ? ` #${latest.departure_pirep_id}` : ""} was rejected — please re-file.`,
+                      );
+                    } else if (latest?.departure_pirep_id) {
+                      setErrorBanner(null);
+                      setStatusNotice(
+                        `PIREP #${latest.departure_pirep_id} is still pending staff approval.`,
+                      );
+                    } else {
+                      setErrorBanner(null);
+                      setStatusNotice("No linked PIREP ID found yet — try again in a moment.");
+                    }
+                  }}
+                  className="h-9 gap-1.5 rounded-xl px-3 text-xs"
+                >
+                  <RiRefreshLine
+                    className={cn("h-3.5 w-3.5", isLandingFetching && "animate-spin")}
+                    aria-hidden="true"
+                  />
+                  <span>Refresh</span>
+                </Button>
+                {isPirepRejected && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    data-testid="refile-pirep-btn"
+                    onClick={() => setPirepModalOpen(true)}
+                    className="h-9 gap-1.5 rounded-xl bg-brand px-4 text-xs font-semibold text-white hover:bg-brand-dark"
+                  >
+                    <RiFileList3Line className="h-4 w-4" aria-hidden="true" />
+                    <span>Re-file PIREP</span>
+                  </Button>
+                )}
+              </div>
+            )}
+
+            {isInFlightStage && isAssignedPilot && manifest.status !== "AWAITING_PIREP" && (
+              <Button
+                type="button"
+                size="sm"
+                onClick={() => setPirepModalOpen(true)}
+                className="h-9 gap-1.5 rounded-xl bg-brand px-4 text-xs font-semibold text-white hover:bg-brand-dark"
+              >
+                <RiFileList3Line className="h-4 w-4" aria-hidden="true" />
+                <span>File PIREP</span>
+              </Button>
+            )}
+          </div>
         </div>
-      </header>
+      </section>
 
       <CargoPirepModal
         open={pirepModalOpen}
