@@ -1,8 +1,5 @@
-import base64
-import hashlib
-import os
+import logging
 import re
-import secrets
 import time
 import urllib.parse
 from dataclasses import dataclass, field
@@ -12,9 +9,13 @@ from typing import Any
 
 import httpx
 from sqlalchemy import select
-from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
+from app.core.database import async_session
+from app.models.live_models import LiveIFOAuthToken
+from app.services.oryxgate import OryxGateClient, OryxGateError
+
+logger = logging.getLogger("uvicorn")
 
 
 # ---------------------------------------------------------------------------
@@ -605,85 +606,6 @@ class IFLiveClient:
         return items
 
 
-# ---------------------------------------------------------------------------
-# OAuth2 token helpers (stateless — use with httpx directly)
-# ---------------------------------------------------------------------------
-
-
-async def exchange_authorization_code(
-    code: str,
-    code_verifier: str,
-    client_id: str | None = None,
-    client_secret: str | None = None,
-    redirect_uri: str | None = None,
-    auth_base_url: str | None = None,
-) -> dict:
-    """Exchange an OAuth2 authorization code for tokens.
-
-    Returns the token response dict::
-
-        {"access_token": "...", "token_type": "Bearer", "expires_in": 1800, "refresh_token": "..."}
-    """
-    base = (auth_base_url or settings.if_auth_base_url).rstrip("/")
-    body = {
-        "grant_type": "authorization_code",
-        "code": code,
-        "redirect_uri": redirect_uri or settings.if_redirect_uri,
-        "code_verifier": code_verifier,
-        "client_id": client_id or settings.if_client_id,
-    }
-    if client_secret or settings.if_client_secret:
-        body["client_secret"] = client_secret or settings.if_client_secret
-
-    async with httpx.AsyncClient() as http:
-        response = await http.post(
-            f"{base}/connect/token",
-            data=body,
-            headers={"Content-Type": "application/x-www-form-urlencoded"},
-        )
-        if response.is_success:
-            return response.json()
-        raise IFLiveAuthError(
-            response.status_code,
-            0,
-            response.json().get("error_description", response.text),
-        )
-
-
-async def refresh_access_token(
-    refresh_token: str,
-    client_id: str | None = None,
-    client_secret: str | None = None,
-    auth_base_url: str | None = None,
-) -> dict:
-    """Refresh an expired access token.
-
-    Returns a new token response dict (refresh-token rotation applies).
-    """
-    base = (auth_base_url or settings.if_auth_base_url).rstrip("/")
-    body = {
-        "grant_type": "refresh_token",
-        "refresh_token": refresh_token,
-        "client_id": client_id or settings.if_client_id,
-    }
-    if client_secret or settings.if_client_secret:
-        body["client_secret"] = client_secret or settings.if_client_secret
-
-    async with httpx.AsyncClient() as http:
-        response = await http.post(
-            f"{base}/connect/token",
-            data=body,
-            headers={"Content-Type": "application/x-www-form-urlencoded"},
-        )
-        if response.is_success:
-            return response.json()
-        raise IFLiveAuthError(
-            response.status_code,
-            0,
-            response.json().get("error_description", response.text),
-        )
-
-
 def _schedule_request_body(data: IFScheduleRequest) -> dict:
     body: dict[str, Any] = {
         "callsign": data.callsign,
@@ -706,278 +628,47 @@ def _schedule_request_body(data: IFScheduleRequest) -> dict:
 
 
 # ---------------------------------------------------------------------------
-# PKCE utilities (RFC 7636)
+# Admin logins
 # ---------------------------------------------------------------------------
 
-def generate_code_verifier(length: int = 64) -> str:
-    """Generate a cryptographically random PKCE code_verifier."""
-    return secrets.token_urlsafe(length)[:128]
+
+async def _read_logins() -> list[LiveIFOAuthToken]:
+    """The stored logins as they are now, not as an open transaction first saw them."""
+    async with async_session() as db:
+        return list((await db.execute(select(LiveIFOAuthToken))).scalars().all())
 
 
-def generate_code_challenge(code_verifier: str) -> str:
-    """Derive the S256 code_challenge from a code_verifier."""
-    digest = hashlib.sha256(code_verifier.encode("ascii")).digest()
-    return base64.urlsafe_b64encode(digest).rstrip(b"=").decode("ascii")
+def _working(logins: list[LiveIFOAuthToken]) -> list[LiveIFOAuthToken]:
+    return [row for row in logins if row.is_valid and not row.access_token.startswith("pending:")]
 
 
-# ---------------------------------------------------------------------------
-# OAuth2 token manager (persistent)
-# ---------------------------------------------------------------------------
-
-DEFAULT_SCOPES = (
-    "openid profile offline_access "
-    "live:organizations.read live:aircraft.read live:schedules.read live:schedules.write live:members.read"
-)
+def _freshest(logins: list[LiveIFOAuthToken], pilot_id: int | None) -> LiveIFOAuthToken | None:
+    """The login that lasts longest, or the pilot's own; None if all are about to expire."""
+    soon = datetime.now(timezone.utc).replace(tzinfo=None) + timedelta(seconds=60)
+    fresh = [row for row in logins if row.expires_at > soon]
+    return max(fresh, key=lambda row: (row.pilot_id == pilot_id, row.expires_at), default=None)
 
 
-class IFTokenManager:
-    """Manages the full OAuth2 lifecycle for a single pilot.
+async def get_if_client(pilot_id: int | None = None) -> IFLiveClient:
+    """A client using an admin login that OryxGate keeps fresh.
 
-    Stores tokens in the ``live_if_oauth_tokens`` table so the backend can
-    use the admin's credentials indefinitely (with refresh).
-
-    Typical flow::
-
-        manager = IFTokenManager()
-
-        # Step 1 — start the flow
-        auth_url, state, verifier = await manager.begin_authorization(db, pilot_id)
-
-        # Step 2 — after IF redirects back with ?code=...&state=...
-        await manager.handle_callback(db, pilot_id, code, state)
-
-        # Step 3 — use the token
-        async with await manager.get_client(db, pilot_id) as client:
-            orgs = await client.list_organizations()
+    OryxOps never refreshes a login itself: Infinite Flight replaces the refresh token each
+    time, so that would break the login OryxGate is using. With ``pilot_id``, that pilot must
+    have a working login of their own.
     """
+    logins = _working(await _read_logins())
+    if not logins or (pilot_id is not None and all(row.pilot_id != pilot_id for row in logins)):
+        raise IFLiveAuthError(401, 0, "No working Infinite Flight login. Sign in under Settings.")
 
-    def __init__(
-        self,
-        client_id: str | None = None,
-        client_secret: str | None = None,
-        redirect_uri: str | None = None,
-        auth_base_url: str | None = None,
-        api_base_url: str | None = None,
-        scopes: str | None = None,
-    ):
-        self.client_id = client_id or settings.if_client_id
-        self.client_secret = client_secret or settings.if_client_secret
-        self.redirect_uri = redirect_uri or settings.if_redirect_uri
-        self.auth_base_url = (auth_base_url or settings.if_auth_base_url).rstrip("/")
-        self.api_base_url = (api_base_url or settings.if_api_base_url).rstrip("/")
-        self.scopes = scopes or DEFAULT_SCOPES
-
-    # ------------------------------------------------------------------
-    # Step 1 — build authorize URL
-    # ------------------------------------------------------------------
-
-    def build_authorize_url(self, state: str | None = None, code_challenge: str | None = None) -> tuple[str, str, str]:
-        """Return ``(authorize_url, state, code_verifier)``.
-
-        The caller must store ``state`` and the backend session so the
-        callback can be validated.  The code_verifier is needed for token
-        exchange.
-        """
-        code_verifier = generate_code_verifier()
-        challenge = code_challenge or generate_code_challenge(code_verifier)
-        state = state or secrets.token_urlsafe(32)
-
-        params = {
-            "response_type": "code",
-            "client_id": self.client_id,
-            "redirect_uri": self.redirect_uri,
-            "scope": self.scopes,
-            "state": state,
-            "code_challenge": challenge,
-            "code_challenge_method": "S256",
-        }
-        url = f"{self.auth_base_url}/connect/authorize?{urllib.parse.urlencode(params)}"
-        return url, state, code_verifier
-
-    # ------------------------------------------------------------------
-    # Step 1 (persistent) — store verifier in the DB
-    # ------------------------------------------------------------------
-
-    async def begin_authorization(self, db: AsyncSession, pilot_id: int) -> str:
-        """Generate the authorize URL, persist state + verifier, return the URL.
-
-        Uses a temporary session store so we can validate the state when
-        the callback fires.
-        """
-        from app.models.live_models import LiveIFOAuthToken
-
-        url, state, verifier = self.build_authorize_url()
-
-        # Store state+verifier temporarily against the pilot
-        result = await db.execute(
-            select(LiveIFOAuthToken).where(LiveIFOAuthToken.pilot_id == pilot_id)
-        )
-        token_row: LiveIFOAuthToken | None = result.scalar_one_or_none()
-
-        if token_row:
-            token_row.access_token = f"pending:{state}:{verifier}"
-            token_row.refresh_token = ""
-            token_row.expires_at = datetime.now(timezone.utc)
-        else:
-            token_row = LiveIFOAuthToken(
-                pilot_id=pilot_id,
-                access_token=f"pending:{state}:{verifier}",
-                refresh_token="",
-                expires_at=datetime.now(timezone.utc),
-            )
-            db.add(token_row)
-
-        await db.commit()
-        return url
-
-    # ------------------------------------------------------------------
-    # Step 2 — exchange code for tokens and persist
-    # ------------------------------------------------------------------
-
-    async def handle_callback(
-        self,
-        db: AsyncSession,
-        pilot_id: int,
-        code: str,
-        state: str,
-    ) -> dict:
-        """Exchange the authorization code, persist tokens, return token info."""
-        from app.models.live_models import LiveIFOAuthToken
-
-        # First try to find by matching state in pending token
-        result = await db.execute(
-            select(LiveIFOAuthToken).where(LiveIFOAuthToken.access_token.like(f"pending:{state}:%"))
-        )
-        token_row = result.scalar_one_or_none()
-        
-        # Fallback to pilot_id if no matching state found
-        if token_row is None:
-            result = await db.execute(
-                select(LiveIFOAuthToken).where(LiveIFOAuthToken.pilot_id == pilot_id)
-            )
-            token_row = result.scalar_one_or_none()
-
-        if token_row is None or not token_row.access_token.startswith("pending:"):
-            raise IFLiveAuthError(400, 0, "No pending authorization — call begin_authorization first")
-
-        _, saved_state, code_verifier = token_row.access_token.split(":", 2)
-        if saved_state != state:
-            raise IFLiveAuthError(400, 0, "State mismatch — possible CSRF attack")
-
-        token_data = await exchange_authorization_code(
-            code=code,
-            code_verifier=code_verifier,
-            client_id=self.client_id,
-            client_secret=self.client_secret,
-            redirect_uri=self.redirect_uri,
-            auth_base_url=self.auth_base_url,
-        )
-
-        expires_in = token_data.get("expires_in", 1800)
-        token_row.access_token = token_data["access_token"]
-        token_row.refresh_token = token_data.get("refresh_token", "")
-        token_row.expires_at = datetime.now(timezone.utc) + timedelta(seconds=expires_in)
-        token_row.scope = token_data.get("scope")
-        db.add(token_row)
-        await db.commit()
-
-        return token_data
-
-    # ------------------------------------------------------------------
-    # Step 3 — get a ready-to-use client (auto-refresh)
-    # ------------------------------------------------------------------
-
-    async def get_client(self, db: AsyncSession, pilot_id: int) -> IFLiveClient:
-        """Return an ``IFLiveClient`` with a valid access token.
-
-        Refreshes automatically if the stored token has expired.
-        """
-        from app.models.live_models import LiveIFOAuthToken
-
-        result = await db.execute(
-            select(LiveIFOAuthToken).where(LiveIFOAuthToken.pilot_id == pilot_id)
-        )
-        token_row: LiveIFOAuthToken | None = result.scalar_one_or_none()
-
-        if token_row is None or not token_row.refresh_token:
-            raise IFLiveAuthError(401, 0, "No stored token — authorize first")
-
-        # Check expiry with 60-second buffer
-        now = datetime.now(timezone.utc)
-        expires = token_row.expires_at.replace(tzinfo=timezone.utc) if token_row.expires_at else now
-        if expires < now + timedelta(seconds=60):
-            await self._refresh(db, token_row)
-
-        client = IFLiveClient(token_row.access_token, base_url=self.api_base_url)
-        return client
-
-    async def get_any_admin_client(self, db: AsyncSession) -> IFLiveClient:
-        """Pick an available org-admin OAuth token from `live_if_oauth_tokens` and auto-refresh if needed."""
-        from app.models.live_models import LiveIFOAuthToken
-
-        result = await db.execute(
-            select(LiveIFOAuthToken)
-            .where(LiveIFOAuthToken.refresh_token != "")
-            .order_by(LiveIFOAuthToken.expires_at.desc())
-        )
-        rows = list(result.scalars().all())
-        if not rows:
-            raise IFLiveAuthError(401, 0, "No stored IF admin OAuth tokens found")
-
-        last_err: Exception | None = None
-        now = datetime.now(timezone.utc)
-        for token_row in rows:
-            if not token_row.access_token or token_row.access_token.startswith("pending:"):
-                continue
-            try:
-                expires = (
-                    token_row.expires_at.replace(tzinfo=timezone.utc)
-                    if token_row.expires_at
-                    else now
-                )
-                if expires < now + timedelta(seconds=60):
-                    await self._refresh(db, token_row)
-                return IFLiveClient(token_row.access_token, base_url=self.api_base_url)
-            except Exception as exc:
-                last_err = exc
-                continue
-        raise IFLiveAuthError(
-            502,
-            0,
-            f"Could not obtain a valid IF admin OAuth client: {last_err}",
-        )
-
-    # ------------------------------------------------------------------
-    # Explicit refresh
-    # ------------------------------------------------------------------
-
-    async def _refresh(self, db: AsyncSession, token_row) -> None:
-        if not token_row.refresh_token:
-            raise IFLiveAuthError(401, 0, "No refresh token available — re-authorize")
-
-        token_data = await refresh_access_token(
-            refresh_token=token_row.refresh_token,
-            client_id=self.client_id,
-            client_secret=self.client_secret,
-            auth_base_url=self.auth_base_url,
-        )
-        expires_in = token_data.get("expires_in", 1800)
-        token_row.access_token = token_data["access_token"]
-        token_row.refresh_token = token_data.get("refresh_token", token_row.refresh_token)
-        token_row.expires_at = datetime.now(timezone.utc) + timedelta(seconds=expires_in)
-        db.add(token_row)
-        await db.commit()
-
-    async def revoke(self, db: AsyncSession, pilot_id: int) -> None:
-        from app.models.live_models import LiveIFOAuthToken
-
-        result = await db.execute(
-            select(LiveIFOAuthToken).where(LiveIFOAuthToken.pilot_id == pilot_id)
-        )
-        token_row = result.scalar_one_or_none()
-        if token_row:
-            token_row.access_token = ""
-            token_row.refresh_token = ""
-            token_row.expires_at = datetime.now(timezone.utc)
-            db.add(token_row)
-            await db.commit()
+    login = _freshest(logins, pilot_id)
+    if login is None:
+        # OryxGate renews a login when it uses one, which it stops doing while nobody asks it anything.
+        try:
+            async with OryxGateClient() as oryxgate:
+                await oryxgate.get_live_fleet()
+        except OryxGateError as exc:
+            logger.warning("OryxGate could not renew the Infinite Flight logins: %s", exc)
+        login = _freshest(_working(await _read_logins()), pilot_id)
+    if login is None:
+        raise IFLiveAuthError(502, 0, "OryxGate has not renewed the Infinite Flight logins. Try again shortly.")
+    return IFLiveClient(login.access_token)

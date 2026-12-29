@@ -71,6 +71,8 @@ Downstream clients do not pass or manage Infinite Flight OAuth tokens. OryxGate 
 
 OryxGate automatically monitors, refreshes, and tracks validity (`is_valid`) for each admin token upstream, failing over automatically if any single admin's session is revoked. Downstream clients only need a valid `GATEWAY_API_TOKEN`.
 
+**Only OryxGate signs in and refreshes.** Infinite Flight replaces the refresh token on every refresh, so a second service refreshing would break the login. Until TASK-7.12 moves the last OryxOps services over, they read a fresh access token from the table (`get_if_client` in `if_live_client.py`) and never write to it. When every login has expired, OryxOps asks OryxGate for the live fleet, which makes OryxGate renew one.
+
 ### 2.3. Error Codes
 - `401 Unauthorized`: Missing or malformed `Authorization` header, or invalid token.
 - `403 Forbidden`: Token is valid but lacks the required permission scope (e.g. read-only token attempting `POST /api/v1/pireps`, or non-admin attempting `force_refresh=true`).

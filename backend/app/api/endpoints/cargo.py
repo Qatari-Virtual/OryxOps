@@ -579,8 +579,8 @@ async def get_manifest_landing_check(
     from app.models.live_models import Pilot as MainPilot
     from app.services.if_live_client import (
         IFLiveError,
-        IFTokenManager,
         extract_hardest_landing,
+        get_if_client,
     )
 
     manifest = (
@@ -617,7 +617,7 @@ async def get_manifest_landing_check(
         )
 
     try:
-        client = await IFTokenManager().get_any_admin_client(main_db)
+        client = await get_if_client()
     except Exception:
         client = None
     if client is None:
