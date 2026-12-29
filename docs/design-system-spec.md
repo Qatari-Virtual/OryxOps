@@ -256,6 +256,10 @@ Moved to [ui-patterns.md](ui-patterns.md), the guide for every screen.
 
 **Cargo Fleet (`/cargo`, `TASK-7.19`):** one column of aircraft rows; assigned route and deck load in the row (no selected-aircraft panel); reputation as one card with a ring each for the score, landing rate and on time, and the delivery window; open handoff legs only when there are any.
 
+**Warehouse (`/cargo/warehouse`, `TASK-7.20`):** filters (from, to, search, product, kind) above batches grouped under a heading per route. No pagination: the page and the Cargo Map load every pallet (`GET /cargo/warehouse` allows `page_size` up to 10000). A bar at the bottom shows reservations once there are any; claiming an aircraft is left to Cargo Fleet.
+
+**Cargo Map (`/cargo/map`, `TASK-7.20`):** full screen like Fleet Tracker, using `TrackerMap`, a marker per airport. A floating panel (bottom sheet on phones) lists the airports with pallets; picking one draws its routes and lists its batches by route, where they can be reserved; picking a destination narrows to it. Same reservation bar.
+
 **Fleet rows:** on phones the registration spans the screen with the aircraft overlapping it. City names use `--font-artistic` in `--primary`.
 
 **Charts and motion**
@@ -449,6 +453,7 @@ The authenticated shell exposes only the MVP pilot views plus one staff route (`
 | My Scheduled Flights | `/` | `RiFlightTakeoffLine` | Pilots with portal access |
 | Available Fleet | `/fleet` | `RiPlaneLine` | Pilots with portal access |
 | Live Fleet | `/live-fleet` | `RiGlobalLine` | Pilots with portal access |
+| Cargo Map | `/cargo/map` | `RiEarthLine` | Pilots with portal access |
 | Guard Console | `/admin/track` | `RiShieldCheckLine` | Staff (`is_admin` or `is_executive`) |
 
 - **Desktop (`lg+`):** Sticky sidebar, collapsible from `w-64` to an icon rail (`w-20`). Labels stay available to assistive technology when collapsed.

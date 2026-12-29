@@ -1,490 +1,236 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import {
-  RiAddLine,
-  RiCloseLine,
-  RiMapPin2Fill,
-  RiPlaneLine,
-  RiSubtractLine,
-} from "@remixicon/react";
-import { ShimmerInput } from "@/components/kokonut/shimmer-input";
-import { Badge } from "@/components/ui/badge";
+import { useCallback, useMemo, useState } from "react";
+import { RiCloseLine, RiPlaneLine } from "@remixicon/react";
+
+import { TrackerMap, type Focus, type Pin } from "@/components/ops/TrackerMap";
 import { Button } from "@/components/ui/button";
-import { getCargoAirportMeta } from "@/lib/cargoAirports";
-import {
-  projectCargoCoords,
-  WORLD_COUNTRY_PATHS,
-} from "@/lib/worldMapPaths";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import type { WarehouseBatch } from "@/lib/cargoBatches";
+import type { Line } from "@/lib/tracker";
 import { cn } from "@/lib/utils";
-import type { AirportTier, CargoFleetOut, CargoPalletOut } from "@/types/cargo";
-import WarehouseBatchCard, { type WarehouseBatch } from "./WarehouseBatchCard";
+import type { AirportSummary } from "./useWarehouse";
 
-export interface AirportSummary {
-  icao: string;
-  city: string;
-  tier: AirportTier;
-  palletCount: number;
-  readyFleet: CargoFleetOut[];
-  lat: number;
-  lon: number;
-}
+const TIERS = ["ALL", "HUB", "MAJOR", "SPOKE"] as const;
 
-interface CargoWarehouseMapProps {
-  airports: AirportSummary[];
-  selectedAirport: string;
-  onSelectAirport: (icao: string) => void;
-  airportSearch: string;
-  onAirportSearchChange: (val: string) => void;
-  tierFilter: "ALL" | AirportTier;
-  onTierFilterChange: (tier: "ALL" | AirportTier) => void;
-  batches: WarehouseBatch[];
-  palletsAtAirport: CargoPalletOut[];
-  currentPilotId?: number;
-  remainingCap: number;
-  busyPalletIds: Set<string>;
-  onReserve: (palletId: string) => void;
-  onUnreserve: (palletId: string) => void;
-  onReserveAllOpen: (palletIds: string[]) => void;
-  modifierSlot: React.ReactNode;
-}
+const count = (n: number) => `${n} ${n === 1 ? "pallet" : "pallets"}`;
 
-const GRID_LONS = [-150, -120, -90, -60, -30, 0, 30, 60, 90, 120, 150];
-const GRID_LATS = [-30, 0, 30, 60];
-
+/**
+ * The Fleet Tracker's map with a marker per airport and a panel beside it. The panel lists the
+ * airports with pallets; picking one draws where they go and lists them, and picking a
+ * destination narrows the list to that route.
+ */
 export default function CargoWarehouseMap({
   airports,
   selectedAirport,
-  onSelectAirport,
-  airportSearch,
-  onAirportSearchChange,
-  tierFilter,
-  onTierFilterChange,
   batches,
-  palletsAtAirport,
-  currentPilotId,
-  remainingCap,
-  busyPalletIds,
-  onReserve,
-  onUnreserve,
-  onReserveAllOpen,
-  modifierSlot,
-}: CargoWarehouseMapProps) {
-  const stageRef = useRef<HTMLDivElement>(null);
-  const [stageSize, setStageSize] = useState({ width: 960, height: 600 });
-  const [zoom, setZoom] = useState(1.65);
-  const [pan, setPan] = useState({ x: 0, y: 0 });
-  const [initializedCamera, setInitializedCamera] = useState(false);
-  const [drawerOpen, setDrawerOpen] = useState(true);
-  const dragRef = useRef<{ active: boolean; sx: number; sy: number }>({
-    active: false,
-    sx: 0,
-    sy: 0,
+  renderBatches,
+  onSelectAirport,
+}: {
+  airports: AirportSummary[];
+  selectedAirport: string;
+  batches: WarehouseBatch[];
+  renderBatches: (batches: WarehouseBatch[]) => React.ReactNode;
+  onSelectAirport: (icao: string) => void;
+}) {
+  const [tier, setTier] = useState<(typeof TIERS)[number]>("ALL");
+  const [hovered, setHovered] = useState<string | null>(null);
+  // The destination narrowed to, remembered with the airport it belongs to.
+  const [picked, setPicked] = useState<{ from: string; to: string } | null>(null);
+
+  const open = selectedAirport !== "ALL";
+  const destinationKey = [...new Set(batches.map((b) => b.destinationIcao))].sort().join(",");
+  const destinations = useMemo(() => new Set(destinationKey.split(",").filter(Boolean)), [destinationKey]);
+  const route = picked?.from === selectedAirport && destinations.has(picked.to) ? picked.to : null;
+  const current = airports.find((a) => a.icao === selectedAirport);
+  const listed = route ? batches.filter((b) => b.destinationIcao === route) : batches;
+
+  const shown = airports.filter(
+    (ap) =>
+      ap.icao === selectedAirport ||
+      destinations.has(ap.icao) ||
+      ((tier === "ALL" || ap.tier === tier) && (ap.palletCount > 0 || ap.readyFleet.length > 0)),
+  );
+
+  const choose = (icao: string) => {
+    setHovered(null);
+    if (open && icao !== selectedAirport && destinations.has(icao)) setPicked({ from: selectedAirport, to: icao });
+    else onSelectAirport(icao);
+  };
+
+  const pins: Pin[] = shown.map((ap) => {
+    const selected = ap.icao === selectedAirport;
+    const target = ap.icao === route;
+    return {
+      id: ap.icao,
+      position: [ap.lon, ap.lat],
+      priority: selected || target,
+      content: (
+        <button
+          type="button"
+          aria-pressed={selected || target}
+          aria-label={`${ap.icao}, ${ap.city}, ${count(ap.palletCount)}`}
+          onClick={() => choose(ap.icao)}
+          onPointerEnter={() => setHovered(ap.icao)}
+          onPointerLeave={() => setHovered(null)}
+          onFocus={() => setHovered(ap.icao)}
+          onBlur={() => setHovered(null)}
+          className={cn(
+            "whitespace-nowrap rounded-full border px-2 py-0.5 text-xs font-bold tabular-nums shadow-sm transition-transform hover:scale-110 focus-visible:outline-2 focus-visible:outline-ring",
+            selected ? "border-primary bg-primary text-primary-foreground" : "border-border bg-card text-foreground",
+            target && "border-2 border-primary",
+          )}
+        >
+          {ap.icao} {ap.palletCount > 0 && <span className="font-normal">{ap.palletCount}</span>}
+        </button>
+      ),
+    };
   });
 
-  const activeAirportIcao =
-    selectedAirport === "ALL" ? airports[0]?.icao ?? "OTHH" : selectedAirport;
-
-  const activeMeta = useMemo(
-    () =>
-      airports.find((a) => a.icao === activeAirportIcao) ?? {
-        icao: activeAirportIcao,
-        city: getCargoAirportMeta(activeAirportIcao)?.city ?? activeAirportIcao,
-        tier: getCargoAirportMeta(activeAirportIcao)?.tier ?? "MAJOR",
-        palletCount: palletsAtAirport.length,
-        readyFleet: [],
-        lat: getCargoAirportMeta(activeAirportIcao)?.lat ?? 25.2731,
-        lon: getCargoAirportMeta(activeAirportIcao)?.lon ?? 51.6081,
-      },
-    [airports, activeAirportIcao, palletsAtAirport.length],
-  );
-
-  const baseScale = Math.max(stageSize.width / 1000, stageSize.height / 620, 0.8);
-  const effectiveScale = baseScale * zoom;
-
-  const resetCamera = useCallback(
-    (width = stageSize.width, height = stageSize.height) => {
-      const drawerW = width > 900 && drawerOpen ? 415 : 0;
-      const openW = Math.max(320, width - drawerW);
-      const bScale = Math.max(width / 1000, height / 620, 0.8);
-      const nextZoom = 1.6;
-      const eff = bScale * nextZoom;
-      const focus = projectCargoCoords(10, 29);
-      setZoom(nextZoom);
-      setPan({
-        x: openW / 2 - focus.x * eff,
-        y: height / 2 - focus.y * eff,
-      });
-    },
-    [drawerOpen, stageSize.width, stageSize.height],
-  );
-
-  useEffect(() => {
-    const el = stageRef.current;
-    if (!el || typeof ResizeObserver === "undefined") {
-      if (!initializedCamera) {
-        resetCamera(stageSize.width, stageSize.height);
-        setInitializedCamera(true);
+  const pointed = shown.find((a) => a.icao === hovered);
+  const hover = pointed
+    ? {
+        id: pointed.icao,
+        position: [pointed.lon, pointed.lat] as [number, number],
+        content: (
+          <div role="status" className="pointer-events-none w-max rounded-xl border border-border bg-card px-3 py-2 text-sm shadow-lg max-md:hidden">
+            <p className="font-bold text-foreground">
+              {pointed.icao} <span className="font-normal text-primary [font-family:var(--font-artistic)]">{pointed.city}</span>
+            </p>
+            <p className="tabular-nums text-muted-foreground">
+              {count(pointed.palletCount)}
+              {pointed.readyFleet.length > 0 && ` \u00b7 ${pointed.readyFleet[0].registration} ready`}
+            </p>
+          </div>
+        ),
       }
-      return;
-    }
-    const obs = new ResizeObserver((entries) => {
-      const rect = entries[0]?.contentRect;
-      if (rect && rect.width > 0 && rect.height > 0) {
-        setStageSize({ width: rect.width, height: rect.height });
-        if (!initializedCamera) {
-          resetCamera(rect.width, rect.height);
-          setInitializedCamera(true);
-        }
-      }
-    });
-    obs.observe(el);
-    return () => obs.disconnect();
-  }, [initializedCamera, resetCamera, stageSize.width, stageSize.height]);
+    : null;
 
-  const zoomBy = (factor: number) => {
-    const drawerW = stageSize.width > 900 && drawerOpen ? 415 : 0;
-    const cx = Math.max(160, (stageSize.width - drawerW) / 2);
-    const cy = stageSize.height / 2;
-    setZoom((oldZ) => {
-      const nextZ = Math.max(0.85, Math.min(5, oldZ * factor));
-      const ratio = nextZ / oldZ;
-      setPan((p) => ({
-        x: cx - (cx - p.x) * ratio,
-        y: cy - (cy - p.y) * ratio,
-      }));
-      return nextZ;
-    });
-  };
-
-  const destIcaos = useMemo(
-    () => new Set(batches.map((b) => b.destinationIcao)),
-    [batches],
-  );
-
-  const visiblePins = useMemo(
-    () =>
-      airports.filter((ap) => {
-        const isSelected = ap.icao === activeAirportIcao;
-        const isDest = destIcaos.has(ap.icao);
-        return (
-          isSelected ||
-          isDest ||
-          ap.palletCount > 0 ||
-          ap.readyFleet.length > 0
-        );
-      }),
-    [airports, activeAirportIcao, destIcaos],
-  );
-
-  const { arcs, dots } = useMemo(() => {
-    const originMeta = getCargoAirportMeta(activeAirportIcao);
-    if (!originMeta) return { arcs: [], dots: [] };
-    const oPt = projectCargoCoords(originMeta.lon, originMeta.lat);
-    const nextArcs: Array<{ id: string; d: string }> = [];
-    const nextDots: Array<{ id: string; x: number; y: number }> = [
-      { id: originMeta.icao, x: oPt.x, y: oPt.y },
-    ];
-
-    for (const dest of destIcaos) {
-      const destMeta = getCargoAirportMeta(dest);
-      if (!destMeta || dest === originMeta.icao) continue;
-      const dPt = projectCargoCoords(destMeta.lon, destMeta.lat);
-      const mx = (oPt.x + dPt.x) / 2;
-      const my =
-        (oPt.y + dPt.y) / 2 -
-        Math.min(62, Math.hypot(dPt.x - oPt.x, dPt.y - oPt.y) * 0.24);
-      nextArcs.push({
-        id: `${originMeta.icao}-${dest}`,
-        d: `M${oPt.x.toFixed(1)},${oPt.y.toFixed(1)} Q${mx.toFixed(1)},${my.toFixed(1)} ${dPt.x.toFixed(1)},${dPt.y.toFixed(1)}`,
-      });
-      nextDots.push({ id: dest, x: dPt.x, y: dPt.y });
-    }
-    return { arcs: nextArcs, dots: nextDots };
-  }, [activeAirportIcao, destIcaos]);
-
-  const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    if ((e.target as HTMLElement).closest("button, input")) return;
-    dragRef.current = {
-      active: true,
-      sx: e.clientX - pan.x,
-      sy: e.clientY - pan.y,
+  // Memoised so that the map only redraws and moves when something really changed.
+  const { lines, focus } = useMemo(() => {
+    const at = new Map(airports.map((ap) => [ap.icao, [ap.lon, ap.lat] as [number, number]]));
+    const origin = at.get(selectedAirport);
+    const places = (icaos: string[]) => icaos.flatMap((icao) => { const place = at.get(icao); return place ? [place] : []; });
+    const ends = [...destinations].filter((icao) => icao !== selectedAirport);
+    const lines: Line[] = origin
+      ? ends.flatMap((icao) => places([icao]).map((end) => ({ registration: icao, state: "flying", kind: "ahead", points: [origin, end] })))
+      : [];
+    const stocked = airports.filter((ap) => ap.palletCount > 0).map((ap) => ap.icao);
+    const focus: Focus = {
+      key: `${selectedAirport}|${destinationKey}|${stocked.length > 0}`,
+      points: origin ? [origin, ...places(ends)] : places(stocked),
     };
-  };
+    return { lines, focus };
+  }, [airports, selectedAirport, destinations, destinationKey]);
 
-  const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (!dragRef.current.active) return;
-    setPan({
-      x: e.clientX - dragRef.current.sx,
-      y: e.clientY - dragRef.current.sy,
-    });
-  };
+  // The route pointed at or narrowed to stands out; the rest fade.
+  const lit = (hovered && destinations.has(hovered) ? hovered : null) ?? route;
+  const opacity = useCallback((icao: string) => (!lit || icao === lit ? 1 : 0.2), [lit]);
 
-  const handlePointerUp = () => {
-    dragRef.current.active = false;
-  };
+  const stocked = shown.filter((a) => a.palletCount > 0);
+
+  const wide = typeof window !== "undefined" && window.innerWidth >= 768;
+  const panel =
+    "absolute inset-x-2 bottom-2 z-10 flex max-h-[55%] flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-lg md:inset-x-auto md:bottom-auto md:right-4 md:top-4 md:max-h-[calc(100%-2rem)] md:w-96";
 
   return (
-    <div
-      data-testid="warehouse-map-panel"
-      className="relative overflow-hidden rounded-2xl border border-border bg-card shadow-sm"
-    >
-      <div
-        ref={stageRef}
-        onPointerDown={handlePointerDown}
-        onPointerMove={handlePointerMove}
-        onPointerUp={handlePointerUp}
-        onPointerLeave={handlePointerUp}
-        onWheel={(e) => {
-          e.preventDefault();
-          zoomBy(e.deltaY < 0 ? 1.15 : 0.87);
-        }}
-        className="relative h-[440px] w-full cursor-grab overflow-hidden bg-[radial-gradient(circle_at_38%_44%,#F8FAFC_0%,#EDF2F7_100%)] select-none active:cursor-grabbing dark:bg-[radial-gradient(circle_at_38%_44%,#111827_0%,#0B0F17_100%)] lg:h-[620px]"
-      >
-        {/* Floating top-left ICAO search, tier pills, and zoom stack */}
-        <div className="pointer-events-none absolute left-4 top-4 z-20 flex w-60 max-w-[calc(100%-2rem)] flex-col gap-2.5">
-          <div className="pointer-events-auto rounded-xl border border-border bg-card/95 p-2.5 shadow-md backdrop-blur">
-            <ShimmerInput
-              value={airportSearch}
-              onChange={(e) => onAirportSearchChange(e.target.value)}
-              onClear={() => onAirportSearchChange("")}
-              placeholder="Search ICAO..."
-              aria-label="Filter map airports"
-            />
-            <div className="mt-2 grid grid-cols-4 gap-1">
-              {(["ALL", "HUB", "MAJOR", "SPOKE"] as const).map((tier) => (
-                <button
-                  key={tier}
-                  type="button"
-                  onClick={() => onTierFilterChange(tier)}
-                  className={cn(
-                    "rounded-lg px-2 py-1 text-[11px] font-semibold transition-colors",
-                    tierFilter === tier
-                      ? "bg-primary text-primary-foreground"
-                      : "bg-muted/60 text-muted-foreground hover:text-foreground",
-                  )}
-                >
-                  {tier === "ALL" ? "All" : tier}
-                </button>
-              ))}
-            </div>
-          </div>
+    <div data-testid="warehouse-map-panel" className="relative h-full overflow-hidden">
+      <TrackerMap
+        label="Warehouse map"
+        padding={wide ? { top: 140, right: 440, bottom: 60, left: 60 } : { top: 140, right: 30, bottom: 340, left: 30 }}
+        worldCopies
+        pins={pins}
+        labels={[]}
+        lines={lines}
+        opacity={opacity}
+        focus={focus}
+        panel={false}
+        hover={hover}
+        center={null}
+      />
 
-          <div className="pointer-events-auto flex w-fit flex-col overflow-hidden rounded-xl border border-border bg-card/95 shadow-md backdrop-blur">
-            <button
-              type="button"
-              aria-label="Zoom in"
-              onClick={() => zoomBy(1.25)}
-              className="flex h-8 w-8 items-center justify-center border-b border-border text-foreground hover:bg-muted"
-            >
-              <RiAddLine size={16} aria-hidden="true" />
-            </button>
-            <button
-              type="button"
-              aria-label="Zoom out"
-              onClick={() => zoomBy(0.8)}
-              className="flex h-8 w-8 items-center justify-center border-b border-border text-foreground hover:bg-muted"
-            >
-              <RiSubtractLine size={16} aria-hidden="true" />
-            </button>
-            <button
-              type="button"
-              aria-label="Reset map view"
-              onClick={() => resetCamera()}
-              className="flex h-8 w-8 items-center justify-center text-[11px] font-bold text-foreground hover:bg-muted"
-            >
-              1:1
-            </button>
-          </div>
-        </div>
-
-        {/* 50m Web Mercator World Vector Map + Curved Route Arcs + Pin Pills */}
-        <div
-          className="relative h-[620px] w-[1000px] origin-top-left"
-          style={{
-            transform: `translate(${pan.x.toFixed(1)}px, ${pan.y.toFixed(1)}px) scale(${effectiveScale.toFixed(4)})`,
-          }}
-        >
-          <svg
-            viewBox="0 0 1000 620"
-            className="block h-[620px] w-[1000px]"
-            aria-hidden="true"
-          >
-            <g className="stroke-slate-300/40 dark:stroke-slate-700/30" strokeWidth={0.45}>
-              {GRID_LONS.map((lon) => {
-                const { x } = projectCargoCoords(lon, 0);
-                return <line key={`lon-${lon}`} x1={x} y1={0} x2={x} y2={620} />;
-              })}
-              {GRID_LATS.map((lat) => {
-                const { y } = projectCargoCoords(0, lat);
-                return <line key={`lat-${lat}`} x1={0} y1={y} x2={1000} y2={y} />;
-              })}
-            </g>
-            <g>
-              {WORLD_COUNTRY_PATHS.map((d, idx) => (
-                <path
-                  key={idx}
-                  d={d}
-                  className="fill-[#DFE6EE] stroke-[#C3CEDB] dark:fill-[#1F2737] dark:stroke-[#334055]"
-                  strokeWidth={0.55}
-                  strokeLinejoin="round"
-                />
-              ))}
-            </g>
-            <g>
-              {arcs.map((arc) => (
-                <path
-                  key={arc.id}
-                  d={arc.d}
-                  fill="none"
-                  className="stroke-[#6A0C2C] dark:stroke-[#E0537F]"
-                  strokeWidth={1.7 / effectiveScale}
-                  strokeDasharray={`${(5 / effectiveScale).toFixed(2)} ${(4 / effectiveScale).toFixed(2)}`}
-                  opacity={0.82}
-                />
-              ))}
-              {dots.map((dot) => (
-                <circle
-                  key={dot.id}
-                  cx={dot.x}
-                  cy={dot.y}
-                  r={3 / effectiveScale}
-                  strokeWidth={1.2 / effectiveScale}
-                  className="fill-[#6A0C2C] stroke-white dark:fill-[#E0537F] dark:stroke-[#0D0E12]"
-                />
-              ))}
-            </g>
-          </svg>
-
-          <div className="pointer-events-none absolute inset-0">
-            {visiblePins.map((ap) => {
-              const pt = projectCargoCoords(ap.lon, ap.lat);
-              const isSelected = ap.icao === activeAirportIcao;
-              return (
-                <button
-                  key={ap.icao}
-                  type="button"
-                  onClick={() => {
-                    onSelectAirport(ap.icao);
-                    setDrawerOpen(true);
-                  }}
-                  style={{
-                    left: `${pt.x.toFixed(1)}px`,
-                    top: `${pt.y.toFixed(1)}px`,
-                    transform: `translate(-50%, -125%) scale(${(1 / effectiveScale).toFixed(3)})`,
-                  }}
-                  className={cn(
-                    "pointer-events-auto absolute inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-bold tabular-nums whitespace-nowrap shadow-sm transition-shadow",
-                    isSelected
-                      ? "z-20 border-primary bg-primary text-primary-foreground shadow-md"
-                      : "z-10 border-border bg-card text-foreground hover:border-primary/50",
-                  )}
-                >
-                  <RiMapPin2Fill
-                    size={11}
-                    className={
-                      isSelected ? "text-primary-foreground" : "text-primary"
-                    }
-                    aria-hidden="true"
-                  />
-                  <span>
-                    {ap.icao} ({ap.palletCount})
-                  </span>
-                  {ap.tier === "HUB" && (
-                    <span
-                      className={cn(
-                        "rounded px-1.5 py-0.25 text-[10px] font-bold",
-                        isSelected
-                          ? "bg-white/20 text-white"
-                          : "bg-primary text-primary-foreground",
-                      )}
-                    >
-                      HUB
-                    </span>
-                  )}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
-        {!drawerOpen && (
-          <Button
-            type="button"
-            size="sm"
-            onClick={() => setDrawerOpen(true)}
-            className="absolute right-4 top-4 z-20 shadow-md"
-          >
-            Inspect {activeMeta.icao}
-          </Button>
-        )}
+      <div className="pointer-events-none absolute inset-x-0 top-0 z-10 flex flex-col items-start gap-3 bg-gradient-to-b from-background/90 to-transparent px-4 pb-10 pt-4 md:px-7 md:pt-6">
+        <h1 className="text-2xl font-extrabold tracking-tight text-foreground sm:text-3xl">Cargo Map</h1>
+        <Tabs variant="underline" value={tier} onValueChange={(value) => setTier(value as (typeof TIERS)[number])} className="pointer-events-auto">
+          <TabsList aria-label="Airport tier" className="rounded-full bg-card px-2 shadow">
+            {TIERS.map((key) => (
+              <TabsTrigger key={key} value={key}>
+                {key === "ALL" ? "All tiers" : key.charAt(0) + key.slice(1).toLowerCase()}
+              </TabsTrigger>
+            ))}
+          </TabsList>
+        </Tabs>
       </div>
 
-      {/* Floating Right-Hand Inspector Drawer on lg+ (Image 4), cleanly stacked below on smaller widths */}
-      {drawerOpen && (
-        <div className="flex max-h-[520px] min-w-0 flex-col border-t border-border bg-card/98 backdrop-blur lg:absolute lg:bottom-4 lg:right-4 lg:top-4 lg:z-30 lg:max-h-none lg:w-[400px] lg:rounded-xl lg:border lg:shadow-xl">
-          <div className="flex items-start justify-between gap-3 border-b border-border p-4">
-            <div className="min-w-0 space-y-1">
-              <div className="flex flex-wrap items-center gap-2">
-                <h2 className="text-base font-extrabold text-foreground sm:text-lg">
-                  {activeMeta.icao} &mdash; {activeMeta.city}
+        {!open ? (
+          <section
+            aria-label="Airports with pallets"
+            className={cn(panel, "overflow-y-auto")}
+          >
+            <ul className="divide-y divide-border px-3">
+              {stocked.map((ap) => (
+                <li key={ap.icao}>
+                  <button
+                    type="button"
+                    onClick={() => choose(ap.icao)}
+                    onPointerEnter={() => setHovered(ap.icao)}
+                    onPointerLeave={() => setHovered(null)}
+                    className="flex w-full items-baseline justify-between gap-3 rounded-lg px-1 py-2.5 text-left hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring"
+                  >
+                    <span className="min-w-0">
+                      <span className="text-base font-bold text-foreground">{ap.icao}</span>{" "}
+                      <span className="text-primary [font-family:var(--font-artistic)]">{ap.city}</span>
+                    </span>
+                    <span className="shrink-0 text-sm tabular-nums text-muted-foreground">{count(ap.palletCount)}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </section>
+        ) : (
+          <section
+            aria-label={`${selectedAirport} pallets`}
+            className={panel}
+          >
+            <div className="flex items-start justify-between gap-2 px-4 py-3">
+              <div className="min-w-0">
+                <h2 className="text-lg font-bold text-foreground">
+                  {selectedAirport}
+                  {route && ` \u2192 ${route}`}{" "}
+                  <span className="font-normal text-primary [font-family:var(--font-artistic)]">
+                    {airports.find((a) => a.icao === (route ?? selectedAirport))?.city}
+                  </span>
                 </h2>
-                <Badge
-                  variant={activeMeta.tier === "HUB" ? "burgundy" : "outline"}
-                >
-                  {activeMeta.tier}
-                </Badge>
-                {activeMeta.readyFleet.length > 0 && (
-                  <Badge variant="airborne" className="gap-1 tabular-nums">
-                    <RiPlaneLine size={12} aria-hidden="true" />
-                    {activeMeta.readyFleet.length} B77F Ready (
-                    {activeMeta.readyFleet[0].registration})
-                  </Badge>
+                {current && current.readyFleet.length > 0 && (
+                  <p className="flex items-center gap-1 text-sm text-muted-foreground">
+                    <RiPlaneLine className="size-4" aria-hidden="true" />
+                    {current.readyFleet[0].registration} ready
+                  </p>
+                )}
+                {route && (
+                  <div className="flex flex-wrap gap-x-3">
+                    <Button type="button" variant="ghost" size="sm" className="-ml-3" onClick={() => setPicked(null)}>
+                      All destinations
+                    </Button>
+                    {(airports.find((a) => a.icao === route)?.palletCount ?? 0) > 0 && (
+                      <Button type="button" variant="ghost" size="sm" onClick={() => onSelectAirport(route)}>
+                        Pallets at {route}
+                      </Button>
+                    )}
+                  </div>
                 )}
               </div>
-              <p className="text-xs text-muted-foreground">
-                {palletsAtAirport.length} open pallets in {batches.length} AWB{" "}
-                {batches.length === 1 ? "batch" : "batches"}
-              </p>
+              <Button type="button" variant="ghost" size="icon" aria-label="Close airport" onClick={() => onSelectAirport("ALL")}>
+                <RiCloseLine aria-hidden="true" />
+              </Button>
             </div>
-
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => setDrawerOpen(false)}
-              aria-label="Close airport drawer"
-              className="h-8 w-8 shrink-0 p-0"
-            >
-              <RiCloseLine size={16} aria-hidden="true" />
-            </Button>
-          </div>
-
-          <div className="border-b border-border px-4 py-2.5">
-            {modifierSlot}
-          </div>
-
-          <div className="flex-1 space-y-3 overflow-y-auto p-4">
-            {batches.length === 0 ? (
-              <p className="py-10 text-center text-sm text-muted-foreground">
-                No pallets match these filters at {activeMeta.icao}.
-              </p>
-            ) : (
-              batches.map((batch) => (
-                <WarehouseBatchCard
-                  key={batch.key}
-                  batch={batch}
-                  currentPilotId={currentPilotId}
-                  remainingCap={remainingCap}
-                  busyPalletIds={busyPalletIds}
-                  onReserve={onReserve}
-                  onUnreserve={onUnreserve}
-                  onReserveAllOpen={onReserveAllOpen}
-                  compact
-                />
-              ))
-            )}
-          </div>
-        </div>
-      )}
+            <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-3">
+              {listed.length === 0 ? (
+                <p className="py-6 text-center text-sm font-semibold text-muted-foreground">No pallets match.</p>
+              ) : (
+                renderBatches(listed)
+              )}
+            </div>
+          </section>
+        )}
     </div>
   );
 }

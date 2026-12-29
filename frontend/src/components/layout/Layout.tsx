@@ -14,6 +14,7 @@ import {
   RiShieldCheckLine,
   RiSettings3Line,
   RiStackLine,
+  RiEarthLine,
   RiSunLine,
   type RemixiconComponentType,
 } from "@remixicon/react";
@@ -41,6 +42,7 @@ const pilotNavItems: NavItem[] = [
 const cargoNavItems: NavItem[] = [
   { path: "/cargo", label: "Cargo Fleet", icon: RiBox3Line },
   { path: "/cargo/warehouse", label: "Warehouse", icon: RiStackLine },
+  { path: "/cargo/map", label: "Cargo Map", icon: RiEarthLine },
 ];
 
 const staffNavItems: NavItem[] = [

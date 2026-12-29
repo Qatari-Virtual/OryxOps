@@ -4,12 +4,10 @@ import {
   RiArrowUpSLine,
   RiBox3Line,
   RiCheckLine,
-  RiPlaneLine,
+  RiErrorWarningLine,
+  RiStarLine,
 } from "@remixicon/react";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
-import { cn } from "@/lib/utils";
 import {
   formatExpiryCountdown,
   groupPalletsIntoBatches,
@@ -29,7 +27,6 @@ interface WarehouseBatchCardProps {
   onReserve: (palletId: string) => void;
   onUnreserve: (palletId: string) => void;
   onReserveAllOpen: (palletIds: string[]) => void;
-  compact?: boolean;
 }
 
 export default function WarehouseBatchCard({
@@ -40,7 +37,6 @@ export default function WarehouseBatchCard({
   onReserve,
   onUnreserve,
   onReserveAllOpen,
-  compact = false,
 }: WarehouseBatchCardProps) {
   const [expanded, setExpanded] = useState(false);
   const [imgError, setImgError] = useState(false);
@@ -50,162 +46,117 @@ export default function WarehouseBatchCard({
   const canReserveBatch = openIds.length > 0 && remainingCap > 0;
   const expiryLabel = formatExpiryCountdown(batch.earliestExpiry);
 
+  const danger = batch.isDangerousGoods
+    ? `Dangerous goods ${batch.notocCode ?? "CAO"}`
+    : batch.notocCode
+      ? `NOTOC ${batch.notocCode}`
+      : null;
+
   return (
-    <Card className="p-4 transition-colors hover:border-primary/40">
-      <div
-        className={cn(
-          "flex flex-col gap-3",
-          !compact && "sm:flex-row sm:items-start sm:justify-between",
-        )}
-      >
-        <div className="flex min-w-0 flex-1 items-start gap-3.5">
-          <div className="flex h-14 w-14 flex-shrink-0 items-center justify-center overflow-hidden rounded-xl border border-border bg-muted/40">
-            {!imgError ? (
-              <img
-                src={getCargoAssetUrl(batch.imageId)}
-                alt={batch.displayName}
-                className="h-full w-full object-contain p-1"
-                onError={() => setImgError(true)}
-              />
-            ) : (
-              <RiBox3Line
-                size={24}
-                className="text-muted-foreground"
-                aria-hidden="true"
-              />
+    <article
+      aria-label={`${batch.displayName} to ${batch.destinationIcao}`}
+      className="@container border-t border-border py-3 md:rounded-2xl md:border-x md:border-b md:bg-card md:px-4"
+    >
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+        <div className="flex min-w-0 flex-1 items-center gap-3">
+          {imgError ? (
+            <RiBox3Line className="size-10 shrink-0 text-muted-foreground" aria-hidden="true" />
+          ) : (
+            <img
+              src={getCargoAssetUrl(batch.imageId)}
+              alt=""
+              className="size-14 shrink-0 object-contain"
+              onError={() => setImgError(true)}
+            />
+          )}
+          <div className="min-w-0">
+            <h4 className="text-base font-bold leading-tight text-foreground">{batch.displayName}</h4>
+            <p className="text-sm tabular-nums text-muted-foreground">
+              {batch.pallets.length} {batch.pallets.length === 1 ? "pallet" : "pallets"} &middot;{" "}
+              {batch.totalWeightKg.toLocaleString()} kg &middot; {batch.tierName}
+              {batch.deckRule === "MAIN_ONLY" && " \u00b7 Main deck"}
+              {expiryLabel && ` \u00b7 ${expiryLabel}`}
+            </p>
+            {(batch.isQPrime || danger) && (
+              <p className="flex flex-wrap gap-x-3 text-sm font-semibold text-amber-600 dark:text-amber-400">
+                {batch.isQPrime && (
+                  <span className="inline-flex items-center gap-1">
+                    <RiStarLine className="size-4" aria-hidden="true" />
+                    Q-Prime
+                  </span>
+                )}
+                {danger && (
+                  <span className="inline-flex items-center gap-1">
+                    <RiErrorWarningLine className="size-4" aria-hidden="true" />
+                    {danger}
+                  </span>
+                )}
+              </p>
             )}
-          </div>
-
-          <div className="min-w-0 flex-1 space-y-1.5">
-            <div className="flex flex-wrap items-center gap-2">
-              <h3 className="text-[15px] font-bold tracking-tight text-foreground">
-                {batch.tierName} &middot; {batch.displayName}
-              </h3>
-              <Badge variant="burgundy" className="text-xs font-semibold tabular-nums">
-                {batch.pallets.length}{" "}
-                {batch.pallets.length === 1 ? "Pallet" : "Pallets"} &middot;{" "}
-                {batch.totalWeightKg.toLocaleString()} kg
-              </Badge>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2 text-[12.5px] font-medium text-muted-foreground tabular-nums">
-              <span className="inline-flex items-center gap-1 font-semibold font-mono text-foreground">
-                <RiPlaneLine size={13} aria-hidden="true" />
-                {batch.currentIcao} &rarr; {batch.destinationIcao}
-              </span>
-              {batch.originIcao !== batch.currentIcao && (
-                <span>(Origin {batch.originIcao})</span>
-              )}
-            </div>
-
-            <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
-              <Badge variant="outline" className="font-mono">
-                {batch.deckRule}
-              </Badge>
-              {batch.isQPrime && (
-                <Badge variant="gold" className="font-mono">
-                  Q-Prime
-                </Badge>
-              )}
-              {batch.isDangerousGoods && (
-                <Badge variant="tod" className="font-mono">
-                  DG {batch.notocCode ? `(${batch.notocCode})` : "(CAO)"}
-                </Badge>
-              )}
-              {!batch.isDangerousGoods && batch.notocCode && (
-                <Badge variant="tod" className="font-mono">
-                  NOTOC {batch.notocCode}
-                </Badge>
-              )}
-              {expiryLabel && (
-                <Badge variant="outline" className="font-mono text-muted-foreground">
-                  {expiryLabel}
-                </Badge>
-              )}
-            </div>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 sm:flex-shrink-0">
+        <div className="flex w-full gap-2 @lg:w-auto">
           <Button
             type="button"
             variant="outline"
             size="sm"
             onClick={() => setExpanded((prev) => !prev)}
             aria-expanded={expanded}
+            className="flex-1 @lg:flex-none"
           >
-            <span>
-              {expanded
-                ? "Hide Pallets"
-                : `Pick Single (${batch.pallets.length})`}
-            </span>
+            {expanded ? "Hide Pallets" : "Pick Single"}
             {expanded ? (
               <RiArrowUpSLine size={15} aria-hidden="true" />
             ) : (
               <RiArrowDownSLine size={15} aria-hidden="true" />
             )}
           </Button>
-
           <Button
             type="button"
             size="sm"
             disabled={!canReserveBatch}
             onClick={() => onReserveAllOpen(openIds.slice(0, remainingCap))}
+            className="flex-1 @lg:flex-none"
           >
-            Reserve All Open ({openIds.length})
+            Reserve All ({openIds.length})
           </Button>
         </div>
       </div>
 
       {expanded && (
-        <div
-          className={cn(
-            "mt-3 grid gap-2 border-t border-border pt-3",
-            compact ? "grid-cols-1" : "grid-cols-1 md:grid-cols-2",
-          )}
-        >
+        <ul className="mt-2 divide-y divide-border border-t border-border">
           {batch.pallets.map((pallet) => {
-            const isReservedByMe = isPalletReservedByPilot(
-              pallet,
-              currentPilotId,
-            );
-            const isReservedOther =
-              pallet.status === "RESERVED" && !isReservedByMe;
+            const isReservedByMe = isPalletReservedByPilot(pallet, currentPilotId);
+            const isReservedOther = pallet.status === "RESERVED" && !isReservedByMe;
             const isBusy = busyPalletIds.has(pallet.pallet_id);
 
             return (
-              <div
-                key={pallet.pallet_id}
-                className="flex items-center justify-between gap-2 rounded-xl border border-border bg-muted/30 px-3 py-2"
-              >
-                <div className="min-w-0 font-mono text-xs">
-                  <span className="font-bold text-foreground">
-                    {pallet.pallet_id}
-                  </span>
+              <li key={pallet.pallet_id} className="flex items-center justify-between gap-2 py-2">
+                <p className="min-w-0 text-sm tabular-nums">
+                  <span className="font-bold text-foreground">{pallet.pallet_id}</span>
                   <span className="text-muted-foreground">
                     {" "}
-                    &middot; {pallet.weight_kg.toLocaleString()} kg &middot;{" "}
-                    {pallet.slots_required}u
+                    &middot; {pallet.weight_kg.toLocaleString()} kg &middot; {pallet.slots_required}{" "}
+                    {pallet.slots_required === 1 ? "slot" : "slots"}
                   </span>
-                </div>
+                </p>
 
                 {isReservedByMe ? (
                   <Button
                     type="button"
-                    variant="outline"
+                    variant="ghost"
                     size="sm"
                     disabled={isBusy}
                     onClick={() => onUnreserve(pallet.pallet_id)}
                     aria-label={`Unreserve ${pallet.pallet_id}`}
-                    className="h-7 gap-1 border-emerald-500/40 bg-emerald-500/10 px-2.5 text-xs text-emerald-700 hover:bg-emerald-500/20 dark:text-emerald-300"
+                    className="gap-1 text-emerald-700 dark:text-emerald-400"
                   >
-                    <RiCheckLine size={13} aria-hidden="true" />
-                    <span>Reserved</span>
+                    <RiCheckLine size={15} aria-hidden="true" />
+                    Reserved
                   </Button>
                 ) : isReservedOther ? (
-                  <Badge variant="tod" className="font-mono">
-                    Held
-                  </Badge>
+                  <span className="px-3 text-sm font-semibold text-muted-foreground">Held</span>
                 ) : (
                   <Button
                     type="button"
@@ -214,16 +165,15 @@ export default function WarehouseBatchCard({
                     disabled={isBusy || remainingCap <= 0}
                     onClick={() => onReserve(pallet.pallet_id)}
                     aria-label={`Reserve ${pallet.pallet_id}`}
-                    className="h-7 px-2.5 text-xs"
                   >
-                    + Reserve
+                    Reserve
                   </Button>
                 )}
-              </div>
+              </li>
             );
           })}
-        </div>
+        </ul>
       )}
-    </Card>
+    </article>
   );
 }

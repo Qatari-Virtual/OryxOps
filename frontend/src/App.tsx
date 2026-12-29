@@ -17,6 +17,7 @@ import RouteDatabase from "./pages/RouteDatabase";
 import Fleet from "./pages/Fleet";
 import LiveFleet from "./pages/LiveFleet";
 // MapLibre is large, so it loads with the page that needs it.
+const CargoMap = lazy(() => import("./pages/cargo/CargoMap"));
 const FleetTracker = lazy(() => import("./pages/FleetTracker"));
 import FleetRegistry from "./pages/admin/FleetRegistry";
 import AircraftDetail from "./pages/AircraftDetail";
@@ -212,6 +213,7 @@ export default function App() {
           <Route path="/admin/settings" element={<AdminRoute><AdminSettings /></AdminRoute>} />
           <Route path="/admin/fleet" element={<AdminRoute><FleetRegistry /></AdminRoute>} />
           <Route path="/cargo" element={<PilotAccessRoute><CargoFleet /></PilotAccessRoute>} />
+          <Route path="/cargo/map" element={<PilotAccessRoute><Suspense fallback={null}><CargoMap /></Suspense></PilotAccessRoute>} />
           <Route path="/cargo/warehouse" element={<PilotAccessRoute><CargoWarehouse /></PilotAccessRoute>} />
           <Route path="/cargo/dispatch/:fleetId" element={<PilotAccessRoute><CargoDispatch /></PilotAccessRoute>} />
           <Route path="/cargo/flights/:manifestId" element={<PilotAccessRoute><CargoFlightCenter /></PilotAccessRoute>} />
