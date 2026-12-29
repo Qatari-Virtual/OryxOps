@@ -31,7 +31,6 @@ import CargoWarehouse from "./pages/cargo/CargoWarehouse";
 import Login from "./pages/Login";
 import SsoCallback from "./pages/SsoCallback";
 import Showcase from "./pages/Showcase";
-import Shop from "./pages/Shop";
 import Handbook from "./pages/Handbook";
 
 import AdminPilots from "./pages/admin/PilotsPage";
@@ -178,6 +177,8 @@ export default function App() {
         <Route path="/oauth/if-callback" element={<IFCallback />} />
         {/* Legacy EFB links: the flight HUD and ACARS panel live on "/" */}
         <Route path="/efb/*" element={<Navigate to="/" replace />} />
+        {/* The Shop only sold proposal tokens, which no longer exist */}
+        <Route path="/shop" element={<Navigate to="/" replace />} />
         <Route
           element={
             <ProtectedRoute>
@@ -196,7 +197,6 @@ export default function App() {
           <Route path="/calendar" element={<PilotAccessRoute><Calendar /></PilotAccessRoute>} />
           <Route path="/route-database" element={<PilotAccessRoute><RouteDatabase /></PilotAccessRoute>} />
           <Route path="/transfers" element={<PilotAccessRoute><Transfers /></PilotAccessRoute>} />
-          <Route path="/shop" element={<PilotAccessRoute><Shop /></PilotAccessRoute>} />
           <Route path="/handbook" element={<Handbook />} />
           <Route path="/handbook/:sectionId" element={<Handbook />} />
 

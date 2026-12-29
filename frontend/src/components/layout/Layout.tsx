@@ -178,16 +178,13 @@ export default function Layout() {
   const { user } = useAppSelector((s) => s.auth);
   const [drawerOpen, setDrawerOpen] = useState(false);
 
-  const [pendingProposals, setPendingProposals] = useState<number>(0);
   const [pendingApprovals, setPendingApprovals] = useState<number>(0);
-  const [notifyingStaff, setNotifyingStaff] = useState<boolean>(false);
   const [notifyingPilots, setNotifyingPilots] = useState<boolean>(false);
 
   const fetchNotificationCounts = async () => {
     try {
-      const res = await api.get<{ pending_proposals: number; pending_approvals: number }>("/schedules/pending-notifications");
+      const res = await api.get<{ pending_approvals: number }>("/schedules/pending-notifications");
       if (res) {
-        setPendingProposals(res.pending_proposals || 0);
         setPendingApprovals(res.pending_approvals || 0);
       }
     } catch {
@@ -205,19 +202,6 @@ export default function Layout() {
       window.removeEventListener("refresh_notifications", handleRefresh);
     };
   }, []);
-
-  const handleNotifyStaff = async () => {
-    setNotifyingStaff(true);
-    try {
-      const res = await api.post<{ detail: string; count: number }>("/schedules/notify-staff");
-      alert(res.detail || "Notification sent to Staff on Discord!");
-      setPendingProposals(0);
-    } catch (err: any) {
-      alert("Failed to notify staff: " + (err?.response?.data?.detail || err.message));
-    } finally {
-      setNotifyingStaff(false);
-    }
-  };
 
   const handleNotifyPilots = async () => {
     setNotifyingPilots(true);
@@ -334,18 +318,6 @@ export default function Layout() {
             className="flex flex-1 min-w-0 items-center gap-2 overflow-x-auto no-scrollbar"
           />
           <div className="flex items-center gap-1.5 sm:gap-3">
-            {pendingProposals > 0 && (
-              <button
-                onClick={handleNotifyStaff}
-                disabled={notifyingStaff}
-                className="bg-brand hover:bg-brand-light text-white font-black text-xs px-3.5 py-1.5 rounded-full shadow-md transition-all flex items-center gap-1.5 cursor-pointer animate-pulse"
-                title="Click to notify Staff on Discord about your submitted proposals"
-              >
-                <RiRocket2Fill size={14} aria-hidden="true" />
-                <span className="hidden lg:inline">{notifyingStaff ? "Sending..." : `Notify Staff (${pendingProposals})`}</span>
-              </button>
-            )}
-
             {pendingApprovals > 0 && isExecutive && (
               <button
                 onClick={handleNotifyPilots}
