@@ -1,14 +1,15 @@
 import { lazy, Suspense } from "react";
-// Trigger deployment update
 import { useState, useEffect } from "react";
 import { Routes, Route, Navigate, useLocation } from "react-router-dom";
 import { RiLockLine } from "@remixicon/react";
 import { useAppDispatch, useAppSelector } from "./store/hooks";
 import { canAccessCargoAdmin, hasPilotAccess, isAdmin, isStaff } from "./lib/access";
-import { fetchMe, logout } from "./store/slices/authSlice";
+import { fetchMe, isRefusal, logout } from "./store/slices/authSlice";
 import { fetchAircraftSpecs } from "./store/slices/aircraftSlice";
 
+import { useOnline } from "./hooks/useOnline";
 import Layout from "./components/layout/Layout";
+import OfflineScreen from "./components/OfflineScreen";
 import Dashboard from "./pages/Dashboard";
 import Groups from "./pages/Groups";
 import GroupDetail from "./pages/GroupDetail";
@@ -47,6 +48,9 @@ function AuthInitializer({ children }: { children: React.ReactNode }) {
   const token = useAppSelector((state) => state.auth.token);
   const user = useAppSelector((state) => state.auth.user);
   const [initializing, setInitializing] = useState(true);
+  const [unreachable, setUnreachable] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const online = useOnline();
 
   useEffect(() => {
     const checkAuth = async () => {
@@ -65,8 +69,10 @@ function AuthInitializer({ children }: { children: React.ReactNode }) {
       }
       try {
         const result = await dispatch(fetchMe());
+        setUnreachable(false);
         if (fetchMe.rejected.match(result)) {
-          dispatch(logout());
+          if (isRefusal(result.error)) dispatch(logout());
+          else setUnreachable(true);
         } else {
           dispatch(fetchAircraftSpecs());
         }
@@ -78,7 +84,7 @@ function AuthInitializer({ children }: { children: React.ReactNode }) {
       }
     };
     checkAuth();
-}, [token, dispatch, location.pathname]);
+}, [token, dispatch, location.pathname, online, attempt]);
 
   if (initializing) {
     return (
@@ -87,6 +93,11 @@ function AuthInitializer({ children }: { children: React.ReactNode }) {
         <p className="text-sm text-gray-400">Loading OryxOps...</p>
       </div>
     );
+  }
+
+  // Once signed in the page stays, so nothing typed is lost.
+  if (unreachable && token && !user) {
+    return <OfflineScreen onRetry={() => setAttempt((count) => count + 1)} />;
   }
 
   return <>{children}</>;

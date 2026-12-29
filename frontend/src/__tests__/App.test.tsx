@@ -1,5 +1,5 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { Provider } from "react-redux";
 import { MemoryRouter, useLocation } from "react-router-dom";
 import { configureStore } from "@reduxjs/toolkit";
@@ -7,11 +7,15 @@ import authReducer from "../store/slices/authSlice";
 import aircraftReducer from "../store/slices/aircraftSlice";
 import pilotReducer from "../store/slices/pilotSlice";
 import { CurrencyProvider } from "../hooks/useCurrency";
-import { api } from "../api/client";
+import { api, ApiError } from "../api/client";
 import App from "../App";
 import { oryxOpsApi } from "../store/api/oryxOpsApi";
 
-vi.mock("../api/client", () => ({ BASE_URL: "/api", api: { get: vi.fn(), post: vi.fn() } }));
+vi.mock("../api/client", async (original) => ({
+  ApiError: (await original<typeof import("../api/client")>()).ApiError,
+  BASE_URL: "/api",
+  api: { get: vi.fn(), post: vi.fn() },
+}));
 vi.mock("../pages/Dashboard", () => ({ default: () => <p>dashboard page</p> }));
 vi.mock("../pages/LiveTracker", () => ({ default: () => <p>guard console page</p> }));
 vi.mock("../pages/Login", () => ({ default: () => <p>login page</p> }));
@@ -34,9 +38,13 @@ function Path() {
   return <output aria-label="path">{useLocation().pathname}</output>;
 }
 
+/** An error as `user` is what loading the pilot fails with. */
 function renderApp(path: string, user: object | null) {
   vi.mocked(api.get).mockImplementation(async (url: string) => {
-    if (url === "/auth/me") return user;
+    if (url === "/auth/me") {
+      if (user instanceof Error) throw user;
+      return user;
+    }
     if (/^\/aircraft\/\d+$/.test(url)) return airframe;
     if (url === "/schedules/pending-notifications") return {};
     return [];
@@ -132,5 +140,48 @@ describe("App route access", () => {
   it("opens the Guard Console for staff", async () => {
     renderApp("/admin/track", staff);
     expect(await screen.findByText("guard console page")).toBeInTheDocument();
+  });
+});
+
+describe("App without a connection", () => {
+  const online = (value: boolean) => vi.spyOn(navigator, "onLine", "get").mockReturnValue(value);
+  const noAnswer = new Error("Unable to reach the server.");
+
+  beforeEach(() => localStorage.setItem("token", "t"));
+  afterEach(() => {
+    vi.restoreAllMocks();
+    document.documentElement.classList.remove("dark");
+  });
+
+  it("shows the offline state, keeps the session and continues once connected", async () => {
+    online(false);
+    localStorage.setItem("theme", "dark");
+    renderApp("/", noAnswer);
+    expect(await screen.findByRole("heading", { name: "You are offline" })).toBeInTheDocument();
+    expect(document.documentElement).toHaveClass("dark");
+    expect(localStorage.getItem("token")).toBe("t");
+
+    vi.mocked(api.get).mockResolvedValue(pilot);
+    online(true);
+    act(() => void window.dispatchEvent(new Event("online")));
+    expect(await screen.findByText("dashboard page")).toBeInTheDocument();
+  });
+
+  it("says when the server does not answer, and retries", async () => {
+    online(true);
+    renderApp("/", noAnswer);
+    expect(
+      await screen.findByRole("heading", { name: "OryxOps could not be reached" }),
+    ).toBeInTheDocument();
+
+    vi.mocked(api.get).mockResolvedValue(pilot);
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(await screen.findByText("dashboard page")).toBeInTheDocument();
+  });
+
+  it("still signs out when the server refuses the session", async () => {
+    renderApp("/", new ApiError("Inactive", 403));
+    expect(await screen.findByText("login page")).toBeInTheDocument();
+    expect(localStorage.getItem("token")).toBeNull();
   });
 });

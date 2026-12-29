@@ -204,7 +204,7 @@ describe("Sheet component", () => {
     expect(screen.getByText("Operational Flight Briefing")).toBeInTheDocument();
     expect(screen.getByTestId("briefing-content")).toBeInTheDocument();
     expect(sheet).toHaveClass("sheet-content-right");
-    expect(sheet).toHaveClass("right-0");
+    expect(sheet).toHaveClass("right-(--safe-right)");
   });
 
   it("renders bottom slide-out drawer for mobile inspection", async () => {
@@ -234,7 +234,7 @@ describe("Sheet component", () => {
     expect(sheet).toBeInTheDocument();
     expect(screen.getByText("Mobile Ramp Inspection")).toBeInTheDocument();
     expect(sheet).toHaveClass("sheet-content-bottom");
-    expect(sheet).toHaveClass("bottom-0");
+    expect(sheet).toHaveClass("bottom-(--safe-bottom)");
     expect(sheet).toHaveClass("rounded-t-2xl");
   });
 
@@ -256,7 +256,7 @@ describe("Sheet component", () => {
     fireEvent.click(screen.getByRole("button", { name: "Open Left Sheet" }));
     let sheet = await screen.findByRole("dialog");
     expect(sheet).toHaveClass("sheet-content-left");
-    expect(sheet).toHaveClass("left-0");
+    expect(sheet).toHaveClass("left-(--safe-left)");
 
     unmount();
 
@@ -277,7 +277,7 @@ describe("Sheet component", () => {
     fireEvent.click(screen.getByRole("button", { name: "Open Top Sheet" }));
     sheet = await screen.findByRole("dialog");
     expect(sheet).toHaveClass("sheet-content-top");
-    expect(sheet).toHaveClass("top-0");
+    expect(sheet).toHaveClass("top-(--safe-top)");
   });
 
   it("dismisses sheet on Escape key and close button click", async () => {

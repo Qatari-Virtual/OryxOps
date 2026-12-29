@@ -15,6 +15,7 @@ import {
   RiSettings3Line,
   RiEarthLine,
   RiSunLine,
+  RiWifiOffLine,
   type RemixiconComponentType,
 } from "@remixicon/react";
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
@@ -23,6 +24,7 @@ import { useAppSelector } from "../../store/hooks";
 import { hasPilotAccess as checkPilotAccess, isAdmin as checkIsAdmin, isExecutive as checkIsExecutive, isStaff as checkIsStaff } from "../../lib/access";
 import { signOut } from "../../lib/sso";
 import { useCurrency } from "../../hooks/useCurrency";
+import { useOnline } from "../../hooks/useOnline";
 import { api } from "../../api/client";
 
 interface NavItem {
@@ -175,6 +177,7 @@ function SidebarContent({ user, theme, navLabel, collapsed = false }: SidebarCon
 export default function Layout() {
   const location = useLocation();
   const { currency, setCurrency } = useCurrency();
+  const online = useOnline();
   const { user } = useAppSelector((s) => s.auth);
   const [drawerOpen, setDrawerOpen] = useState(false);
 
@@ -259,11 +262,11 @@ export default function Layout() {
   const collapseLabel = sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar";
 
   return (
-    <div className="flex h-screen overflow-hidden">
+    <div className="flex h-dvh overflow-hidden pt-(--safe-top) pr-(--safe-right) pb-(--safe-bottom) pl-(--safe-left)">
       {/* Desktop sidebar */}
       <aside
         className={cn(
-          "hidden lg:flex sticky top-0 h-screen flex-shrink-0 flex-col border-r border-border bg-card transition-[width] duration-300",
+          "hidden lg:flex sticky top-0 h-full flex-shrink-0 flex-col border-r border-border bg-card transition-[width] duration-300",
           sidebarCollapsed ? "w-20" : "w-64",
         )}
       >
@@ -325,6 +328,16 @@ export default function Layout() {
                 <RiRocket2Fill size={14} aria-hidden="true" />
                 <span className="hidden lg:inline">{notifyingPilots ? "Sending..." : `Notify Pilots (${pendingApprovals} Approved)`}</span>
               </button>
+            )}
+
+            {!online && (
+              <p
+                role="status"
+                className="flex items-center gap-1.5 text-sm font-semibold text-amber-600 dark:text-amber-400"
+              >
+                <RiWifiOffLine size={16} aria-hidden="true" />
+                You are offline
+              </p>
             )}
 
             <button

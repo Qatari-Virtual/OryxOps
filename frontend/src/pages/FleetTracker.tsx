@@ -584,7 +584,7 @@ export default function FleetTracker() {
 
   return (
     <div
-      className="relative h-[calc(100dvh-3.5rem)] overflow-hidden bg-background"
+      className="relative h-(--page-height) overflow-hidden bg-background"
       onKeyDown={(event) => {
         if (event.key === "Escape") close();
       }}
