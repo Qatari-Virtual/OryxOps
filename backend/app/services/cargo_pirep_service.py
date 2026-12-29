@@ -9,18 +9,81 @@ from typing import Any
 from fastapi import HTTPException, status
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
 
-from app.models.cargo_models import CargoFleet, CargoManifest
+from app.models.cargo_models import (
+    CargoFleet,
+    CargoManifest,
+    CargoManifestItem,
+    CargoPallet,
+)
 from app.services.cargo_dispatch_links import default_cargo_callsign
 from app.services.oryxgate import OryxGateClient
 
 logger = logging.getLogger("oryxops.cargo.pirep")
+
+DEFAULT_MAX_LANDING_FPM = 500
 
 _PIREP_STATUS_MAP: dict[int, str] = {
     0: "PENDING",
     1: "APPROVED",
     2: "REJECTED",
 }
+
+
+async def _apply_manifest_landing_checks(
+    db: AsyncSession,
+    manifest: CargoManifest,
+) -> bool:
+    """Stamp per-pallet CargoManifestItem.landing_check from manifest.landing_fpm.
+
+    Each pallet is evaluated against its own product.max_landing_fpm, falling
+    back to DEFAULT_MAX_LANDING_FPM (500 fpm) when not defined.
+    """
+    raw_fpm = getattr(manifest, "landing_fpm", None)
+    if raw_fpm is None:
+        return False
+    abs_fpm = abs(int(raw_fpm))
+
+    items = list(
+        (
+            await db.execute(
+                select(CargoManifestItem).where(CargoManifestItem.manifest_id == manifest.id)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    if not items:
+        return False
+
+    pallet_ids = [item.pallet_id for item in items]
+    pallets = list(
+        (
+            await db.execute(
+                select(CargoPallet)
+                .options(selectinload(CargoPallet.product))
+                .where(CargoPallet.pallet_id.in_(pallet_ids))
+            )
+        )
+        .scalars()
+        .all()
+    )
+    pallet_by_id = {p.pallet_id: p for p in pallets}
+
+    changed = False
+    for item in items:
+        pallet = pallet_by_id.get(item.pallet_id)
+        max_fpm = (
+            pallet.product.max_landing_fpm
+            if (pallet is not None and pallet.product is not None and pallet.product.max_landing_fpm)
+            else DEFAULT_MAX_LANDING_FPM
+        )
+        new_status = "PASS" if abs_fpm <= int(max_fpm) else "FAIL"
+        if item.landing_check != new_status:
+            item.landing_check = new_status
+            changed = True
+    return changed
 
 
 def format_hhmm(total_minutes: int) -> str:
@@ -349,6 +412,7 @@ async def submit_cargo_pirep(
         manifest.arrival_pirep_id = submitted_arr_id
     if landing_fpm is not None:
         manifest.landing_fpm = -abs(int(landing_fpm))
+        await _apply_manifest_landing_checks(db, manifest)
     manifest.status = "AWAITING_PIREP"
 
     await db.commit()
@@ -493,6 +557,7 @@ async def sync_manifest_pirep_statuses(
                 m.status = "COMPLETED"
                 if getattr(m, "arrived_at", None) is None:
                     m.arrived_at = datetime.now(timezone.utc).replace(tzinfo=None)
+                await _apply_manifest_landing_checks(db, m)
                 dirty = True
 
     if dirty:
