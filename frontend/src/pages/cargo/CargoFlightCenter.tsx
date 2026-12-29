@@ -1194,13 +1194,12 @@ export default function CargoFlightCenter() {
           setManualLandingFpm(submittedFpm);
           setStatusNotice(
             res.dual_pilot
-              ? `Submitted PIREPs #${res.departure_pirep_id} (${res.p1_flight_time}) & #${res.arrival_pirep_id} (${res.p2_flight_time}).`
-              : `Submitted PIREP #${res.departure_pirep_id} (${res.p1_flight_time}).`,
+              ? `Submitted PIREPs #${res.departure_pirep_id ?? "pending"} (${res.p1_flight_time}) & #${res.arrival_pirep_id ?? "pending"} (${res.p2_flight_time}) — awaiting staff approval.`
+              : `Submitted PIREP #${res.departure_pirep_id ?? "pending"} (${res.p1_flight_time}) — awaiting staff approval.`,
           );
           void refetchManifest();
           void refetchChain();
           void refetchLandingCheck();
-          setFlightResultOpen(true);
         }}
       />
 

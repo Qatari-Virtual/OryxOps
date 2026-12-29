@@ -362,6 +362,8 @@ async def _get_or_create_loading_manifest(
                 )
             )
     if existing_onboard:
+        manifest.total_pallets = len(existing_onboard)
+        manifest.total_weight_kg = sum(p.weight_kg for p in existing_onboard)
         await db.flush()
     return manifest
 
