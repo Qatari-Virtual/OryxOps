@@ -95,6 +95,28 @@ vi.mock("@/store/api/cargoApi", () => ({
     data: undefined,
     isLoading: false,
   },
+  useGetCargoReputationQuery: () => ({
+    data: {
+      airline_reputation: 4.68,
+      avg_time_score: 2.3,
+      avg_landing_score: 2.38,
+      max_score: 5.0,
+      completed_manifests: 12,
+      scored_manifests: 10,
+      time_evaluated_manifests: 10,
+      landing_evaluated_manifests: 12,
+      qprime_sla_days: 3,
+      standard_sla_days: 7,
+      time_pass_count: 18,
+      time_total_count: 20,
+      time_pass_rate: 90.0,
+      landing_pass_count: 95,
+      landing_total_count: 100,
+      landing_pass_rate: 95.0,
+      recent_manifests: [],
+    },
+    isLoading: false,
+  }),
   useClaimCargoFleetMutation: () => [
     (arg: unknown) => ({ unwrap: () => mockClaim(arg) }),
     { isLoading: false },
@@ -106,24 +128,26 @@ vi.mock("@/store/api/cargoApi", () => ({
 }));
 
 describe("CargoFleet (TASK-C4.1)", () => {
-  it("renders LIVE and VIRTUAL freighters with OryxGate status and filters by tab", () => {
+  it("renders separated LIVE and VIRTUAL sections, Cargo Reputation, and filters by search", () => {
     render(
       <MemoryRouter>
         <CargoFleet />
       </MemoryRouter>,
     );
 
-    expect(screen.getByText("A7-BFA")).toBeInTheDocument();
-    expect(screen.getByText("A7-VFA")).toBeInTheDocument();
-    expect(screen.getByText(/ON GROUND/i)).toBeInTheDocument();
+    expect(screen.getAllByText("A7-BFA").length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByText("A7-VFA").length).toBeGreaterThanOrEqual(1);
+    expect(screen.getByText(/LIVE Fleet/i)).toBeInTheDocument();
+    expect(screen.getByText(/VIRTUAL POOL/i)).toBeInTheDocument();
+    expect(screen.getByText("4.68")).toBeInTheDocument();
+    expect(screen.getAllByText(/ON GROUND/i).length).toBeGreaterThanOrEqual(1);
+    expect(screen.queryByText(/ACARS/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/Gate:/i)).not.toBeInTheDocument();
-    expect(screen.queryByText(/OryxGate/i)).not.toBeInTheDocument();
 
-    const liveTab = screen.getByRole("tab", { name: "LIVE" });
-    fireEvent.mouseDown(liveTab, { button: 0 });
-    fireEvent.click(liveTab);
-    expect(screen.getByText("A7-BFA")).toBeInTheDocument();
-    expect(screen.queryByText("A7-VFA")).not.toBeInTheDocument();
+    const search = screen.getByLabelText("Search cargo fleet");
+    fireEvent.change(search, { target: { value: "A7-BFA" } });
+    expect(screen.getByTestId("fleet-row-A7-BFA")).toBeInTheDocument();
+    expect(screen.queryByTestId("fleet-row-A7-VFA")).not.toBeInTheDocument();
   });
 
   it("claims a READY frame and navigates to its dispatch page", async () => {
@@ -134,7 +158,7 @@ describe("CargoFleet (TASK-C4.1)", () => {
       </MemoryRouter>,
     );
 
-    fireEvent.click(screen.getByRole("button", { name: /claim & load/i }));
+    fireEvent.click(screen.getAllByRole("button", { name: /claim & load/i })[0]);
     await waitFor(() => {
       expect(mockClaim).toHaveBeenCalledWith({ fleetId: 1 });
       expect(mockNavigate).toHaveBeenCalledWith("/cargo/dispatch/1");
@@ -149,11 +173,11 @@ describe("CargoFleet (TASK-C4.1)", () => {
       </MemoryRouter>,
     );
 
-    fireEvent.click(screen.getByRole("button", { name: /open deck/i }));
+    fireEvent.click(screen.getAllByRole("button", { name: /open deck/i })[0]);
     expect(mockNavigate).toHaveBeenCalledWith("/cargo/dispatch/2");
   });
 
-  it("renders Open Legs tab and claims an open handoff leg", async () => {
+  it("renders Open Multi-Leg Handoffs and claims an open handoff leg", async () => {
     mockOpenLegs.mockReturnValue({
       data: [
         {
@@ -179,10 +203,6 @@ describe("CargoFleet (TASK-C4.1)", () => {
         <CargoFleet />
       </MemoryRouter>,
     );
-
-    const openTab = screen.getByRole("tab", { name: /Open Legs \(1\)/i });
-    fireEvent.mouseDown(openTab, { button: 0 });
-    fireEvent.click(openTab);
 
     expect(await screen.findByText(/EBLG → VABB/i)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /Claim Leg/i }));
