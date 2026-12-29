@@ -114,7 +114,7 @@ async def list_warehouse_pallets(
     reserved_by_me: bool = False,
     search: str | None = None,
     page: int = Query(1, ge=1),
-    page_size: int = Query(30, ge=1, le=100),
+    page_size: int = Query(30, ge=1, le=10000),
     pilot=Depends(get_current_pilot),
     db: AsyncSession = Depends(get_cargo_db),
     main_db: AsyncSession = Depends(get_db),
