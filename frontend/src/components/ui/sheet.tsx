@@ -29,10 +29,10 @@ SheetOverlay.displayName = SheetPrimitive.Overlay.displayName;
 export type SheetSide = "top" | "bottom" | "left" | "right";
 
 const sheetSideVariants: Record<SheetSide, string> = {
-  top: "sheet-content-top inset-x-0 top-0 border-b border-border",
-  bottom: "sheet-content-bottom inset-x-0 bottom-0 border-t border-border rounded-t-2xl max-h-[85vh]",
-  left: "sheet-content-left inset-y-0 left-0 h-full w-3/4 border-r border-border sm:max-w-sm",
-  right: "sheet-content-right inset-y-0 right-0 h-full w-3/4 border-l border-border sm:max-w-md",
+  top: "sheet-content-top inset-x-0 top-(--safe-top) border-b border-border",
+  bottom: "sheet-content-bottom inset-x-0 bottom-(--safe-bottom) border-t border-border rounded-t-2xl max-h-[85vh]",
+  left: "sheet-content-left top-(--safe-top) bottom-(--safe-bottom) left-(--safe-left) w-3/4 border-r border-border sm:max-w-sm",
+  right: "sheet-content-right top-(--safe-top) bottom-(--safe-bottom) right-(--safe-right) w-3/4 border-l border-border sm:max-w-md",
 };
 
 export interface SheetContentProps

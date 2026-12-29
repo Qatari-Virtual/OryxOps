@@ -49,6 +49,8 @@ Signing out clears the OryxOps session and opens `/logout` on the identity servi
 
 Until all required values are set, the SSO routes return 404 and nobody can sign in. The frontend needs no new variables.
 
+A request that gets no answer from the server (no connection) never ends the session; see [pwa-spec.md](pwa-spec.md).
+
 ## UI
 
 `/login` uses brand colours. While redirecting it shows a status line. Otherwise it shows one message and a native button with the `RiShieldKeyholeLine` icon.

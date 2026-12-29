@@ -22,7 +22,7 @@ export default function CargoMap() {
   const airports = useAirportSummaries();
 
   return (
-    <div className="flex h-[calc(100dvh-3.5rem)] flex-col">
+    <div className="flex h-(--page-height) flex-col">
       <div className="relative min-h-0 flex-1">
         <CargoWarehouseMap
           airports={airports}

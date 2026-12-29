@@ -1,4 +1,4 @@
-import { createSlice, createAsyncThunk, type PayloadAction } from "@reduxjs/toolkit";
+import { createSlice, createAsyncThunk, type PayloadAction, type SerializedError } from "@reduxjs/toolkit";
 import { api } from "../../api/client";
 import { SSO_ID_TOKEN_KEY } from "../../lib/sso";
 import type { AuthUser } from "../../types/auth";
@@ -28,6 +28,9 @@ const initialState: AuthState = {
 export const fetchMe = createAsyncThunk("auth/fetchMe", async () => {
   return api.get<AuthUser>("/auth/me");
 });
+
+/** The server answered and said no, as opposed to not being reachable. */
+export const isRefusal = (error: SerializedError) => error.name === "ApiError";
 
 const authSlice = createSlice({
   name: "auth",
@@ -63,6 +66,8 @@ const authSlice = createSlice({
       })
       .addCase(fetchMe.rejected, (state, action) => {
         state.loading = false;
+        // Without an answer from the server the session may still be good.
+        if (!isRefusal(action.error)) return;
         state.token = null;
         localStorage.removeItem("token");
       });

@@ -183,6 +183,14 @@
     --text-sub: oklch(50% 0.01 250);
     --text-muted: oklch(60% 0.01 250);
 
+    /* ── Installed app: notch, status bar, home indicator ───── */
+    --safe-top: env(safe-area-inset-top, 0px);
+    --safe-right: env(safe-area-inset-right, 0px);
+    --safe-bottom: env(safe-area-inset-bottom, 0px);
+    --safe-left: env(safe-area-inset-left, 0px);
+    --page-height: calc(100dvh - 3.5rem - var(--safe-top) - var(--safe-bottom));
+    --status-bar: #6A0C2C;
+
     /* ── Qatar Al-Annabi Brand Tokens ───────────────────────── */
     --brand: #6A0C2C;
     --brand-dark: #4A0820;
@@ -445,6 +453,16 @@ body {
   font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
     "Helvetica Neue", Arial, sans-serif;
   -webkit-font-smoothing: antialiased;
+}
+
+/* Behind the status bar of the installed app on iPhone, whose text is always white. */
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0 0 auto;
+  z-index: 30;
+  height: var(--safe-top);
+  background: var(--status-bar);
 }
 
 /* ── Layout overrides ──────────────────────────────────────────── */

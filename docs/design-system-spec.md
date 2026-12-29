@@ -446,6 +446,8 @@ flowchart TD
 - **City names:** shown without the airport list's bracketed district (`Paris`, not `Paris (Roissy-en-France, Val-d'Oise)`).
 - **One scrollbar:** only the content column scrolls. It is `relative`, so nothing positioned inside it can make the page scroll as well.
 
+- **Installed app:** full screen, offline state and safe areas are in [pwa-spec.md](pwa-spec.md).
+
 The authenticated shell exposes only the MVP pilot views plus one staff route (`TASK-6.9`).
 
 | Label | Route | Icon | Visible to |

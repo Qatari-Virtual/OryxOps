@@ -119,6 +119,17 @@ describe("Login", () => {
   });
 });
 
+describe("Login without a connection", () => {
+  it("says so instead of blaming the sign-in service", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("Failed to fetch")));
+    const onLine = vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+    renderLogin();
+    expect(await screen.findByText(/you are offline/i)).toBeInTheDocument();
+    expect(screen.queryByText(/unavailable/i)).not.toBeInTheDocument();
+    onLine.mockRestore();
+  });
+});
+
 describe("signOut", () => {
   it("clears the session and signs out centrally", async () => {
     stubConfig(config);

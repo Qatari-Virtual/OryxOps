@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { Provider } from "react-redux";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { configureStore } from "@reduxjs/toolkit";
@@ -78,6 +78,20 @@ describe("Layout scrolling", () => {
     renderLayout();
     // Without `relative`, hidden screen-reader text scrolls the whole page as well.
     expect(screen.getByRole("main").parentElement).toHaveClass("relative", "overflow-y-auto");
+  });
+});
+
+describe("Layout without a connection", () => {
+  it("says so in the top bar while the page stays", () => {
+    renderLayout();
+    expect(screen.queryByText("You are offline")).not.toBeInTheDocument();
+    const onLine = vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+    act(() => void window.dispatchEvent(new Event("offline")));
+    expect(screen.getByRole("status")).toHaveTextContent("You are offline");
+    expect(screen.getByText("page content")).toBeInTheDocument();
+    onLine.mockRestore();
+    act(() => void window.dispatchEvent(new Event("online")));
+    expect(screen.queryByText("You are offline")).not.toBeInTheDocument();
   });
 });
 
