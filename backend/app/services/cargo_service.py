@@ -13,6 +13,7 @@ from fastapi import HTTPException, status
 from sqlalchemy import and_, delete, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
 
 from app.schemas.cargo import CargoManifestOut
 from app.services.cargo_dispatch_links import (
@@ -330,7 +331,9 @@ async def _get_or_create_loading_manifest(
     existing_onboard = list(
         (
             await db.execute(
-                select(CargoPallet).where(
+                select(CargoPallet)
+                .options(selectinload(CargoPallet.product))
+                .where(
                     CargoPallet.current_fleet_id == fleet.id,
                     CargoPallet.status == "IN_PLANE",
                 )
