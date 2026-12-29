@@ -4,6 +4,7 @@ import { RiAlertLine, RiCheckLine, RiTimeLine } from "@remixicon/react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Stat } from "@/components/layout/Page";
 import RequestChart from "@/components/admin/RequestChart";
 import { cn } from "@/lib/utils";
 import {
@@ -28,15 +29,6 @@ function stateOf(admin: IfAdmin) {
   if (admin.is_pending) return { label: "Waiting for login", icon: RiTimeLine, tone: "text-amber-600 dark:text-amber-400" };
   if (!admin.is_valid) return { label: "Login needed", icon: RiAlertLine, tone: "text-rose-600 dark:text-rose-400" };
   return { label: "Connected", icon: RiCheckLine, tone: "text-emerald-700 dark:text-emerald-400" };
-}
-
-function Stat({ label, value }: { label: string; value: string }) {
-  return (
-    <div>
-      <p className="text-xs font-semibold text-muted-foreground">{label}</p>
-      <p className="font-mono text-2xl font-bold text-foreground">{value}</p>
-    </div>
-  );
 }
 
 /** API Access in Settings: the Infinite Flight logins. */

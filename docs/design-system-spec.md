@@ -11,8 +11,8 @@ OryxOps is an executive-tier aviation operations console. Its visual language me
 ### Core Visual Attributes
 - **Heritage & Luxury:** Centered around the iconic Qatar Al-Annabi deep burgundy (`#6A0C2C` / `#A8244E`) complemented by subtle champagne gold highlights (`#C5A059`).
 - **Operational Clarity:** High information density without visual clutter. Operational numbers (UTC, altitude, ground speed, coordinates, registrations) use tabular monospace typography.
-- **Surface Elevation:** Crisp cards with hairline borders (`1px`) and soft glassmorphism (`backdrop-blur-md`), avoiding heavy, muddy shadows.
-- **Sleek Micro-Interactions:** Powered by **Kokonut UI** for fluid state transitions, action pickers, pulsing telemetry indicators, and shimmer borders on active flight phases.
+- **Surface Elevation:** Hairline borders (`1px`); no glass blur or heavy shadows.
+- **Layout and components:** see [ui-patterns.md](ui-patterns.md).
 - **Visual Blueprints:** For live screenshot references of headers, metric counters, flight phase rails, accordions, and pilot cards, see [**Design Inspiration Reference**](file:///c:/Users/bum90/Bumy/Coding/OryxOps/docs/design-inspiration.md).
 
 ---
@@ -252,25 +252,11 @@ To maintain visual harmony, high-contrast readability, and alignment with Qatar 
 
 ### 3.2 Page Design Guidelines
 
-Set while designing My Scheduled Flights (section 4.4). Apply them to other pilot-facing pages.
+Moved to [ui-patterns.md](ui-patterns.md), the guide for every screen.
 
-**Content**
-- Show only what the pilot acts on. No section subtitles, explanatory captions ("estimated", "assigned") or labels that repeat what is already visible ("Leg 1").
-- No summary tiles that do not help with the current task.
-- No badge or pill for the normal state. Show a state only when it matters ("Airborne", "Stopped"), as plain coloured text with an icon.
-- Prefer a symbol to a word where it reads at once (up-right arrow for climb, down-right for descent), keeping the word for screen readers.
+**Cargo Fleet (`/cargo`, `TASK-7.19`):** one column of aircraft rows; assigned route and deck load in the row (no selected-aircraft panel); reputation as one card with a ring each for the score, landing rate and on time, and the delivery window; open handoff legs only when there are any.
 
-**Layout and space**
-- Compact: no large empty areas, no tall cards. Keep related things close (a heading sits right above what it names).
-- No card wrapped around other cards.
-- Phones: no card boxes. Separate items with a hairline and use the full width; images may bleed to the screen edges. Flags never do.
-- Padding above and below a row is equal.
-- A route reads left to right on every screen: departure left, destination right, mirrored.
-
-**Type and imagery**
-- The one identifier that matters (registration) is very large and heavy; on phones it spans the screen with the aircraft overlapping it.
-- ICAO codes are large and bold. City names use `--font-artistic` in `--primary`.
-- Real artwork (the landing site's aircraft side views, country flags) instead of decorative panels, watermarks or gradients.
+**Fleet rows:** on phones the registration spans the screen with the aircraft overlapping it. City names use `--font-artistic` in `--primary`.
 
 **Charts and motion**
 - A time bar is drawn to scale. No icon, ticks or legend dots; labels are small and quiet, with one accent colour (amber) for the action point.
@@ -612,12 +598,7 @@ The `/admin/track` route, staff only: every active guard alert, with a reminder 
 
 ## 5. Responsive Breakpoint Rules
 
-| Viewport | Width | Layout Behavior |
-| :--- | :--- | :--- |
-| Mobile | `< 640px` | Single column stacked cards, bottom navigation or drawer sheet, hidden secondary micro-labels. |
-| Tablet | `640px - 1024px` | 2-column bento grids, collapsed navigation rail, horizontally scrollable operational tables. |
-| Desktop | `1024px - 1440px` | 3-column bento grids, full two-column layout (sidebar + workspace), full flight phase rails. |
-| Widescreen | `> 1440px` | Multi-panel live operations view: dispatch board + live radar + ACARS stream side-by-side. |
+Check every screen at `375px+`, `768px+` and `1440px+`. Layout per width is in [ui-patterns.md](ui-patterns.md).
 
 ---
 
