@@ -43,7 +43,7 @@ export interface Booking {
 export interface BriefingLeg {
   booking_id: number;
   schedule_id: number;
-  route_id: number;
+  route_id: number | null;
   callsign: string;
   dep_icao: string;
   arr_icao: string;
@@ -70,9 +70,8 @@ export interface DispatchBriefing {
 }
 
 export interface CreateBookingArgs {
-  aircraftId: string;
-  /** One route, or two consecutive routes in flying order. */
-  routeIds: [number] | [number, number];
+  /** One staff schedule, or two consecutive ones in flying order. */
+  scheduleIds: [number] | [number, number];
 }
 
 interface BookingState {
@@ -117,12 +116,9 @@ export const createBooking = createAsyncThunk<
   DispatchBriefing,
   CreateBookingArgs,
   { rejectValue: string }
->("booking/create", async ({ aircraftId, routeIds }, { rejectWithValue }) => {
+>("booking/create", async ({ scheduleIds }, { rejectWithValue }) => {
   try {
-    return await api.post<DispatchBriefing>("/v1/bookings", {
-      aircraft_id: aircraftId,
-      route_ids: routeIds,
-    });
+    return await api.post<DispatchBriefing>("/v1/bookings", { schedule_ids: scheduleIds });
   } catch (err) {
     return rejectWithValue(err instanceof Error ? err.message : "Failed to create booking");
   }
