@@ -6,6 +6,7 @@ import { PilotAvatar } from "@/components/ops/PilotAvatar";
 import { ShimmerInput } from "@/components/kokonut/shimmer-input";
 import { Airport } from "@/components/ops/Airport";
 import { LandingTimeline, aircraftPhoto, formatDuration } from "@/components/ops/FlightAssignment";
+import { Page } from "@/components/layout/Page";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -284,8 +285,7 @@ export default function Fleet() {
   const shown = all.filter((item) => inFilter(item, filter) && (!needle || matches(item, needle)));
 
   return (
-    <div className="mx-auto max-w-4xl space-y-4 px-4 py-6 sm:px-6 sm:py-8">
-      <h1 className="text-2xl font-extrabold tracking-tight text-foreground sm:text-3xl">Available Fleet</h1>
+    <Page title="Available Fleet" className="space-y-4">
 
       <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
         <Tabs variant="underline" value={filter} onValueChange={(value) => setFilter(value as Filter)} className="md:w-auto">
@@ -339,6 +339,6 @@ export default function Fleet() {
       ) : (
         <Skeleton className="h-80 w-full rounded-2xl" />
       )}
-    </div>
+    </Page>
   );
 }
