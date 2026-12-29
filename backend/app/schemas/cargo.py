@@ -13,6 +13,7 @@ ManifestStatus = Literal[
 ]
 UnloadedAction = Literal["ONBOARD", "DELIVERED", "DROPPED_OPEN", "CARRIED_OVER"]
 LandingCheck = Literal["PENDING", "PASS", "FAIL", "NOT_SET"]
+TimeCheck = Literal["PENDING", "PASS", "FAIL", "NOT_SET"]
 
 
 def _check_even_slots(value: int | None) -> int | None:
@@ -319,6 +320,7 @@ class CargoManifestItemOut(BaseModel):
     slots_required: int
     unloaded_action: UnloadedAction
     landing_check: LandingCheck
+    time_check: TimeCheck = "NOT_SET"
     created_at: datetime
 
 
@@ -341,6 +343,9 @@ class CargoManifestOut(BaseModel):
     has_notoc: bool
     open_for_handoff: bool = False
     landing_fpm: int | None = None
+    time_score: float | None = None
+    landing_score: float | None = None
+    reputation_score: float | None = None
     departure_pirep_id: int | None = None
     arrival_pirep_id: int | None = None
     departure_pirep_status: str | None = None
@@ -537,3 +542,41 @@ class CargoLandingCheckOut(BaseModel):
     destination_icao: str | None = None
     timestamp: str | None = None
     selection_rule: str = "HARDEST"
+
+
+# ---------------------------------------------------------------------------
+# Cargo Reputation
+# ---------------------------------------------------------------------------
+class CargoReputationManifestOut(BaseModel):
+    manifest_id: int
+    fleet_id: int
+    origin_icao: str
+    destination_icao: str
+    landing_fpm: int | None = None
+    time_score: float | None = None
+    landing_score: float | None = None
+    reputation_score: float | None = None
+    total_pallets: int = 0
+    arrived_at: datetime | None = None
+
+
+class CargoReputationOut(BaseModel):
+    """Airline-wide Cargo Reputation aggregated from completed manifests (0.00-5.00 scale)."""
+
+    airline_reputation: float | None = None
+    avg_time_score: float | None = None
+    avg_landing_score: float | None = None
+    max_score: float = 5.0
+    completed_manifests: int = 0
+    scored_manifests: int = 0
+    time_evaluated_manifests: int = 0
+    landing_evaluated_manifests: int = 0
+    qprime_sla_days: int = 3
+    standard_sla_days: int = 7
+    time_pass_count: int = 0
+    time_total_count: int = 0
+    time_pass_rate: float | None = None
+    landing_pass_count: int = 0
+    landing_total_count: int = 0
+    landing_pass_rate: float | None = None
+    recent_manifests: list[CargoReputationManifestOut] = Field(default_factory=list)

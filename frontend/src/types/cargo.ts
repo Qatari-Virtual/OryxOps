@@ -17,6 +17,7 @@ export type ManifestStatus =
   | "CANCELLED";
 export type UnloadedAction = "ONBOARD" | "DELIVERED" | "DROPPED_OPEN" | "CARRIED_OVER";
 export type LandingCheck = "PENDING" | "PASS" | "FAIL" | "NOT_SET";
+export type TimeCheck = "PENDING" | "PASS" | "FAIL" | "NOT_SET";
 
 export type PalletEventType =
   | "GENERATED"
@@ -337,6 +338,7 @@ export interface CargoManifestItemOut {
   slots_required: number;
   unloaded_action: UnloadedAction;
   landing_check: LandingCheck;
+  time_check?: TimeCheck;
   created_at: string;
 }
 
@@ -357,6 +359,9 @@ export interface CargoManifestOut {
   has_notoc: boolean;
   open_for_handoff?: boolean;
   landing_fpm: number | null;
+  time_score?: number | null;
+  landing_score?: number | null;
+  reputation_score?: number | null;
   departure_pirep_id: number | null;
   arrival_pirep_id: number | null;
   departure_pirep_status?: string | null;

@@ -120,7 +120,7 @@ The **12 Qatar Airways Cargo product tiers**. Drives Pallet ID generation (`Qrli
 | `max_weight_kg` | `SMALLINT UNSIGNED` | NO | — | — | Maximum generated pallet weight in kg. |
 | `export_icaos` | `JSON` | YES | `NULL` | — | Optional list of preferred export origin ICAOs (`NULL` = any active airport). |
 | `expiry_days` | `SMALLINT UNSIGNED` | YES | `NULL` | — | Days until pallet expires (`7` for `QR Fresh`, `NULL` = never expires). |
-| `max_landing_fpm` | `SMALLINT UNSIGNED` | YES | `NULL` | — | Optional per-pallet max landing rate (e.g., `300`); `NULL` = TBD / no rule yet. |
+| `max_landing_fpm` | `SMALLINT UNSIGNED` | YES | `NULL` | — | Per-tier max landing rate (`500` universal law; stricter overrides: `QR TechLift = 250`, `QR EnergyLift = 350`). |
 | `notoc_code` | `VARCHAR(16)` | YES | `NULL` | — | Optional special cargo / NOTOC code (e.g., `AVI`, `PIL`, `PER`). |
 | `spawn_weight` | `SMALLINT UNSIGNED` | NO | `10` | — | Relative spawn weight (auto-normalized across active tiers; UI can show `%`). |
 | `is_active` | `TINYINT(1)` | NO | `1` | — | Staff toggle: `1` = enabled for generation, `0` = paused. |
@@ -199,7 +199,10 @@ Tracks each cargo flight leg on a frame — route, pilot(s), mode (`LIVE`/`VIRTU
 | `total_pallets` | `SMALLINT UNSIGNED` | NO | `0` | — | Frozen snapshot count of pallets on this leg (survives 3-month cleanup). |
 | `total_weight_kg` | `INT UNSIGNED` | NO | `0` | — | Frozen snapshot payload in kg (survives 3-month cleanup; feeds SimBrief copy). |
 | `has_notoc` | `TINYINT(1)` | NO | `0` | — | Frozen snapshot: `1` if any DG/NOTOC pallet was carried on this leg. |
-| `landing_fpm` | `SMALLINT UNSIGNED` | YES | `NULL` | — | Always store `abs(landing_fpm)`. Pilot-submitted from PIREP (IF API values checked via OryxGate cache only). |
+| `landing_fpm` | `SMALLINT UNSIGNED` | YES | `NULL` | — | Always stored as positive magnitude `abs(landing_fpm)` (e.g. `283`). Pilot-submitted or locked from IF PublicApi v3 on PIREP submit. |
+| `time_score` | `DECIMAL(3,2)` | YES | `NULL` | — | Delivery SLA score (`0.00–2.50`) computed on PIREP approval for pallets where `pallet.destination_icao == manifest.destination_icao` (`(pass / dest_total) * 2.5`; `NULL` if 0 due pallets). |
+| `landing_score` | `DECIMAL(3,2)` | YES | `NULL` | — | Landing score (`0.00–2.50`) computed for **every** pallet on the manifest (`(pass / total) * 2.5`; `NULL` if `0` pallets or `landing_fpm` is `NULL`). |
+| `reputation_score` | `DECIMAL(3,2)` | YES | `NULL` | — | Combined manifest Cargo Reputation rating (`0.00–5.00` = `time_score + landing_score`; `NULL` if either component is `NULL`). |
 | `departure_pirep_id` | `INT UNSIGNED` | YES | `NULL` | INDEX | Captain / departure pilot's PIREP ID. |
 | `arrival_pirep_id` | `INT UNSIGNED` | YES | `NULL` | INDEX | Optional co-pilot / arrival pilot's PIREP ID (`LIVE` split legs only). |
 | `departed_at` | `DATETIME` | YES | `NULL` | — | Set when pilot clicks **Confirm Load / Depart** (or synced from OryxGate event). |
@@ -232,7 +235,8 @@ Links individual pallets (`cargo_v2_pallets`) to a flight leg (`cargo_v2_manifes
 | `slot_code` | `VARCHAR(16)` | NO | — | — | Deck slot on the aircraft (e.g., `MD-01`..`MD-27`, `LD-01`..`LD-10`). |
 | `slots_required` | `TINYINT UNSIGNED` | NO | `1` | — | Slots consumed (default `1`; future oversized cargo). |
 | `unloaded_action` | `ENUM('ONBOARD', 'DELIVERED', 'DROPPED_OPEN', 'CARRIED_OVER')` | NO | `'ONBOARD'` | — | What happened to this pallet at the end of the leg. |
-| `landing_check` | `ENUM('PENDING', 'PASS', 'FAIL', 'NOT_SET')` | NO | `'NOT_SET'` | — | Per-pallet landing rule result (`NOT_SET` when tier `max_landing_fpm` is `NULL`). |
+| `landing_check` | `ENUM('PENDING', 'PASS', 'FAIL', 'NOT_SET')` | NO | `'NOT_SET'` | — | Per-pallet landing rule result evaluated on PIREP submit/approval (`abs(landing_fpm) <= max_landing_fpm`, universal `500 fpm` fallback). |
+| `time_check` | `ENUM('PENDING', 'PASS', 'FAIL', 'NOT_SET')` | NO | `'NOT_SET'` | — | Per-pallet delivery SLA result computed on PIREP approval **only** for pallets reaching their destination (`Q-Prime <= 3d`, `Standard <= 7d`, configurable in `cargo_v2_settings`). Transit pallets stay `'NOT_SET'`. |
 | `created_at` | `DATETIME` | NO | `CURRENT_TIMESTAMP` | — | When pallet was added to this manifest. |
 
 ### Indexes
@@ -304,6 +308,8 @@ Key/value table for staff-managed cargo generation and operational controls (mat
 | `retention_months` | `3` | Months after `COALESCE(delivered_at, updated_at)` before `DELIVERED`/`EXPIRED` pallets are deleted |
 | `q_prime_spawn_chance` | `0.10` | Probability (`0.0`–`1.0`) a generated pallet gets the `Q-Prime (VIC)` rush tag |
 | `dg_spawn_chance` | `0.05` | Probability (`0.0`–`1.0`) a generated pallet gets the `Dangerous Goods (CAO)` tag |
+| `reputation_qprime_days` | `3` | Q-Prime delivery SLA (days from generation) for positive `time_score` |
+| `reputation_standard_days` | `7` | Standard (non-Q-Prime) delivery SLA (days from generation) for positive `time_score` |
 
 ### Indexes
 - `PRIMARY KEY (setting_key)`

@@ -10,6 +10,7 @@ from sqlalchemy import (
     ForeignKey,
     Integer,
     JSON,
+    Numeric,
     SmallInteger,
     String,
     UniqueConstraint,
@@ -174,6 +175,9 @@ class CargoManifest(CargoBase):
     has_notoc: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     open_for_handoff: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     landing_fpm: Mapped[int | None] = mapped_column(SmallInteger, nullable=True)
+    time_score: Mapped[float | None] = mapped_column(Numeric(3, 2), nullable=True)
+    landing_score: Mapped[float | None] = mapped_column(Numeric(3, 2), nullable=True)
+    reputation_score: Mapped[float | None] = mapped_column(Numeric(3, 2), nullable=True)
     departure_pirep_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     arrival_pirep_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     departed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
@@ -268,6 +272,11 @@ class CargoManifestItem(CargoBase):
     )
     landing_check: Mapped[str] = mapped_column(
         Enum("PENDING", "PASS", "FAIL", "NOT_SET", name="cargo_landing_check"),
+        nullable=False,
+        default="NOT_SET",
+    )
+    time_check: Mapped[str] = mapped_column(
+        Enum("PENDING", "PASS", "FAIL", "NOT_SET", name="cargo_time_check"),
         nullable=False,
         default="NOT_SET",
     )

@@ -27,14 +27,6 @@ import { ShimmerInput } from "@/components/kokonut/shimmer-input";
 import PaperManifestSheet from "@/components/cargo/PaperManifestSheet";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Progress } from "@/components/ui/progress";
@@ -55,6 +47,7 @@ import {
   WORLD_COUNTRY_PATHS,
 } from "@/lib/worldMapPaths";
 import { CargoPirepModal } from "@/components/cargo/CargoPirepModal";
+import { CargoFlightResultDialog } from "@/components/cargo/CargoFlightResultDialog";
 import { aircraftPhoto } from "@/components/ops/FlightAssignment";
 import {
   useCancelPlannedCargoLegMutation,
@@ -1211,154 +1204,32 @@ export default function CargoFlightCenter() {
         }}
       />
 
-      {/* Flight Result Dialog (PIREP approval status + landing rate pass/fail) */}
-      <Dialog open={flightResultOpen} onOpenChange={setFlightResultOpen}>
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle className="flex items-center gap-2">
-              <RiPlaneLine className="h-4 w-4 text-primary" aria-hidden="true" />
-              <span>Flight Result</span>
-            </DialogTitle>
-            <DialogDescription>
-              {manifest.origin_icao} &rarr; {manifest.destination_icao} &middot; PIREP status and landing rate check.
-            </DialogDescription>
-          </DialogHeader>
-
-          {(() => {
-            const effectiveFpm =
-              typeof liveLandingCheck?.landing_fpm === "number"
-                ? Math.round(Math.abs(liveLandingCheck.landing_fpm))
-                : typeof manifest.landing_fpm === "number"
-                  ? Math.round(Math.abs(manifest.landing_fpm))
-                  : manualLandingFpm;
-            const maxFpm =
-              typeof liveLandingCheck?.governing_max_fpm === "number"
-                ? Math.abs(liveLandingCheck.governing_max_fpm)
-                : 500;
-            const isPass =
-              liveLandingCheck?.status === "PASS" ||
-              liveLandingCheck?.status === "OK" ||
-              (effectiveFpm != null && maxFpm != null && effectiveFpm <= maxFpm);
-            const isFail =
-              liveLandingCheck?.status === "FAIL" ||
-              (effectiveFpm != null && maxFpm != null && effectiveFpm > maxFpm);
-            const pirepStatus = manifest.departure_pirep_status ?? "PENDING";
-
-            return (
-              <div className="space-y-3">
-                {/* PIREP Status Row */}
-                <div className="flex items-center justify-between rounded-xl border border-border bg-muted/30 px-3.5 py-2.5">
-                  <div>
-                    <p className="font-mono text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
-                      PIREP Status
-                    </p>
-                    <p className="font-mono text-xs font-semibold text-foreground">
-                      {manifest.departure_pirep_id ? `#${manifest.departure_pirep_id}` : "Pending"}
-                      {manifest.arrival_pirep_id &&
-                      manifest.arrival_pirep_id !== manifest.departure_pirep_id
-                        ? ` · #${manifest.arrival_pirep_id}`
-                        : ""}
-                    </p>
-                  </div>
-                  <Badge
-                    variant={
-                      pirepStatus === "APPROVED"
-                        ? "airborne"
-                        : pirepStatus === "REJECTED"
-                          ? "stopped"
-                          : "tod"
-                    }
-                    className="font-mono text-[11px]"
-                  >
-                    {pirepStatus}
-                  </Badge>
-                </div>
-
-                {/* Landing Rate Result Row */}
-                <div
-                  className={cn(
-                    "flex items-center justify-between rounded-xl border px-3.5 py-3",
-                    isFail
-                      ? "border-destructive/40 bg-destructive/10"
-                      : isPass
-                        ? "border-[var(--status-approved-border)] bg-[var(--status-approved-bg)]"
-                        : "border-border bg-muted/30",
-                  )}
-                >
-                  <div>
-                    <p className="font-mono text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
-                      Landing Rate
-                    </p>
-                    <p className="font-mono text-base font-bold text-foreground tabular-nums">
-                      {effectiveFpm != null ? `-${effectiveFpm} fpm` : "Not recorded"}
-                    </p>
-                    {maxFpm != null && (
-                      <p className="font-mono text-[10.5px] text-muted-foreground">
-                        Limit: -{maxFpm} fpm
-                      </p>
-                    )}
-                  </div>
-                  <Badge
-                    variant={isFail ? "stopped" : isPass ? "airborne" : "outline"}
-                    className="font-mono text-xs font-bold"
-                  >
-                    {isFail ? "FAILED" : isPass ? "PASSED" : "PENDING"}
-                  </Badge>
-                </div>
-              </div>
-            );
-          })()}
-
-          <DialogFooter className="gap-2 sm:justify-between">
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={async () => {
-                const res = await refetchManifest();
-                void refetchChain();
-                void refetchLandingCheck();
-                if (res.data?.departure_pirep_status === "APPROVED") {
-                  invalidateAfterApproval();
-                }
-              }}
-              className="gap-1.5"
-            >
-              <RiRefreshLine
-                className={cn("h-3.5 w-3.5", isLandingFetching && "animate-spin")}
-                aria-hidden="true"
-              />
-              <span>Check Again</span>
-            </Button>
-            <div className="flex items-center gap-2">
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => setFlightResultOpen(false)}
-              >
-                Close
-              </Button>
-              {manifest.status === "COMPLETED" && (
-                <Button
-                  type="button"
-                  size="sm"
-                  data-testid="goto-unload-bay-btn"
-                  onClick={() => {
-                    invalidateAfterApproval();
-                    setFlightResultOpen(false);
-                    navigate(`/cargo/dispatch/${manifest.fleet_id}`);
-                  }}
-                  className="gap-1.5 bg-brand text-white hover:bg-brand-dark"
-                >
-                  <RiBox3Line className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>Go to Unload Bay ({manifest.destination_icao})</span>
-                </Button>
-              )}
-            </div>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      {/* Flight Result Dialog (Stitch PIREP Validation + Cargo Reputation design) */}
+      <CargoFlightResultDialog
+        open={flightResultOpen}
+        onOpenChange={setFlightResultOpen}
+        manifest={manifest}
+        manifestDetail={manifest}
+        liveLandingCheck={liveLandingCheck}
+        loadedPallets={loadedPallets}
+        registration={registration}
+        aircraftIcao={aircraftIcao}
+        manualLandingFpm={manualLandingFpm}
+        isRefreshing={isLandingFetching}
+        onRefresh={async () => {
+          const res = await refetchManifest();
+          void refetchChain();
+          void refetchLandingCheck();
+          if (res.data?.departure_pirep_status === "APPROVED") {
+            invalidateAfterApproval();
+          }
+        }}
+        onGoToUnloadBay={() => {
+          invalidateAfterApproval();
+          navigate(`/cargo/dispatch/${manifest.fleet_id}`);
+        }}
+        onRefilePirep={() => setPirepModalOpen(true)}
+      />
 
       {/* Banners */}
       {errorBanner && (
