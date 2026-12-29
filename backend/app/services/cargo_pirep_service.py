@@ -35,6 +35,25 @@ _PIREP_STATUS_MAP: dict[int, str] = {
 }
 
 
+async def _get_claimed_pirep_ids(
+    db: AsyncSession,
+    *,
+    exclude_manifest_id: int | None = None,
+) -> set[int]:
+    """Return CrewCenter PIREP IDs already linked to other cargo manifests."""
+    query = select(CargoManifest.departure_pirep_id, CargoManifest.arrival_pirep_id)
+    if exclude_manifest_id is not None:
+        query = query.where(CargoManifest.id != exclude_manifest_id)
+    rows = (await db.execute(query)).all()
+    claimed: set[int] = set()
+    for dep_id, arr_id in rows:
+        if dep_id is not None:
+            claimed.add(int(dep_id))
+        if arr_id is not None:
+            claimed.add(int(arr_id))
+    return claimed
+
+
 async def _load_reputation_sla_days(db: AsyncSession) -> tuple[int, int]:
     rows = (
         await db.execute(
@@ -531,10 +550,14 @@ async def submit_cargo_pirep(
         fuel_used,
     )
 
+    claimed_ids = await _get_claimed_pirep_ids(db, exclude_manifest_id=manifest.id)
+
     async def _resolve_pirep_id(raw_id: Any, target_pilot_id: int) -> int | None:
         if raw_id is not None and not isinstance(raw_id, bool):
             try:
-                return int(raw_id)
+                parsed = int(raw_id)
+                if parsed not in claimed_ids:
+                    return parsed
             except (TypeError, ValueError):
                 pass
         if main_db is not None:
@@ -545,15 +568,16 @@ async def submit_cargo_pirep(
                 if getattr(manifest, "departed_at", None) is not None
                 else flight_date
             )
-            # First try exact match on flightnum + aircraftid=11 + date >= min_date
-            row = (
+            # Only match unclaimed PIREPs with exact flightnum + aircraftid=11 + date >= min_date.
+            # Never fall back to grabbing an already-claimed or different-aircraft PIREP.
+            rows = (
                 await main_db.execute(
                     text(
                         "SELECT id FROM pireps "
                         "WHERE pilotid = :pid AND departure = :dep AND arrival = :arr "
                         "AND aircraftid = 11 AND date >= :min_date "
                         "AND UPPER(TRIM(flightnum)) = :flt "
-                        "ORDER BY id DESC LIMIT 1"
+                        "ORDER BY id DESC LIMIT 10"
                     ),
                     {
                         "pid": target_pilot_id,
@@ -563,27 +587,11 @@ async def submit_cargo_pirep(
                         "flt": clean_flt,
                     },
                 )
-            ).first()
-            if row is None:
-                # Fallback: still require aircraftid=11 and date >= min_date (never grab ancient PIREPs)
-                row = (
-                    await main_db.execute(
-                        text(
-                            "SELECT id FROM pireps "
-                            "WHERE pilotid = :pid AND departure = :dep AND arrival = :arr "
-                            "AND aircraftid = 11 AND date >= :min_date "
-                            "ORDER BY id DESC LIMIT 1"
-                        ),
-                        {
-                            "pid": target_pilot_id,
-                            "dep": dep,
-                            "arr": arr,
-                            "min_date": min_date,
-                        },
-                    )
-                ).first()
-            if row is not None:
-                return int(row[0])
+            ).all()
+            for r in rows:
+                cand_id = int(r[0])
+                if cand_id not in claimed_ids:
+                    return cand_id
         return None
 
     try:
@@ -603,6 +611,8 @@ async def submit_cargo_pirep(
                 getattr(p1_res, "pirep_id", None),
                 manifest.departure_pilot_id,
             )
+            if submitted_dep_id is not None:
+                claimed_ids.add(submitted_dep_id)
 
         if dual_pilot and submitted_arr_id is None and p2_mins > 0:
             p2_res = await oryxgate.submit_pirep(
@@ -672,36 +682,86 @@ async def sync_manifest_pirep_statuses(
 
     # Self-heal AWAITING_PIREP manifests whose departure_pirep_id/arrival_pirep_id
     # ended up NULL (e.g. OryxGate returned pirep_id=None before CrewCenter commit).
-    for m in manifests:
-        if getattr(m, "status", None) != "AWAITING_PIREP":
-            continue
+    needs_heal = [
+        m
+        for m in manifests
+        if getattr(m, "status", None) == "AWAITING_PIREP"
+        and (
+            getattr(m, "departure_pirep_id", None) is None
+            or (
+                getattr(m, "arrival_pilot_id", None) is not None
+                and getattr(m, "departure_pilot_id", None) is not None
+                and int(m.arrival_pilot_id) != int(m.departure_pilot_id)
+                and getattr(m, "arrival_pirep_id", None) is None
+            )
+        )
+    ]
+    claimed_ids: set[int] = set()
+    reg_by_fleet_id: dict[int, str] = {}
+    if needs_heal:
+        claimed_ids = await _get_claimed_pirep_ids(db)
+        fleet_ids = {int(m.fleet_id) for m in needs_heal if getattr(m, "fleet_id", None) is not None}
+        if fleet_ids:
+            fleet_rows = (
+                await db.execute(
+                    select(CargoFleet.id, CargoFleet.registration).where(CargoFleet.id.in_(fleet_ids))
+                )
+            ).all()
+            reg_by_fleet_id = {
+                int(fid): str(reg).strip().upper()
+                for fid, reg in fleet_rows
+                if reg
+            }
+
+    for m in needs_heal:
         dep_orig = (getattr(m, "origin_icao", None) or "").upper()
         arr_dest = (getattr(m, "destination_icao", None) or "").upper()
         if not dep_orig or not arr_dest:
             continue
         departed_at = getattr(m, "departed_at", None)
         min_date = departed_at.date() if departed_at is not None else None
+        fleet_reg = reg_by_fleet_id.get(int(getattr(m, "fleet_id", 0) or 0), "")
 
         async def _find_latest_pirep_id(target_pilot_id: int) -> int | None:
             if min_date is None:
                 return None
-            row = (
+            rows = (
                 await main_db.execute(
                     text(
-                        "SELECT id FROM pireps "
+                        "SELECT id, flightnum, status FROM pireps "
                         "WHERE pilotid = :pid AND departure = :dep AND arrival = :arr "
                         "AND aircraftid = 11 AND date >= :min_date "
-                        "ORDER BY id DESC LIMIT 1"
+                        "ORDER BY id DESC LIMIT 20"
                     ),
                     {"pid": target_pilot_id, "dep": dep_orig, "arr": arr_dest, "min_date": min_date},
                 )
-            ).first()
-            return int(row[0]) if row is not None else None
+            ).all()
+            candidates: list[tuple[int, str, int]] = []
+            for r in rows:
+                cand_id = int(r[0])
+                if cand_id in claimed_ids:
+                    continue
+                flt = str(r[1] or "").strip().upper()
+                st = int(r[2]) if r[2] is not None else 0
+                if fleet_reg and fleet_reg in flt:
+                    candidates.append((cand_id, flt, st))
+            if not candidates and not fleet_reg:
+                for r in rows:
+                    cand_id = int(r[0])
+                    if cand_id not in claimed_ids:
+                        candidates.append((cand_id, str(r[1] or "").strip().upper(), int(r[2]) if r[2] is not None else 0))
+            if not candidates:
+                return None
+            # Prefer PENDING (status == 0) over already-decided rows, newest first
+            pending = [c for c in candidates if c[2] == 0]
+            chosen = pending[0] if pending else candidates[0]
+            return chosen[0]
 
         if getattr(m, "departure_pirep_id", None) is None and getattr(m, "departure_pilot_id", None) is not None:
             found_dep = await _find_latest_pirep_id(int(m.departure_pilot_id))
             if found_dep is not None:
                 m.departure_pirep_id = found_dep
+                claimed_ids.add(found_dep)
                 dirty = True
 
         dep_pid = getattr(m, "departure_pilot_id", None)
@@ -711,6 +771,7 @@ async def sync_manifest_pirep_statuses(
             found_arr = await _find_latest_pirep_id(int(arr_pid))
             if found_arr is not None:
                 m.arrival_pirep_id = found_arr
+                claimed_ids.add(found_arr)
                 dirty = True
 
     pirep_ids: set[int] = set()

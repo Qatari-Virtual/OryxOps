@@ -523,4 +523,74 @@ describe("CargoFlightCenter (TASK-C5.3)", () => {
     expect(screen.queryByRole("button", { name: /Load Bay/i })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Cargo Fleet/i })).toBeInTheDocument();
   });
+
+  it("hides Open Load / Unload Bay when COMPLETED manifest PIREP is not APPROVED", async () => {
+    const state = makeInitialState();
+    state.setManifest({
+      ...state.getManifest(),
+      destination_icao: "EBLG",
+      status: "COMPLETED",
+      departure_pirep_id: 39799,
+      departure_pirep_status: "PENDING",
+      arrived_at: "2026-12-29T10:01:11Z",
+    });
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = getRequestUrl(input);
+      if (url.endsWith("/api/cargo/manifests/10")) {
+        return jsonResponse(state.getManifest());
+      }
+      if (url.endsWith("/api/cargo/fleet/1/deck")) {
+        return jsonResponse(state.getDeck());
+      }
+      if (url.endsWith("/api/cargo/manifests/10/chain")) {
+        return jsonResponse([state.getManifest()]);
+      }
+      return jsonResponse({}, 404);
+    });
+
+    renderFlightCenter(42, "10");
+
+    expect(await screen.findByTestId("post-flight-summary")).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /Open Load \/ Unload Bay/i }),
+    ).not.toBeInTheDocument();
+
+    // Opening Flight Result dialog must also hide Go to Unload Bay while PENDING
+    fireEvent.click(screen.getByTestId("view-flight-result-btn"));
+    expect(await screen.findByText(/Awaiting Approval/i)).toBeInTheDocument();
+    expect(screen.queryByTestId("goto-unload-bay-btn")).not.toBeInTheDocument();
+  });
+
+  it("shows Open Load / Unload Bay when COMPLETED manifest PIREP is APPROVED", async () => {
+    const state = makeInitialState();
+    state.setManifest({
+      ...state.getManifest(),
+      destination_icao: "EBLG",
+      status: "COMPLETED",
+      departure_pirep_id: 39798,
+      departure_pirep_status: "APPROVED",
+      arrived_at: "2026-12-29T10:00:06Z",
+    });
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = getRequestUrl(input);
+      if (url.endsWith("/api/cargo/manifests/10")) {
+        return jsonResponse(state.getManifest());
+      }
+      if (url.endsWith("/api/cargo/fleet/1/deck")) {
+        return jsonResponse(state.getDeck());
+      }
+      if (url.endsWith("/api/cargo/manifests/10/chain")) {
+        return jsonResponse([state.getManifest()]);
+      }
+      return jsonResponse({}, 404);
+    });
+
+    renderFlightCenter(42, "10");
+
+    expect(
+      await screen.findByRole("button", { name: /Open Load \/ Unload Bay/i }),
+    ).toBeInTheDocument();
+  });
 });
