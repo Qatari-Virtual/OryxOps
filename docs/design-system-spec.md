@@ -254,6 +254,10 @@ To maintain visual harmony, high-contrast readability, and alignment with Qatar 
 
 Set while designing My Scheduled Flights (section 4.4). Apply them to other pilot-facing pages.
 
+**Shared pieces (`components/layout/Page.tsx`):** `Page` (width, padding, title, actions), `Section` (heading with a short note) and `Stat` (label over a big number). Use them instead of writing these again.
+
+**Cargo Fleet (`/cargo`, `TASK-7.19`):** one column; rows as on Live Fleet (registration, flag, ICAO and city, side view, one action); a state only when it matters; assigned route and deck load in the row (no selected-aircraft panel); reputation as a row of `Stat`s; open handoff legs only when there are any.
+
 **Content**
 - Show only what the pilot acts on. No section subtitles, explanatory captions ("estimated", "assigned") or labels that repeat what is already visible ("Leg 1").
 - No summary tiles that do not help with the current task.

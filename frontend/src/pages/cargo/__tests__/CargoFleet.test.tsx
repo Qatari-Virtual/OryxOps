@@ -140,7 +140,8 @@ describe("CargoFleet (TASK-C4.1)", () => {
     expect(screen.getByText(/LIVE Fleet/i)).toBeInTheDocument();
     expect(screen.getByText(/VIRTUAL POOL/i)).toBeInTheDocument();
     expect(screen.getByText("4.68")).toBeInTheDocument();
-    expect(screen.getAllByText(/ON GROUND/i).length).toBeGreaterThanOrEqual(1);
+    // On the ground is the normal state, so it is not labelled.
+    expect(screen.queryByText(/on ground/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/ACARS/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/Gate:/i)).not.toBeInTheDocument();
 
