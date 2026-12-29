@@ -59,6 +59,7 @@ from app.schemas.cargo import (
     CargoPalletTemplateUpdate,
     CargoProductTierOut,
     CargoProductTierUpdate,
+    CargoReputationOut,
     CargoSettingOut,
     CargoSettingUpdate,
     CargoUnloadToWarehouseRequest,
@@ -695,6 +696,15 @@ async def get_manifest_landing_check(
         timestamp=str(hardest.get("timestamp") or "") or None,
         selection_rule="HARDEST",
     )
+
+
+@router.get("/reputation", response_model=CargoReputationOut)
+async def get_cargo_reputation(
+    pilot=Depends(get_current_pilot),
+    db: AsyncSession = Depends(get_cargo_db),
+):
+    """Return airline-wide Cargo Reputation aggregated from COMPLETED manifests (0.00-5.00)."""
+    return await cargo_pirep_service.get_airline_reputation(db)
 
 
 # =============================================================================

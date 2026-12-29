@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import logging
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
+from decimal import Decimal
 from typing import Any
 
 from fastapi import HTTPException, status
-from sqlalchemy import select, text
+from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -16,6 +17,7 @@ from app.models.cargo_models import (
     CargoManifest,
     CargoManifestItem,
     CargoPallet,
+    CargoSetting,
 )
 from app.services.cargo_dispatch_links import default_cargo_callsign
 from app.services.oryxgate import OryxGateClient
@@ -23,6 +25,8 @@ from app.services.oryxgate import OryxGateClient
 logger = logging.getLogger("oryxops.cargo.pirep")
 
 DEFAULT_MAX_LANDING_FPM = 500
+DEFAULT_QPRIME_SLA_DAYS = 3
+DEFAULT_STANDARD_SLA_DAYS = 7
 
 _PIREP_STATUS_MAP: dict[int, str] = {
     0: "PENDING",
@@ -31,20 +35,45 @@ _PIREP_STATUS_MAP: dict[int, str] = {
 }
 
 
-async def _apply_manifest_landing_checks(
+async def _load_reputation_sla_days(db: AsyncSession) -> tuple[int, int]:
+    rows = (
+        await db.execute(
+            select(CargoSetting.setting_key, CargoSetting.setting_value).where(
+                CargoSetting.setting_key.in_(
+                    ("reputation_qprime_days", "reputation_standard_days")
+                )
+            )
+        )
+    ).all()
+    cfg = {k: v for k, v in rows}
+    try:
+        qprime_days = max(1, int(cfg.get("reputation_qprime_days", DEFAULT_QPRIME_SLA_DAYS)))
+    except (TypeError, ValueError):
+        qprime_days = DEFAULT_QPRIME_SLA_DAYS
+    try:
+        standard_days = max(1, int(cfg.get("reputation_standard_days", DEFAULT_STANDARD_SLA_DAYS)))
+    except (TypeError, ValueError):
+        standard_days = DEFAULT_STANDARD_SLA_DAYS
+    return qprime_days, standard_days
+
+
+async def evaluate_manifest_reputation(
     db: AsyncSession,
     manifest: CargoManifest,
+    *,
+    evaluate_time: bool = True,
 ) -> bool:
-    """Stamp per-pallet CargoManifestItem.landing_check from manifest.landing_fpm.
+    """Stamp per-pallet landing_check & time_check and manifest reputation scores (0.00-5.00).
 
-    Each pallet is evaluated against its own product.max_landing_fpm, falling
-    back to DEFAULT_MAX_LANDING_FPM (500 fpm) when not defined.
+    - Landing check: evaluates EVERY pallet on the manifest against its own
+      product.max_landing_fpm (fallback: 500 fpm). Score = (pass / total) * 2.5.
+    - Time check: evaluates ONLY pallets whose destination_icao equals
+      manifest.destination_icao, comparing (arrived_at - pallet.created_at)
+      against Q-Prime SLA (default 3 days) or Standard SLA (default 7 days).
+      Score = (pass / dest_total) * 2.5 (NULL if 0 pallets reached destination).
+    - reputation_score = round(time_score + landing_score, 2) when both exist,
+      else NULL.
     """
-    raw_fpm = getattr(manifest, "landing_fpm", None)
-    if raw_fpm is None:
-        return False
-    abs_fpm = abs(int(raw_fpm))
-
     items = list(
         (
             await db.execute(
@@ -72,18 +101,180 @@ async def _apply_manifest_landing_checks(
     pallet_by_id = {p.pallet_id: p for p in pallets}
 
     changed = False
-    for item in items:
-        pallet = pallet_by_id.get(item.pallet_id)
-        max_fpm = (
-            pallet.product.max_landing_fpm
-            if (pallet is not None and pallet.product is not None and pallet.product.max_landing_fpm)
-            else DEFAULT_MAX_LANDING_FPM
+    raw_fpm = getattr(manifest, "landing_fpm", None)
+    abs_fpm = abs(int(raw_fpm)) if raw_fpm is not None else None
+
+    # 1. Landing check — EVERY pallet on the manifest
+    landing_pass = 0
+    landing_total = 0
+    if abs_fpm is not None:
+        for item in items:
+            pallet = pallet_by_id.get(item.pallet_id)
+            max_fpm = (
+                pallet.product.max_landing_fpm
+                if (pallet is not None and pallet.product is not None and pallet.product.max_landing_fpm)
+                else DEFAULT_MAX_LANDING_FPM
+            )
+            new_status = "PASS" if abs_fpm <= int(max_fpm) else "FAIL"
+            if item.landing_check != new_status:
+                item.landing_check = new_status
+                changed = True
+            landing_total += 1
+            if new_status == "PASS":
+                landing_pass += 1
+
+        new_landing_score = (
+            Decimal(str(round((landing_pass / landing_total) * 2.5, 2)))
+            if landing_total > 0
+            else None
         )
-        new_status = "PASS" if abs_fpm <= int(max_fpm) else "FAIL"
-        if item.landing_check != new_status:
-            item.landing_check = new_status
+        if manifest.landing_score != new_landing_score:
+            manifest.landing_score = new_landing_score
             changed = True
+
+    # 2. Time check — ONLY pallets reaching their destination on this leg
+    if evaluate_time:
+        qprime_days, standard_days = await _load_reputation_sla_days(db)
+        dest_icao = (manifest.destination_icao or "").upper()
+        ref_time = getattr(manifest, "arrived_at", None) or datetime.now(timezone.utc).replace(
+            tzinfo=None
+        )
+
+        time_pass = 0
+        time_total = 0
+        for item in items:
+            pallet = pallet_by_id.get(item.pallet_id)
+            if pallet is None or (pallet.destination_icao or "").upper() != dest_icao:
+                if item.time_check != "NOT_SET":
+                    item.time_check = "NOT_SET"
+                    changed = True
+                continue
+
+            sla_days = qprime_days if pallet.is_q_prime else standard_days
+            elapsed = ref_time - pallet.created_at
+            new_time_status = "PASS" if elapsed <= timedelta(days=sla_days) else "FAIL"
+            if item.time_check != new_time_status:
+                item.time_check = new_time_status
+                changed = True
+            time_total += 1
+            if new_time_status == "PASS":
+                time_pass += 1
+
+        new_time_score = (
+            Decimal(str(round((time_pass / time_total) * 2.5, 2)))
+            if time_total > 0
+            else None
+        )
+        if manifest.time_score != new_time_score:
+            manifest.time_score = new_time_score
+            changed = True
+
+    # 3. Combined manifest reputation score (0.00-5.00)
+    if manifest.time_score is not None and manifest.landing_score is not None:
+        combined = Decimal(
+            str(round(float(manifest.time_score) + float(manifest.landing_score), 2))
+        )
+    else:
+        combined = None
+    if manifest.reputation_score != combined:
+        manifest.reputation_score = combined
+        changed = True
+
     return changed
+
+
+async def get_airline_reputation(db: AsyncSession) -> dict[str, Any]:
+    """Aggregate airline-wide Cargo Reputation across all COMPLETED manifests."""
+    qprime_days, standard_days = await _load_reputation_sla_days(db)
+
+    summary = (
+        await db.execute(
+            select(
+                func.count(CargoManifest.id),
+                func.count(CargoManifest.reputation_score),
+                func.count(CargoManifest.time_score),
+                func.count(CargoManifest.landing_score),
+                func.avg(CargoManifest.time_score),
+                func.avg(CargoManifest.landing_score),
+            ).where(CargoManifest.status == "COMPLETED")
+        )
+    ).one()
+
+    completed_cnt = int(summary[0] or 0)
+    scored_cnt = int(summary[1] or 0)
+    time_eval_cnt = int(summary[2] or 0)
+    landing_eval_cnt = int(summary[3] or 0)
+    avg_time = round(float(summary[4]), 2) if summary[4] is not None else None
+    avg_landing = round(float(summary[5]), 2) if summary[5] is not None else None
+    airline_rep = (
+        round(avg_time + avg_landing, 2)
+        if (avg_time is not None and avg_landing is not None)
+        else None
+    )
+
+    completed_ids_subq = select(CargoManifest.id).where(CargoManifest.status == "COMPLETED")
+    item_stats = (
+        await db.execute(
+            select(
+                func.sum(func.if_(CargoManifestItem.time_check == "PASS", 1, 0)),
+                func.sum(func.if_(CargoManifestItem.time_check.in_(("PASS", "FAIL")), 1, 0)),
+                func.sum(func.if_(CargoManifestItem.landing_check == "PASS", 1, 0)),
+                func.sum(func.if_(CargoManifestItem.landing_check.in_(("PASS", "FAIL")), 1, 0)),
+            ).where(CargoManifestItem.manifest_id.in_(completed_ids_subq))
+        )
+    ).one()
+
+    t_pass = int(item_stats[0] or 0)
+    t_total = int(item_stats[1] or 0)
+    l_pass = int(item_stats[2] or 0)
+    l_total = int(item_stats[3] or 0)
+
+    recent_rows = list(
+        (
+            await db.execute(
+                select(CargoManifest)
+                .where(CargoManifest.status == "COMPLETED")
+                .order_by(CargoManifest.arrived_at.desc(), CargoManifest.id.desc())
+                .limit(10)
+            )
+        )
+        .scalars()
+        .all()
+    )
+
+    return {
+        "airline_reputation": airline_rep,
+        "avg_time_score": avg_time,
+        "avg_landing_score": avg_landing,
+        "max_score": 5.0,
+        "completed_manifests": completed_cnt,
+        "scored_manifests": scored_cnt,
+        "time_evaluated_manifests": time_eval_cnt,
+        "landing_evaluated_manifests": landing_eval_cnt,
+        "qprime_sla_days": qprime_days,
+        "standard_sla_days": standard_days,
+        "time_pass_count": t_pass,
+        "time_total_count": t_total,
+        "time_pass_rate": round((t_pass / t_total) * 100.0, 1) if t_total > 0 else None,
+        "landing_pass_count": l_pass,
+        "landing_total_count": l_total,
+        "landing_pass_rate": round((l_pass / l_total) * 100.0, 1) if l_total > 0 else None,
+        "recent_manifests": [
+            {
+                "manifest_id": m.id,
+                "fleet_id": m.fleet_id,
+                "origin_icao": m.origin_icao,
+                "destination_icao": m.destination_icao,
+                "landing_fpm": m.landing_fpm,
+                "time_score": float(m.time_score) if m.time_score is not None else None,
+                "landing_score": float(m.landing_score) if m.landing_score is not None else None,
+                "reputation_score": float(m.reputation_score) if m.reputation_score is not None else None,
+                "total_pallets": m.total_pallets,
+                "arrived_at": m.arrived_at,
+            }
+            for m in recent_rows
+        ],
+    }
 
 
 def format_hhmm(total_minutes: int) -> str:
@@ -411,8 +602,8 @@ async def submit_cargo_pirep(
     if dual_pilot:
         manifest.arrival_pirep_id = submitted_arr_id
     if landing_fpm is not None:
-        manifest.landing_fpm = -abs(int(landing_fpm))
-        await _apply_manifest_landing_checks(db, manifest)
+        manifest.landing_fpm = abs(int(landing_fpm))
+        await evaluate_manifest_reputation(db, manifest, evaluate_time=False)
     manifest.status = "AWAITING_PIREP"
 
     await db.commit()
@@ -557,7 +748,7 @@ async def sync_manifest_pirep_statuses(
                 m.status = "COMPLETED"
                 if getattr(m, "arrived_at", None) is None:
                     m.arrived_at = datetime.now(timezone.utc).replace(tzinfo=None)
-                await _apply_manifest_landing_checks(db, m)
+                await evaluate_manifest_reputation(db, m, evaluate_time=True)
                 dirty = True
 
     if dirty:

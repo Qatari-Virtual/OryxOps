@@ -68,11 +68,17 @@
 - **`Q-Prime (VIC)`** — Rush priority tag.
 - **`Dangerous Goods (CAO)`** — Forces `MAIN_ONLY` placement and adds a NOTOC alert.
 
-### Operating & Landing Rules (Per-Pallet!)
-- Each product tier supports its own **landing rule** (e.g., max landing rate `fpm`). Exact numbers are **TBD** after team research — the DB includes a nullable `max_landing_fpm` column ready for later.
-- **Per-Pallet Checking:** On a mixed load, **only the specific pallets** whose rule is broken are affected — **not** the whole flight.
-- **Rule Violation Penalties:** **TBD** (to be decided later with the team).
-- **Landing Rate Source:** Store `abs(landing_fpm)` on `cargo_v2_manifests` from the **pilot-submitted PIREP** (per IF v3 data-storage rules, raw API telemetry is never persisted permanently). Live/API landing rate checks run through the **OryxGate cache** on demand.
+### Operating, Landing & Cargo Reputation Rules
+- **Universal Landing Rate Law:** Max allowed landing rate is **`500 fpm`** across all cargo; stricter product tier overrides apply lower (`QR TechLift = 250 fpm`, `QR EnergyLift = 350 fpm`).
+- **Per-Pallet Landing Check (`cargo_v2_manifest_items.landing_check`):** Evaluated on PIREP submit and approval for **every** pallet on the manifest. `landing_score = (landing_pass / total) * 2.5` (`0.00–2.50`).
+- **Per-Pallet Delivery Time SLA (`cargo_v2_manifest_items.time_check`):** Evaluated on PIREP approval **only** for pallets where `pallet.destination_icao == manifest.destination_icao`, comparing `arrived_at - pallet.created_at` against `cargo_v2_settings`:
+  - **Q-Prime (`is_q_prime = true`):** `reputation_qprime_days = 3` days
+  - **Standard (`is_q_prime = false`):** `reputation_standard_days = 7` days
+  - `time_score = (time_pass / dest_total) * 2.5` (`0.00–2.50`; `NULL` if 0 due pallets on a transit stop)
+- **Manifest & Airline Cargo Reputation (`0.00–5.00` scale, matching Passenger Ops):**
+  - Per-manifest: `reputation_score = round(time_score + landing_score, 2)` when both scores exist (`NULL` for empty ferry / transit-only legs).
+  - Airline-wide (`GET /api/cargo/reputation`): `AVG(time_score) + AVG(landing_score)` across all `COMPLETED` manifests (so transit legs still contribute to Landing without unfairly skewing Time).
+- **Landing Rate Source:** Saved as positive magnitude `abs(landing_fpm)` on `cargo_v2_manifests.landing_fpm` (`SMALLINT UNSIGNED`, locked from IF PublicApi v3 when selected flight matches the route, or manual input). Live/API landing rate checks run through the **OryxGate / IF v3 5-min TTL cache**.
 
 ---
 

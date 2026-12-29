@@ -76,7 +76,8 @@
 | :--- | :--- |
 | `GET /api/cargo/manifests/{id}/pirep-suggestion` | Pre-fill PIREP details (`LIVE` org aircraft log / `VIRTUAL` user logbook, 5-min TTL cache) |
 | `GET /api/cargo/manifests/{id}/landing-check` | Non-persisted hardest-landing check from IF v3 `landingStats[]` (5-min TTL cache) |
-| `POST /api/cargo/manifests/{id}/pirep` | Submit Cargo PIREP(s) via `OryxGate.submit_pirep()` (`aircraft_id=11`, dual-pilot 50/50 split on `LIVE`) |
+| `GET /api/cargo/reputation` | Airline-wide Cargo Reputation (`0.00–5.00` = `AVG(time_score) + AVG(landing_score)` across `COMPLETED` manifests) + pass rates & recent manifests |
+| `POST /api/cargo/manifests/{id}/pirep` | Submit Cargo PIREP(s) via `OryxGate.submit_pirep()` (`aircraft_id=11`, dual-pilot 50/50 split on `LIVE`, persists `landing_fpm` and stamps per-pallet `landing_check`) |
 | `GET /api/cargo/manifests/{id}/chain` | Return all legs in the manifest's chain + synced CrewCenter PIREP statuses |
 | `POST /api/cargo/manifests/{id}/plan-legs` | Plan up to 2 future legs ahead (max 3 total; eager IF v3 schedules on `LIVE`) |
 | `POST /api/cargo/manifests/{id}/handoff` | Open/close a `PLANNED`/`LOADING` leg for another pilot to claim |
