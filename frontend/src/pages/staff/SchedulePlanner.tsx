@@ -31,6 +31,7 @@ import {
   type PlannerLeg,
   type PlannerRoute,
 } from "@/store/api/plannerApi";
+import { useGetRouteAircraftQuery } from "@/store/api/analyticsApi";
 import { useGetStaffOperationsQuery } from "@/store/api/staffOpsApi";
 
 const AMBER = "text-amber-600 dark:text-amber-400";
@@ -503,9 +504,14 @@ export default function SchedulePlanner() {
   const registration = params.get("aircraft") ?? "";
   const fleet = useGetStaffOperationsQuery();
   const planner = useGetPlannerQuery(registration, { skip: !registration });
+  const departure = params.get("dep") ?? "";
+  const arrival = params.get("to") ?? "";
+  // Arriving from Route Analytics: offer only the aircraft that may fly the route.
+  const able = useGetRouteAircraftQuery({ departure, arrival }, { skip: !departure || !arrival });
   const aircraft = (fleet.data?.aircraft ?? [])
     .filter((item) => item.category !== "Cargo")
     .map((item) => item.registration)
+    .filter((name) => !able.data || able.data.items.includes(name))
     .sort();
   if (registration && !aircraft.includes(registration)) aircraft.unshift(registration);
 
@@ -522,6 +528,11 @@ export default function SchedulePlanner() {
           })
         }
       />
+      {able.data && (
+        <p className="text-sm font-semibold">
+          {able.data.items.length} aircraft can fly {departure} to {arrival}.
+        </p>
+      )}
       {!registration ? (
         <p className="text-sm text-muted-foreground">Pick an aircraft.</p>
       ) : planner.isError && !planner.data ? (

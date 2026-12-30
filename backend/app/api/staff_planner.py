@@ -45,6 +45,18 @@ async def _answer(work: Awaitable[T]) -> T:
         raise HTTPException(status_code=code, detail=str(exc)) from exc
 
 
+@router.get("/route-aircraft")
+async def read_route_aircraft(
+    departure: str,
+    arrival: str,
+    _staff: Pilot = Depends(get_current_staff),
+    db: AsyncSession = Depends(get_db),
+    oryxgate: OryxGateClient = Depends(get_oryxgate_client),
+):
+    """Fleet aircraft whose type may fly this city pair."""
+    return {"items": await _answer(planner.route_aircraft(db, oryxgate, departure, arrival))}
+
+
 @router.get("/{registration}", response_model=planner.PlannerResponse)
 async def read_planner(
     registration: str,

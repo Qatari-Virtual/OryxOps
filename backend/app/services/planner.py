@@ -259,6 +259,29 @@ async def get_planner(db: AsyncSession, oryxgate: OryxGateClient, registration: 
     )
 
 
+async def route_aircraft(
+    db: AsyncSession, oryxgate: OryxGateClient, departure: str, arrival: str
+) -> list[str]:
+    result = await db.execute(
+        select(RouteAircraft.aircraftid)
+        .join(Route, Route.id == RouteAircraft.routeid)
+        .where(Route.dep == departure.upper(), Route.arr == arrival.upper())
+    )
+    allowed = set(result.scalars().all())
+    fleet = (await oryxgate.get_live_fleet()).aircraft
+    types = await _types_by_livery(
+        db, {ac.livery_content_id.lower() for ac in fleet if ac.livery_content_id}
+    )
+    registrations = []
+    for aircraft in fleet:
+        row = types.get((aircraft.livery_content_id or "").lower())
+        if row is None or row.id not in allowed or not aircraft.registration:
+            continue
+        if classify_aircraft_category(row.icao, row.name, row.liveryname) != "Cargo":
+            registrations.append(aircraft.registration.strip().upper())
+    return sorted(registrations)
+
+
 def _warnings(registration: str, start: str | None, legs: list[tuple[str, str]]) -> list[str]:
     """Spec 5.1: warned, never blocked."""
     warnings = []

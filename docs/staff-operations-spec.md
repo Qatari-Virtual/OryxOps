@@ -123,6 +123,32 @@ Page `/staff/planner` (`?aircraft=<registration>` preselects), sidebar `Schedule
 
 Aircraft select; its type, position and hub; the current queue (claimed and flying legs read-only; open legs have `Move up`, times, and hold to delete). Then the route list, starting from where the chain ends (switchable to all departures), filtered by destination, maximum duration, codeshare and featured. The chain: callsign (the route's first flight number, editable), optional UTC departure with arrival filled from the duration, reorder, remove, `Add return` when the reverse route is allowed, and a turnaround setting that times the legs that follow a timed one. Warnings for disconnected legs, not ending at a hub, and overlapping times. `Publish` keeps failed legs in the chain for retry.
 
-## 6. Extension points
+## 6. Analytics pages (TASK-8.5 #191, 8.7 #193, 8.6 #192)
+
+`/staff/analytics/routes`, `/pilots` and `/aircraft`, behind `StaffRoute`, in the sidebar group (`RiBarChart2Line`, `RiTrophyLine`, `RiGridLine`). Each has a period switch (with custom dates) and filters for aircraft type, operation, codeshare and airport. Figures and counting rules are [staff-statistics-spec.md](staff-statistics-spec.md).
+
+### 6.1 Added endpoints (`/api/v1/staff/stats`, `get_current_staff`)
+
+| Endpoint | Returns |
+| :--- | :--- |
+| `GET /aircraft-types` | Types that accepted PIREPs were filed with |
+| `GET /routes/airport-weekday` | The 15 busiest departure airports, flights per weekday (Monday first) |
+| `GET /routes/detail?departure&arrival` | Flights per day, aircraft types and top pilots of a city pair |
+| `GET /pilots/inactive` | Pilots who flew in the previous period and not in this one |
+| `GET /pilots/{id}/detail` | Callsign, name, flights per day, favourite routes and aircraft types. No other account data |
+| `GET /aircraft/pirep-days` | Flights and credited hours per fleet aircraft per date, from PIREPs |
+| `GET /aircraft/{registration}/flights` | The last 25 entries of its Infinite Flight flight log, pilots by callsign. `no-store`; failures answer `503` without the gateway's text |
+
+`GET /api/v1/staff/planner/route-aircraft?departure&arrival` lists the aircraft whose type may fly a city pair; `Schedule this route` opens the planner with them.
+
+### 6.2 Pages
+
+- **Routes:** top and least flown (10 each, CSV), flights per day against the previous period (periods up to 100 days), departures by airport and weekday, route detail.
+- **Pilots:** top 100 by flights, hours, routes or aircraft types, newly active, stopped flying, and a pilot's activity by day.
+- **Aircraft:** source is the flight log, or PIREPs (needed beyond 180 days). Aircraft by day coloured by hours, departures by weekday and UTC hour (flight log only), leaderboard, comparison by type, recent flights (flight log only). Source, data start, fetch time and missing aircraft are shown. Unknown figures are blank, never zero.
+- **Infinite Flight figures** are dropped when the page is left and read again at `expires_at`. No export.
+- **Charts:** shadcn `chart` (Recharts) with a table view; heatmaps are tables of focusable cells in one hue that scroll sideways with the row label kept in view.
+
+## 7. Extension points
 
 Later TASK-8 pages reuse, without changing them: the `Staff Operations` sidebar group, `StaffOpsApi` (`store/api/staffOpsApi.ts`, `injectEndpoints` per domain), the flag vocabulary of 2.2, and this document's API conventions (snake_case, ISO 8601 UTC, `502`/`504` gateway errors). TASK-8.2 adds `Plan routes` to the row; the statistics pages add their own endpoints under `/api/v1/staff/`.

@@ -6,6 +6,9 @@ import {
   RiBox3Line,
   RiDashboard3Line,
   RiRouteLine,
+  RiGridLine,
+  RiTrophyLine,
+  RiBarChart2Line,
   RiFlightTakeoffLine,
   RiGlobalLine,
   RiMap2Line,
@@ -50,6 +53,9 @@ const cargoNavItems: NavItem[] = [
 const staffOpsNavItems: NavItem[] = [
   { path: "/staff/ops", label: "Operations Board", icon: RiDashboard3Line },
   { path: "/staff/planner", label: "Schedule Planner", icon: RiRouteLine },
+  { path: "/staff/analytics/routes", label: "Route Analytics", icon: RiBarChart2Line },
+  { path: "/staff/analytics/pilots", label: "Pilot Activity", icon: RiTrophyLine },
+  { path: "/staff/analytics/aircraft", label: "Aircraft Utilisation", icon: RiGridLine },
 ];
 
 const staffNavItems: NavItem[] = [
