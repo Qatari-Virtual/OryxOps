@@ -5,6 +5,7 @@ import {
   RiArrowRightDoubleLine,
   RiBox3Line,
   RiDashboard3Line,
+  RiRouteLine,
   RiFlightTakeoffLine,
   RiGlobalLine,
   RiMap2Line,
@@ -48,6 +49,7 @@ const cargoNavItems: NavItem[] = [
 // The TASK-8 staff operations pages (board, planner, analytics) join this group.
 const staffOpsNavItems: NavItem[] = [
   { path: "/staff/ops", label: "Operations Board", icon: RiDashboard3Line },
+  { path: "/staff/planner", label: "Schedule Planner", icon: RiRouteLine },
 ];
 
 const staffNavItems: NavItem[] = [

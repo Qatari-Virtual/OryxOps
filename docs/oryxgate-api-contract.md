@@ -406,6 +406,11 @@ Recent flights of one aircraft, whoever flew them. **Not live yet** (OryxGate#85
 - **Alert:** `aircraft_id`, `registration`, `status_text`, `has_active_routes`, `route_alert_sent`, `updated_at`.
 - **Errors:** `404` for an unknown schedule, `409` when a claim conflicts.
 
+#### Schedule management (OryxGate #111)
+The staff planner uses `POST /api/v1/fleet/aircraft/{registration_or_id}/schedules` (`legs` form), `PUT /api/v1/fleet/schedules/{schedule_id}` and `DELETE /api/v1/fleet/schedules/{schedule_id}` (never `force`). Client: `create_aircraft_schedules`, `update_schedule`, `delete_schedule`. OryxGate's `docs/api-spec.md` holds the full contract.
+
+---
+
 ### 3.3. Flights & Routes
 
 #### `GET /api/v1/flights/{flight_id}/route`

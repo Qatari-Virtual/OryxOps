@@ -26,6 +26,7 @@ const STAFF_NAV = [
   ...PILOT_NAV,
   ["Cargo Admin", "/cargo/admin"],
   ["Operations Board", "/staff/ops"],
+  ["Schedule Planner", "/staff/planner"],
   ["Guard Console", "/admin/track"],
 ];
 const ADMIN_NAV = [...STAFF_NAV, ["Settings", "/admin/settings"]];

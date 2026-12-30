@@ -502,6 +502,37 @@ class OryxGateClient:
         )
         self._fleet_cache.clear()
 
+    async def create_aircraft_schedules(
+        self, registration_or_id: str, *, legs: list[dict[str, Any]]
+    ) -> list[dict[str, Any]]:
+        """Append legs to an aircraft's queue; one result per leg the gateway processed."""
+        # One Infinite Flight call per leg, so a long chain takes a while.
+        payload = await self._request_envelope(
+            "POST",
+            f"/fleet/aircraft/{quote(registration_or_id, safe='')}/schedules",
+            json={"legs": legs},
+            timeout=90.0,
+        )
+        self._fleet_cache.clear()
+        results = payload.data.get("legs")
+        if not isinstance(results, list):
+            raise OryxGateResponseError("OryxGate did not report the created legs.")
+        return results
+
+    async def update_schedule(self, schedule_id: str, body: dict[str, Any]) -> None:
+        """Change an open leg. The gateway refuses crewed and flying legs."""
+        await self._request_envelope(
+            "PUT", f"/fleet/schedules/{quote(schedule_id, safe='')}", json=body, timeout=30.0
+        )
+        self._fleet_cache.clear()
+
+    async def delete_schedule(self, schedule_id: str) -> None:
+        """Delete an open leg. Never forced, so a crewed or flying leg stays."""
+        await self._request_envelope(
+            "DELETE", f"/fleet/schedules/{quote(schedule_id, safe='')}", timeout=30.0
+        )
+        self._fleet_cache.clear()
+
     async def refresh_fleet(self) -> RefreshData:
         """Make the gateway drop its cached live data. It limits how often."""
         payload = await self._request_envelope("POST", "/fleet/refresh")

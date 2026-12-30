@@ -175,6 +175,14 @@ function Row({ item }: { item: StaffAircraft }) {
             </p>
           )}
         </div>
+        {item.category !== "Cargo" && (
+          <Link
+            to={`/staff/planner?aircraft=${encodeURIComponent(item.registration)}`}
+            className={cn(buttonVariants({ variant: "outline", size: "sm" }), "max-sm:w-full")}
+          >
+            Plan routes
+          </Link>
+        )}
         <Link
           to={`/live-fleet?aircraft=${encodeURIComponent(item.registration)}`}
           className={cn(buttonVariants({ variant: "outline", size: "sm" }), "gap-1.5 max-sm:w-full")}
