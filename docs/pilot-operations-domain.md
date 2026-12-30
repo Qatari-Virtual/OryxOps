@@ -97,36 +97,48 @@ flowchart LR
 | **4. Available Aircraft** | Formats text embeds of available aircraft. | Categorized, filterable fleet catalog endpoint with real-time location and fuel state. |
 | **5. Assigned Schedule** | Queries active schedule per pilot Discord ID. | Pilot portal view showing active schedule, OFP (Operational Flight Plan), and flight metrics. |
 | **6. Tracking** | Queries live multiplayer positions and formats embed. | Live telemetry stream with Great Circle route projection, ground speed, and bearing. |
-| **7. Stopped Aircraft Guard** | Background cron checks for stopped flights at TOD; sends Discord DM escalation warnings. | OryxGate telemetry fusion detects stopped airframe; OpsCore handles escalation timers and automated release. |
+| **7. Stopped Aircraft Guard** | Background cron checks for stopped flights at TOD; sends Discord DM escalation warnings. | OryxGate detects and tracks the stopped flight; OryxOps shows it in the Guard Console and lets pilots take it over. |
 | **8. Fleet Logs** | Writes audit entries to Discord channels and database. | Structured event log and ACARS audit trail viewable in web console. |
-| **9. Parked Aircraft Guard** | Detects aircraft parked at gate $> X$ hours and auto-releases them. | Central cron enforcing maximum ramp turnaround time and releasing idle aircraft to the roster. |
+| **9. Parked Aircraft Guard** | Detects aircraft parked at gate $> X$ hours and auto-releases them. | OryxGate releases a claimed aircraft that has not taken off in time. |
 
 ---
 
 ## 3. Automated Guard State Machine
 
-The automated guard lifecycle ensures that no airframe remains locked when inactive:
+OryxGate watches every claimed aircraft and is the only service that enforces a time limit (OPS-2). It keeps one monitor per schedule, `takeoff` or `stopped`. OryxOps only reads them (`GET /monitors`) and passes on what staff do in the Guard Console.
+
+**Not live yet:** the monitors come with OryxGate#88 and OryxGate#89.
 
 ```mermaid
 stateDiagram-v2
-    [*] --> Assigned: Pilot Books / Claims Airframe
-    Assigned --> Preflight: Pre-flight Window (30 min)
-    Preflight --> InactiveWarning: No takeoff detected within 30 min
-    InactiveWarning --> Unassigned: 15 min grace expired (Auto-Released)
-    InactiveWarning --> Airborne: Takeoff detected
-    Preflight --> Airborne: Normal departure
-    
-    Airborne --> Cruising: Normal en-route
-    Cruising --> TODHold: Ground Speed < 50kts while Airborne (AP+ Hold)
-    TODHold --> StoppedAlert: 15 min elapsed
-    StoppedAlert --> EscalatedUnassign: 30 min elapsed without pilot resume (Auto-Released)
-    
-    Cruising --> Landed: Touchdown at destination
-    Landed --> Parked: Engines shutdown at gate
-    Parked --> IdleWarning: Idle at gate > 60 min
-    IdleWarning --> Unassigned: Auto-Released to Global Fleet Pool
-    Unassigned --> [*]
+    state "Takeoff monitor" as Takeoff {
+        [*] --> monitoring: Aircraft claimed
+        monitoring --> warned: Warning sent
+        monitoring --> resolved: Took off
+        warned --> resolved: Took off
+        monitoring --> unassigned: Time is up, or released
+        warned --> unassigned: Time is up, or released
+    }
+    state "Stopped flight monitor" as Stopped {
+        state "monitoring" as s1
+        state "warned" as s2
+        state "claimed" as s3
+        state "resolved" as s4
+        state "unassigned" as s5
+        [*] --> s1: Stopped in the air
+        s1 --> s2: Warning sent
+        s1 --> s3: Taken over
+        s2 --> s3: Taken over
+        s1 --> s4: Resumed or landed
+        s2 --> s4: Resumed or landed
+        s3 --> s4: Landed
+        s1 --> s5: Released
+        s2 --> s5: Released
+    }
 ```
+
+- `monitoring` and `warned` are open: they show a countdown or an alert.
+- A stopped flight is not released after 15 or 30 minutes any more. Another pilot can take it over once it has been stopped for 6 hours.
 
 ### Key Operational Rules (MVP Scope)
 0. **Staff Add Schedules, Pilots Pick Them:** `POST /api/v1/bookings` only accepts approved schedules added by staff, and never creates one. `POST /api/v1/fleet/{aircraft_id}/claim` does not enforce this yet: it also claims an aircraft without a schedule, and still accepts a route from the pilot.

@@ -3,7 +3,7 @@
 > **MANDATORY ARCHITECTURAL BOUNDARY:**
 > - **Always call OryxGate** (`backend/app/services/oryxgate.py`) for **all** Infinite Flight v2/v3 data, live fleet telemetry, `stopped` TOD flags, ACARS/state-transition events, fleet claim/release (`live:schedules.write`), pilot flight history/takeoff checks, pilot lookup/identification, and Crew Center PIREP submission.
 > - **Never call Infinite Flight APIs directly** from OryxOps (`if_live_client.py`, `if_live_v2_client.py`, `if_v2_client.py`, `if_sync_service.py`, `if_tracking_service.py` are legacy and must be retired).
-> - **Call the DB directly** only for OryxOps' own local database tables (route schedules, 1-leg/2-leg bookings, `takeoff_deadline_at`, guard alerts, and audit logs).
+> - **Call the DB directly** only for OryxOps' own local database tables (route schedules, 1-leg/2-leg bookings, and audit logs). Takeoff timers, stopped flights and guard alerts belong to OryxGate, which alone enforces them.
 
 ---
 
@@ -206,6 +206,14 @@ Returns the consolidated live snapshot of the entire organization fleet, includi
 }
 ```
 
+Also in each `aircraft[]` entry: `on_ground_since`, `is_hangared` and `next_departure_icao` (where a hangared aircraft's next flight leaves from).
+
+**Not live yet** (OryxGate#85, commit `e1274bf`); OryxOps does not read these:
+- `is_parked`: on the ground and not hangared, in maintenance or stopped.
+- `v3_state`: `Unknown`, `OnGround`, `InFlight`, `Cancelled`, `Stopped` or `Maintenance`.
+- `nearest_airport_icao`: within 25 NM, only on the ground.
+- `position_updated_at`: when Infinite Flight last updated the position.
+
 #### `GET /api/v1/fleet/stopped`
 Returns only aircraft that are currently stopped in the air (requiring a pilot intervention, e.g. AP+ holding at TOD or paused).
 - **Auth Required:** Yes
@@ -278,12 +286,14 @@ Returns organization schedules with their assigned crew. OryxOps uses it to find
 }
 ```
 
+Each schedule also has its `sequence` on the aircraft. **Not live yet** (OryxGate#85): `is_timeless`, `scheduled_departure_utc`, `actual_departure_utc`, `actual_arrival_utc` and `updated_at`.
+
 #### `GET /api/v1/fleet/events`
 Returns recent state-transition and ACARS events detected across fusion polling cycles (`TAKEOFF`, `LANDING`, `STOPPED_TOD`, `RESUMED`).
 - **Auth Required:** Yes (`read` scope)
 - **Query Parameters:**
   - `since` (string, optional): ISO-8601 UTC timestamp; returns events strictly after this timestamp.
-  - `event_type` (string, optional): Filter by `TAKEOFF`, `LANDING`, `STOPPED_TOD`, or `RESUMED`.
+  - `event_type` (string, optional): Filter by `TAKEOFF`, `LANDING`, `STOPPED_TOD`, or `RESUMED`. **Not live yet** (OryxGate#85): `STOPPED`, for a stopped aircraft whose track could not be read. Until then such a stop sends no event.
   - `limit` (integer, optional, default `100`, max `500`): Maximum number of events returned (ordered newest-first).
 - **Response (200 OK):**
 ```json
@@ -386,6 +396,7 @@ Releases an active aircraft claim / unassigns crew from the IF v3 schedule.
 
 #### `GET /api/v1/fleet/aircraft/{registration_or_id}/flights`
 Recent flights of one aircraft, whoever flew them. **Not live yet** (OryxGate#85).
+- **Query Parameters:** `page`, `page_size` (optional). Cached for 60 seconds.
 - `data`: `aircraft_id`, `registration`, `count`, `flights[]` (Infinite Flight v3 objects, unchanged). `404` for an unknown aircraft.
 
 #### Monitors and alerts

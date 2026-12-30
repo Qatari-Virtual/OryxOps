@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import ManifestNotocSheet from "../ManifestNotocSheet";
 import type { CargoDeckOut } from "@/types/cargo";
@@ -142,46 +142,14 @@ const SAMPLE_DECK: CargoDeckOut = {
 };
 
 describe("ManifestNotocSheet (TASK-C4.6)", () => {
-  it("renders ICAO Annex 9 manifest summary, NOTOC banner, and through-cargo count", () => {
-    render(
-      <ManifestNotocSheet
-        open
-        onOpenChange={vi.fn()}
-        deck={SAMPLE_DECK}
-        captainCallsign="QRV-4821"
-      />,
-    );
+  it("shows the paper manifest under the aircraft", () => {
+    render(<ManifestNotocSheet open onOpenChange={vi.fn()} deck={SAMPLE_DECK} />);
 
-    expect(screen.getByText(/Air Cargo Manifest & NOTOC/i)).toBeInTheDocument();
-    expect(screen.getByText("ICAO ANNEX 9")).toBeInTheDocument();
-    expect(screen.getByText("v-sch-00042")).toBeInTheDocument();
-    expect(screen.getByText(/NOTOC Attached/i)).toBeInTheDocument();
-    expect(screen.getByText(/2 items: AVI, PIL/i)).toBeInTheDocument();
-    expect(
-      screen.getByText(/GRAND TOTAL: 3 PALLETS \(2 MAIN \/ 1 LOWER\)/i),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByText(/THROUGH-CARGO \(STAYS ONBOARD AT OTHH\): 1 PALLET \(EBLG/i),
-    ).toBeInTheDocument();
-  });
-
-  it("copies payload in kg and lbs for SimBrief", async () => {
-    const writeText = vi.fn().mockResolvedValue(undefined);
-    Object.assign(navigator, { clipboard: { writeText } });
-
-    render(
-      <ManifestNotocSheet open onOpenChange={vi.fn()} deck={SAMPLE_DECK} />,
-    );
-
-    fireEvent.click(
-      screen.getByRole("button", { name: /copy payload for simbrief/i }),
-    );
-    await waitFor(() => {
-      expect(writeText).toHaveBeenCalledWith(
-        "Payload: 7,700 kg (16,976 lbs) — 3 pallets (A7-BFA)",
-      );
-      expect(screen.getByText(/Copied Payload for SimBrief/i)).toBeInTheDocument();
-    });
+    expect(screen.getByRole("dialog", { name: "Loadsheet & Manifest" })).toBeInTheDocument();
+    const paper = within(screen.getByTestId("paper-manifest-sheet"));
+    expect(paper.getByText("AIR CARGO MANIFEST")).toBeInTheDocument();
+    expect(paper.getByText("A7-BFA · B77F (LIVE)")).toBeInTheDocument();
+    expect(paper.getByText("OTHH")).toBeInTheDocument();
   });
 
   it("submits Confirm Load / Depart with destination and optional LIVE arrival pilot", async () => {
