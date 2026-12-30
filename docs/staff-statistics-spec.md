@@ -1,12 +1,11 @@
 # Staff Statistics API Spec — PIREP Source (`TASK-8.4`, part of #190)
 
-> **Status:** Approved for implementation (PIREP part of #190 / TASK-8.4, tracking #194).
-> **Scope:** The PIREP-based figures only: periods, route ranking, never/least flown routes,
-> flights per day, pilot leaderboard and aircraft utilisation, with filters, paging and CSV.
-> The Infinite Flight flight-log figures (live fleet, `aircraft by day`, `weekday by UTC hour`,
-> live-fleet views of routes and pilots) arrive later through
-> [Qatari-Virtual/OryxGate#108](https://github.com/Qatari-Virtual/OryxGate/issues/108) (GATE-12)
-> and plug into the source abstraction defined here. They are **not** implemented in this part.
+> **Status:** Approved for implementation (#190 / TASK-8.4, tracking #194). §1–§7 describe the PIREP
+> source; §8 the flight-log source.
+> **Scope:** Staff statistics from accepted PIREPs (periods, route ranking, never/least flown routes,
+> flights per day, pilot leaderboard, aircraft utilisation, filters, paging, CSV) and the live-fleet
+> figures from the Infinite Flight flight log
+> ([Qatari-Virtual/OryxGate#108](https://github.com/Qatari-Virtual/OryxGate/issues/108), §8).
 >
 > **Access control:** every endpoint is staff only via `get_current_staff`
 > (`docs/access-control-spec.md`, `staff_roles` SSOT). Routes live under `/api/v1/staff/stats`.
@@ -20,7 +19,7 @@
 | Source key | Label | Available | Notes |
 | :--- | :--- | :--- | :--- |
 | `pireps` | Accepted PIREPs | now | Aggregated in SQL from OryxOps' own `pireps` table. |
-| `if_flight_log` | Infinite Flight flight log | later (OryxGate #108) | Calculated on demand, in-memory cache only, never stored. Returns `501` until it exists. |
+| `if_flight_log` | Infinite Flight flight log | now (needs OryxGate #108 deployed) | §8. Calculated on demand, in-memory cache only, never stored. |
 
 Every response names its `source`, the date the data starts (`data_starts_on`: the earliest
 accepted PIREP date in the database, `null` when none), and whether it is `complete`.
@@ -59,8 +58,7 @@ Every hour figure is therefore named `credited_hours` and labelled:
 
 ### 1.4 A two-pilot flight counts once per route, once per pilot
 
-PIREP rows do not carry a flight id (the `if_flight_id` column of #189 is not in the database
-yet). A **flight** is therefore an identity group `(flightnum, departure, arrival, date)` among
+PIREP rows do not carry a flight id, and no column is added for one. A **flight** is therefore an identity group `(flightnum, departure, arrival, date)` among
 accepted PIREPs, counted as follows:
 
 - **Generic flight numbers never merge.** `CM` (the manual EFB placeholder), `FLEET`
@@ -77,8 +75,8 @@ accepted PIREPs, counted as follows:
   filing).
 - Credited hours sum **all rows** of a flight (the two halves of a dual-pilot flight add back to
   the full credited duration).
-- `#189`'s `if_flight_id` will remove the remaining ambiguity later (two pilots filing the same
-  *specific* flight number for two different actual flights on one date cannot be told apart).
+- Two pilots filing the same *specific* flight number for two different actual flights on one
+  date cannot be told apart.
 
 ### 1.5 Cargo vs passenger
 
@@ -105,15 +103,14 @@ registration (or `CM`), Oryxie fleet PIREPs write the frame name (or `FLEET`), c
 upper-cased `flightnum` equals the registration or ends with `"<space><registration>"`
 (matching the cargo callsign form). PIREPs matching no live registration (retired frames, `CM`,
 `FLEET`) are reported separately in `unmatched` and never dropped silently.
-**No `if_aircraft_id` / `if_flight_id` columns are added or queried** — they do not exist yet
-(#189 is pending CEO approval for the DDL).
+**No `if_aircraft_id` / `if_flight_id` columns are added or queried.**
 
 ### 1.8 Infinite Flight data rules
 
 This part aggregates only OryxOps' own database, so the Infinite Flight usage and data rules are
-not directly in play. The deferred `if_flight_log` source will follow them strictly (calculate
+not directly in play. The `if_flight_log` source follows them strictly (calculate
 when asked, in-memory cache at most 1 hour, no database/file/log of flight-log data, no
-background jobs) — the abstraction in §5 anticipates that. CSV export exists for PIREP figures
+background jobs) — see §8. CSV export exists for PIREP figures
 only.
 
 ---
@@ -160,7 +157,7 @@ Shared query parameters:
 
 | Parameter | Type | Default | Meaning |
 | :--- | :--- | :--- | :--- |
-| `source` | `pireps` \| `if_flight_log` | `pireps` | Data source. `if_flight_log` answers `501` until OryxGate #108 lands; anything else answers `400`. |
+| `source` | `pireps` \| `if_flight_log` | `pireps` | Data source (§8 for the flight log); anything else answers `400`. |
 | `period` | §2 label | `last_30_days` | Period selection. |
 | `from`, `to` | ISO date | — | Required for `period=custom`. |
 | `aircraft_type_id` | int | — | PIREP's recorded aircraft type (`pireps.aircraftid`). Cargo and Oryxie fleet PIREPs all record type 11 ("ROTW (or Events)"). |
@@ -190,8 +187,8 @@ Envelope (JSON), identical fields on every figure:
 }
 ```
 
-`fetched_at` is `null` for the PIREP source; the future flight-log source sets it so clients can
-expire its derived results (OryxGate #108 rules).
+`fetched_at` is `null` for the PIREP source; the flight-log source sets it so clients can
+expire its derived results (§8).
 
 ### 3.1 `GET /api/v1/staff/stats/routes/ranking`
 
@@ -222,8 +219,8 @@ Item fields: `route_id`, `fltnum`, `departure`, `arrival`, `codeshare` (route ro
 
 Order: `flights` asc, `credited_hours` asc, `departure` asc, `arrival` asc, `route_id` asc —
 never-flown routes come out first. Two route rows sharing a city pair each carry the pair's
-aggregate (PIREP rows cannot say which of two schedules for the same pair was flown; #189's
-`if_flight_id` will fix this). Paged and CSV.
+aggregate (PIREP rows cannot say which of two schedules for the same pair was flown).
+Paged and CSV.
 
 ### 3.3 `GET /api/v1/staff/stats/flights-per-day`
 
@@ -264,11 +261,10 @@ otherwise, tie-break `aircraft_id` asc. PIREPs matching no live registration are
 response level, never silently dropped: `unmatched: { "flights": n, "credited_hours": h }`
 (omitted when zero). Paged and CSV.
 
-### 3.6 Deferred to the flight-log source (OryxGate #108)
+### 3.6 Flight-log only figures
 
-`aircraft by day` and `weekday by UTC hour` need per-flight takeoff/landing times, which
-`pireps` (a `DATE` column) does not have; they arrive with the `if_flight_log` source, as do the
-live-fleet views of routes and pilots. The source interface below is their landing pad.
+`aircraft by day` and `weekday by UTC hour` need takeoff and landing times, which `pireps` (a `DATE`
+column) does not have. They exist only for `source=if_flight_log` (§8).
 
 ---
 
@@ -283,7 +279,7 @@ live-fleet views of routes and pilots. The source interface below is their landi
   previous-period dates, filters, order and page. A new UTC day naturally changes the resolved
   dates and therefore the key. `clear_statistics_cache()` is exposed for tests and operational
   resets. Cache entries are plain JSON-ready dicts; nothing touches disk.
-- Proposed indexes (DDL needs CEO approval, per #189/#190 — deliberately **not** included as a
+- Proposed indexes (DDL needs CEO approval, per #190 — deliberately **not** included as a
   migration in this PR):
   - `pireps (status, date)` — every figure filters on these;
   - `pireps (departure, arrival, status)` — route figures;
@@ -292,28 +288,14 @@ live-fleet views of routes and pilots. The source interface below is their landi
 
 ---
 
-## 5. Source abstraction (for OryxGate #108)
+## 5. Source abstraction
 
-`backend/app/services/statistics.py` defines the period resolver, the shared filter model and:
-
-```python
-class StatisticsSource(ABC):
-    """One statistics data source. Figures are shapes, not SQL."""
-    name: str
-    label: str
-
-    async def route_ranking(db, period, filters, *, page, page_size) -> FigurePage: ...
-    async def route_gaps(db, period, filters, *, page, page_size) -> FigurePage: ...
-    async def flights_per_day(db, period, filters, *, page, page_size) -> FigurePage: ...
-    async def pilot_leaderboard(db, period, filters, *, page, page_size) -> FigurePage: ...
-    async def aircraft_utilisation(db, period, filters, *, page, page_size) -> FigurePage: ...
-```
-
-`PirepStatisticsSource` implements it today. A future `FlightLogStatisticsSource` implements the
-same five methods from OryxGate's `GET /api/v1/fleet/flights?since=` (#108), obeying the Infinite
-Flight data rules (§1.8) and filling `fetched_at` / `complete` / `data_starts_on` from the
-gateway's own metadata. The router picks sources by name from a registry and never branches on
-source internals.
+`backend/app/services/statistics.py` defines the period resolver, the shared filter model and
+`StatisticsSource`. A source declares `figures` (which figure methods it calculates), `csv_export`,
+`hours_unit` / `hours_note`, `response_headers` and, where its items differ from the PIREP ones,
+`envelope_models`. The router picks sources by name from a registry and never branches on source
+names. A figure a source does not calculate, or CSV from a source without it, answers `400`; a
+source that cannot be read answers `503`.
 
 ---
 
@@ -321,6 +303,9 @@ source internals.
 
 - `backend/app/services/statistics.py` — periods, filters, source ABC + registry, PIREP source, cache.
 - `backend/app/schemas/statistics.py` — response models (envelope + items).
+- `backend/app/services/flight_log_statistics.py` — flight-log source (§8).
+- `backend/app/schemas/flight_log.py`, `backend/app/services/oryxgate.py` — gateway flight-log calls.
+- `backend/tests/test_flight_log_stats.py` — flight-log figures against a mocked gateway.
 - `backend/app/api/staff_stats.py` — router (one include line in `app/api/router.py`).
 - `backend/tests/test_statistics_periods.py` — period boundary tests.
 - `backend/tests/test_staff_stats_api.py` — API and counting-rule tests.
@@ -339,3 +324,76 @@ source internals.
       formulas; custom ranges are bounded (400 before the VA's first year or beyond two years);
       the airport filter limits the route rows listed in the gaps figure.
 - [x] `pytest` passes (pre-existing failures on `origin/dev` are reported, not fixed here).
+
+---
+
+## 8. Flight-log source (`source=if_flight_log`)
+
+Gateway contract: OryxGate `docs/api-spec.md`, `GET /api/v1/fleet/flights?since=` (OryxGate PR #112).
+`since` is 00:00 UTC on the first day of the previous period.
+
+### 8.1 Data rules
+
+[Infinite Flight usage and data rules](https://infiniteflight.com/guide/developer-reference/api-rules/usage-and-data-rules):
+
+- Flight-log data and every figure calculated from it are never written to a database, file, export
+  or log. No CSV. No background jobs. Flight-log values are never put into SQL, and pilot usernames
+  are not read at all.
+- The only cache is the parsed sweep, in memory: complete sweeps, and sweeps whose only missing
+  reason is `page_limit`, kept for 5 minutes and never past `oldest_fetched_at + 1 hour`. A timer
+  removes the entry at that moment. Any other partial sweep is not kept. Data already an hour old
+  is refused (`503`).
+- Concurrent requests for the same `since` share one fetch in progress: they await it instead of
+  each downloading the sweep. The shared fetch is not cancelled when one caller goes away.
+- `since` (the start of the previous period) may be at most 180 days before today (UTC). Older
+  windows answer `400` pointing to `source=pireps`, before any fetch.
+- Responses carry `Cache-Control: no-store`, `fetched_at` and `expires_at` (`fetched_at` + 1 hour);
+  clients must drop the figures at `expires_at`.
+
+### 8.2 Figures
+
+| Endpoint | Items |
+| :--- | :--- |
+| `routes/ranking` | as §3.1 with `block_hours` / `prev_block_hours`; flights without origin or destination are left out. |
+| `flights-per-day` | `date`, `flights`, `block_hours`, `pilots`, `aircraft` (distinct fleet airframes), `prev_flights`, `prev_block_hours`. |
+| `pilots/leaderboard` | as §3.4 with `block_hours`; time per pilot is the sum of their `pilot_flight_times`, matched by `pilots.ifuserid` (case-insensitive). Crew with no matching pilot are counted in `unmatched: {pilots, flights, block_hours}`. |
+| `aircraft/utilisation` | as §3.5 with `block_hours`, plus `data_read`, `partial`. |
+| `aircraft/by-day` (new) | one item per fleet aircraft, ordered by registration, paged: `aircraft_id`, `registration`, type fields, `data_read`, `partial`, `days: [{date, flights, block_hours}]` for every date of the period. |
+| `weekday-hours` (new) | 168 items, not paged: `weekday` (0 = Monday), `hour` (UTC), `departures`, `arrivals`, `prev_departures`, `prev_arrivals`. |
+
+`routes/gaps` is not available (`400`): whether a route was ever flown cannot be read from a window
+of the live fleet's log.
+
+Null figures (response contract, see §8.4): `prev_*` and `newly_active` are `null` when the previous
+period is not fully read; `flights`, `block_hours`, `pilots`, `days_flown`, `days_idle` of a partial
+aircraft are `null` when its log stopped before the period started; a `days` entry of a partial
+aircraft is `null` for dates before the oldest flight its log returned.
+
+### 8.3 Counting
+
+- A leg is one flight (`flight_id`); it counts in the period of its **departure** date (UTC), both
+  for departures and arrivals. `Cancelled` (includes crashed) legs are left out; `Active` legs count.
+- Hours are block hours (`flight_time_minutes`; per pilot, their control time).
+- Fleet aircraft are matched to `live_aircraft` by registration (hyphens ignored). Flights of other
+  airframes count in route, day and pilot figures, and are reported as `unmatched` on the aircraft
+  figures. A null registration matches no aircraft: its flights are `unmatched`.
+- A leg with no `flight_id` or no `actual_departure_utc` never took off and is not a flight; it is
+  skipped after the `Cancelled` check. Such legs do not fail the figures.
+- Filters as §3, applied to the leg: aircraft type is the matched airframe's type; cargo is a
+  callsign starting `QC` or `QTR8` (§1.5); codeshare is the city pair rule (§1.6).
+
+### 8.4 Honesty
+
+- `complete` and `missing_aircraft` (`{aircraft_id, registration, reason}`) are the gateway's.
+  `data_starts_on` is the date of `since`.
+- An aircraft that was not read has `data_read: false` and `null` figures, never zero.
+- A `page_limit` aircraft is in both gateway lists: its flights count once, it is marked
+  `partial: true`, its figures are lower bounds and `days_idle` is `null`. When the oldest flight its
+  log returned departs after the period start, its current-period figures (`flights`,
+  `block_hours`, `pilots`, `days_flown`, `days_idle`) are `null`, not zero; in `aircraft/by-day` its
+  days before that oldest flight are `null`.
+- History incomplete (any `missing_aircraft` entry, whatever the reason): the previous period is not
+  fully known, so every `prev_*` figure and `newly_active` is `null`, never `0` or `true`. Current
+  period figures of complete aircraft are unaffected.
+- Gateway unreachable or failing: `503`; use `source=pireps`. Long periods are better served by
+  PIREPs.

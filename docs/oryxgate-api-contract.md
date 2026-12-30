@@ -386,6 +386,14 @@ Releases an active aircraft claim / unassigns crew from the IF v3 schedule.
 
 ---
 
+#### `GET /api/v1/fleet/flights?since=` and `GET /api/v1/fleet/aircraft/{registration_or_id}/flights`
+Infinite Flight flight log (OryxGate PR #112, which holds the full contract in its `docs/api-spec.md`).
+Client: `get_fleet_flights(since)` and `get_aircraft_flight_log(registration_or_id, page, page_size)`.
+The data may only be held in memory, at most 1 hour from `fetched_at`; see
+`docs/staff-statistics-spec.md` §8.
+
+---
+
 #### `GET /api/v1/fleet/aircraft/{registration_or_id}/flights`
 Recent flights of one aircraft, whoever flew them. **Not live yet** (OryxGate#85).
 - `data`: `aircraft_id`, `registration`, `count`, `flights[]` (Infinite Flight v3 objects, unchanged). `404` for an unknown aircraft.
@@ -410,6 +418,12 @@ Recent flights of one aircraft, whoever flew them. **Not live yet** (OryxGate#85
 The staff planner uses `POST /api/v1/fleet/aircraft/{registration_or_id}/schedules` (`legs` form), `PUT /api/v1/fleet/schedules/{schedule_id}` and `DELETE /api/v1/fleet/schedules/{schedule_id}` (never `force`). Client: `create_aircraft_schedules`, `update_schedule`, `delete_schedule`. OryxGate's `docs/api-spec.md` holds the full contract.
 
 ---
+
+
+---
+
+---
+
 
 ### 3.3. Flights & Routes
 

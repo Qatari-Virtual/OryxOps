@@ -9,9 +9,11 @@ from typing import Any
 from urllib.parse import quote
 
 import httpx
+from pydantic import ValidationError
 
 from app.core.config import settings
 
+from app.schemas.flight_log import AircraftFlightLogData, FleetFlightsData
 from app.schemas.monitors import (
     AircraftAlertsData,
     AircraftFlightsData,
@@ -42,6 +44,8 @@ from app.schemas.telemetry import (
 
 
 DEFAULT_TIMEOUT = 15.0
+#: A fleet-wide flight-log sweep reads every aircraft from Infinite Flight.
+FLEET_LOG_TIMEOUT = 60.0
 DEFAULT_BASE_URL = "https://oryxgate.qatarivirtual.com/api/v1"
 
 
@@ -438,6 +442,34 @@ class OryxGateClient:
 
         payload = await self._request_envelope("GET", "/fleet/schedules", params=params)
         return FleetSchedulesData.model_validate(payload.data)
+
+    # -- Infinite Flight flight log ------------------------------------
+    # Data rules: no stale fallback, no logging. A validation error would
+    # quote the data, so it is replaced before anything can log it.
+
+    async def get_fleet_flights(self, since: str) -> FleetFlightsData:
+        """Flights of the whole fleet that departed at or after ``since``."""
+        payload = await self._request_envelope(
+            "GET", "/fleet/flights", params={"since": since}, timeout=FLEET_LOG_TIMEOUT
+        )
+        return self._parse_flight_log(FleetFlightsData, payload.data)
+
+    async def get_aircraft_flight_log(
+        self, registration_or_id: str, page: int = 1, page_size: int = 25
+    ) -> AircraftFlightLogData:
+        """One page of an aircraft's flight log, newest first."""
+        path = f"/fleet/aircraft/{quote(registration_or_id, safe='')}/flights"
+        payload = await self._request_envelope(
+            "GET", path, params={"page": page, "page_size": page_size}
+        )
+        return self._parse_flight_log(AircraftFlightLogData, payload.data)
+
+    @staticmethod
+    def _parse_flight_log(model: Any, data: dict[str, Any]) -> Any:
+        try:
+            return model.model_validate(data)
+        except ValidationError:
+            raise OryxGateResponseError("OryxGate returned an unexpected flight log.") from None
 
     async def get_aircraft(self, registration_or_id: str) -> LiveAircraft:
         path = f"/fleet/aircraft/{quote(registration_or_id, safe='')}"
