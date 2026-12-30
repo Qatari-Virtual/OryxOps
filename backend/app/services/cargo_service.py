@@ -26,8 +26,8 @@ from app.services.if_live_client import (
     IFLiveAuthError,
     IFLiveError,
     IFScheduleRequest,
-    IFTokenManager,
     PersistentFlightType,
+    get_if_client,
 )
 
 logger = logging.getLogger("oryxops.cargo")
@@ -1082,10 +1082,9 @@ async def unload_to_warehouse(
     return await get_fleet_deck(db, fleet.id)
 
 
-async def _get_live_if_client(main_db: AsyncSession):
+async def _get_live_if_client():
     """Temporary Option B adapter — replace with OryxGate once Qatari-Virtual/OryxGate#102 ships."""
-    manager = IFTokenManager()
-    return await manager.get_any_admin_client(main_db)
+    return await get_if_client()
 
 
 def _find_after_id_below_assigned_block(
@@ -1124,7 +1123,7 @@ async def _dispatch_live_if_schedule(
     """Create, reorder below assigned block, and assign crew on IF v3. Rolls back on failure."""
     created_id: str | None = None
     try:
-        async with await _get_live_if_client(main_db) as client:
+        async with await _get_live_if_client() as client:
             created = await client.create_schedule(
                 live_aircraft_id,
                 IFScheduleRequest(
@@ -1190,7 +1189,7 @@ async def _update_live_if_schedule(
 ) -> None:
     """Update an existing eager-created IF v3 PLANNED schedule briefing/route on depart."""
     try:
-        async with await _get_live_if_client(main_db) as client:
+        async with await _get_live_if_client() as client:
             await client.update_schedule(
                 schedule_id,
                 IFScheduleRequest(
@@ -1209,7 +1208,7 @@ async def _update_live_if_schedule(
 async def _cleanup_live_if_schedule(main_db: AsyncSession, schedule_id: str) -> None:
     """Best-effort rollback delete of an orphan IF v3 schedule."""
     try:
-        async with await _get_live_if_client(main_db) as client:
+        async with await _get_live_if_client() as client:
             await client.delete_schedule(schedule_id)
     except Exception as exc:
         logger.warning("Cleanup delete_schedule failed for %s: %s", schedule_id, exc)
@@ -1989,7 +1988,7 @@ async def plan_future_legs(
                     f"CARGO: TBD (LOAD ON ARRIVAL AT {orig})\n"
                     f"CREW: {'OPEN FOR HANDOFF' if open_handoff else captain_name}"
                 )
-                async with await _get_live_if_client(main_db) as client:
+                async with await _get_live_if_client() as client:
                     created = await client.create_schedule(
                         fleet.live_aircraft_id,
                         IFScheduleRequest(
@@ -2097,7 +2096,7 @@ async def set_leg_handoff(
         cap = (await main_db.execute(select(Pilot).where(Pilot.id == pilot_id))).scalar_one_or_none()
         if cap and cap.ifuserid:
             try:
-                async with await _get_live_if_client(main_db) as client:
+                async with await _get_live_if_client() as client:
                     await client.remove_crew(leg.schedule_id, str(cap.ifuserid))
             except Exception as exc:
                 logger.warning("remove_crew failed during handoff for %s: %s", leg.schedule_id, exc)
@@ -2135,7 +2134,7 @@ async def claim_open_leg(
         cap = (await main_db.execute(select(Pilot).where(Pilot.id == pilot_id))).scalar_one_or_none()
         if not cap or not cap.ifuserid:
             raise HTTPException(status_code=400, detail="Missing Infinite Flight User ID (ifuserid)")
-        async with await _get_live_if_client(main_db) as client:
+        async with await _get_live_if_client() as client:
             await client.assign_crew(leg.schedule_id, str(cap.ifuserid), role=0)
 
     leg.departure_pilot_id = pilot_id

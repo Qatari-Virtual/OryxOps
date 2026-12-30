@@ -14,6 +14,15 @@ from pydantic import ValidationError
 from app.core.config import settings
 
 from app.schemas.flight_log import AircraftFlightLogData, FleetFlightsData
+from app.schemas.monitors import (
+    AircraftAlertsData,
+    AircraftFlightsData,
+    MonitorAck,
+    MonitorData,
+    MonitorLifecycle,
+    MonitorsData,
+    MonitorType,
+)
 from app.schemas.telemetry import (
     OryxGateMeta,
     HealthData,
@@ -586,6 +595,77 @@ class OryxGateClient:
         result = ReleaseAircraftData.model_validate(payload.data)
         self._fleet_cache.clear()
         return result
+
+    async def get_aircraft_flights(self, registration_or_id: str) -> AircraftFlightsData:
+        """Recent flights of one aircraft, whoever flew them."""
+        path = f"/fleet/aircraft/{quote(registration_or_id, safe='')}/flights"
+        payload = await self._request_envelope("GET", path)
+        return AircraftFlightsData.model_validate(payload.data)
+
+    # ------------------------------------------------------------------
+    # Monitors and alerts, owned by OryxGate (OryxGate issue 89, not live yet)
+    # ------------------------------------------------------------------
+
+    async def get_monitors(
+        self,
+        monitor_type: MonitorType | None = None,
+        lifecycle: MonitorLifecycle | None = None,
+        limit: int = 100,
+    ) -> MonitorsData:
+        """Takeoff timers and stopped flights."""
+        params: dict[str, Any] = {"limit": limit}
+        if monitor_type is not None:
+            params["monitor_type"] = monitor_type
+        if lifecycle is not None:
+            params["lifecycle"] = lifecycle
+
+        payload = await self._request_envelope("GET", "/monitors", params=params)
+        return MonitorsData.model_validate({**payload.data, "meta": payload.meta})
+
+    async def get_monitor(self, schedule_id: str) -> MonitorData:
+        payload = await self._request_envelope("GET", self._monitor_path(schedule_id))
+        return MonitorData.model_validate(payload.data)
+
+    async def claim_monitor(self, schedule_id: str, pilot_if_user_id: str) -> MonitorData:
+        """Give a stopped flight to a pilot. Conflicts when someone was first or it has landed."""
+        payload = await self._request_envelope(
+            "POST",
+            f"{self._monitor_path(schedule_id)}/claim",
+            json={"pilot_if_user_id": pilot_if_user_id},
+        )
+        self._fleet_cache.clear()
+        return MonitorData.model_validate(payload.data)
+
+    async def release_monitor(self, schedule_id: str, reason: str | None = None) -> MonitorData:
+        """Take the crew off the schedule and mark its monitor as unassigned."""
+        payload = await self._request_envelope(
+            "POST",
+            f"{self._monitor_path(schedule_id)}/release",
+            json={"reason": reason} if reason is not None else {},
+        )
+        self._fleet_cache.clear()
+        return MonitorData.model_validate(payload.data)
+
+    async def ack_monitor(self, schedule_id: str, payload: MonitorAck) -> MonitorData:
+        """Record the reminder or alert that was sent to Discord."""
+        response = await self._request_envelope(
+            "POST",
+            f"{self._monitor_path(schedule_id)}/ack",
+            json=payload.model_dump(mode="json", exclude_unset=True),
+        )
+        return MonitorData.model_validate(response.data)
+
+    async def get_alerts(self, needs_route_alert: bool | None = None) -> AircraftAlertsData:
+        """Route availability per aircraft."""
+        params = (
+            {"needs_route_alert": needs_route_alert} if needs_route_alert is not None else None
+        )
+        payload = await self._request_envelope("GET", "/alerts", params=params)
+        return AircraftAlertsData.model_validate({**payload.data, "meta": payload.meta})
+
+    @staticmethod
+    def _monitor_path(schedule_id: str) -> str:
+        return f"/monitors/{quote(schedule_id, safe='')}"
 
     # ------------------------------------------------------------------
     # Verified flight endpoints

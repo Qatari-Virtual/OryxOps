@@ -71,6 +71,8 @@ Downstream clients do not pass or manage Infinite Flight OAuth tokens. OryxGate 
 
 OryxGate automatically monitors, refreshes, and tracks validity (`is_valid`) for each admin token upstream, failing over automatically if any single admin's session is revoked. Downstream clients only need a valid `GATEWAY_API_TOKEN`.
 
+**Only OryxGate signs in and refreshes.** Infinite Flight replaces the refresh token on every refresh, so a second service refreshing would break the login. Until TASK-7.12 moves the last OryxOps services over, they read a fresh access token from the table (`get_if_client` in `if_live_client.py`) and never write to it. What an admin does under their own name uses only their own login, never another admin's. When the login it needs has expired, OryxOps asks OryxGate for the live fleet, which makes OryxGate renew logins in turn; if that one is still expired, staff are told to try again shortly.
+
 ### 2.3. Error Codes
 - `401 Unauthorized`: Missing or malformed `Authorization` header, or invalid token.
 - `403 Forbidden`: Token is valid but lacks the required permission scope (e.g. read-only token attempting `POST /api/v1/pireps`, or non-admin attempting `force_refresh=true`).
@@ -391,6 +393,29 @@ The data may only be held in memory, at most 1 hour from `fetched_at`; see
 `docs/staff-statistics-spec.md` §8.
 
 ---
+
+#### `GET /api/v1/fleet/aircraft/{registration_or_id}/flights`
+Recent flights of one aircraft, whoever flew them. **Not live yet** (OryxGate#85).
+- `data`: `aircraft_id`, `registration`, `count`, `flights[]` (Infinite Flight v3 objects, unchanged). `404` for an unknown aircraft.
+
+#### Monitors and alerts
+**Not live yet** (OryxGate#89). OryxGate owns the takeoff timers, stopped flights and route availability. This is what `OryxGateClient` sends and expects; compare it with OryxGate's specification before the first use.
+
+| Endpoint | Sent | `data` |
+| :--- | :--- | :--- |
+| `GET /api/v1/monitors` | `monitor_type` (`takeoff`, `stopped`), `lifecycle`, `limit` (100) | `count`, `monitors[]` |
+| `GET /api/v1/monitors/{schedule_id}` | | monitor |
+| `POST /api/v1/monitors/{schedule_id}/claim` | `pilot_if_user_id` | monitor |
+| `POST /api/v1/monitors/{schedule_id}/release` | `reason` (optional) | monitor |
+| `POST /api/v1/monitors/{schedule_id}/ack` | `warning_sent_at`, `warning_attempts`, `alert_channel_id`, `alert_message_id` (only those set) | monitor |
+| `GET /api/v1/alerts` | `needs_route_alert` (optional) | `count`, `alerts[]` |
+
+- **Monitor:** `schedule_id`, `monitor_type`, `aircraft_id`, `registration`, `lifecycle` (`monitoring`, `warned`, `claimed`, `unassigned`, `resolved`), `timer_started_at`, `parked_icao`, `limit_hours`, `warning_sent_at`, `warning_attempts`, `claim_user_id`, `alert_channel_id`, `alert_message_id`, `updated_at`.
+- **Alert:** `aircraft_id`, `registration`, `status_text`, `has_active_routes`, `route_alert_sent`, `updated_at`.
+- **Errors:** `404` for an unknown schedule, `409` when a claim conflicts.
+
+---
+
 
 ### 3.3. Flights & Routes
 

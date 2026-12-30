@@ -360,7 +360,7 @@ async def suggest_pirep_details(
 
     try:
         from app.models.live_models import Pilot
-        from app.services.if_live_client import IFTokenManager
+        from app.services.if_live_client import get_if_client
 
         pilot_row = (
             await main_db.execute(select(Pilot).where(Pilot.id == caller_pilot_id))
@@ -374,7 +374,7 @@ async def suggest_pirep_details(
         # 1. LIVE mode: match Oryxie (`fleet_pirep_cog.py`) via org aircraft flight log
         live_ac_id = str(getattr(fleet, "live_aircraft_id", "") or "").strip()
         if manifest.mode == "LIVE" and live_ac_id:
-            if_client = await IFTokenManager().get_any_admin_client(main_db)
+            if_client = await get_if_client()
             async with if_client:
                 ac_flights = await if_client.list_aircraft_flights(live_ac_id, page=1, page_size=10)
 
@@ -411,7 +411,7 @@ async def suggest_pirep_details(
 
         # 2. VIRTUAL mode (or fallback when no live_aircraft_id): user flight logbook
         elif if_uid:
-            if_client = await IFTokenManager().get_any_admin_client(main_db)
+            if_client = await get_if_client()
             async with if_client:
                 raw_flights = await if_client.get_user_flights(if_uid, page=1)
 

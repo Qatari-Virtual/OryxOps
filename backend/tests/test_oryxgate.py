@@ -1,9 +1,12 @@
 from __future__ import annotations
 
+import json
 import unittest
+from datetime import datetime, timezone
 
 import httpx
 
+from app.schemas.monitors import MonitorAck
 from app.services.oryxgate import (
     EARTH_RADIUS_NM,
     OryxGateAuthenticationError,
@@ -723,6 +726,207 @@ class OryxGateClientTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(identified.matched_by, "discord_id")
         finally:
             await http.aclose()
+
+MONITOR = {
+    "schedule_id": "sched-1",
+    "monitor_type": "stopped",
+    "aircraft_id": "ac-1",
+    "registration": "A7-APA",
+    "lifecycle": "monitoring",
+    "timer_started_at": "2026-12-29T08:00:00Z",
+    "parked_icao": None,
+    "limit_hours": None,
+    "warning_sent_at": "2026-12-29T09:00:00Z",
+    "warning_attempts": 1,
+    "claim_user_id": None,
+    "alert_channel_id": "100",
+    "alert_message_id": "200",
+    "updated_at": "2026-12-29T09:00:00Z",
+}
+
+
+class OryxGateMonitorTests(unittest.IsolatedAsyncioTestCase):
+    """Monitor, alert and aircraft flight endpoints (issue 137)."""
+
+    def setUp(self):
+        self.requests: list[httpx.Request] = []
+        self.status = 200
+        self.data: dict = MONITOR
+        self.error: dict | None = None
+        self.exception: type[httpx.RequestError] | None = None
+
+    async def asyncSetUp(self):
+        self.http = httpx.AsyncClient(transport=httpx.MockTransport(self.handle))
+        self.addAsyncCleanup(self.http.aclose)
+        self.client = OryxGateClient(base_url=BASE_URL, api_token=TOKEN, http_client=self.http)
+
+    def handle(self, request):
+        self.requests.append(request)
+        if self.exception is not None:
+            raise self.exception("failed", request=request)
+        if self.error is not None:
+            body = {"success": False, "error": self.error, "meta": {"request_id": "req-1"}}
+        else:
+            body = {"success": True, "data": self.data, "meta": {"request_id": "req-1"}}
+        return httpx.Response(self.status, json=body)
+
+    def assert_sent(self, method, path, *, params=None, body=None):
+        (request,) = self.requests
+        self.assertEqual(request.method, method)
+        self.assertEqual(request.url.raw_path.decode().split("?")[0], f"/api/v1{path}")
+        self.assertEqual(dict(request.url.params), params or {})
+        self.assertEqual(json.loads(request.content) if request.content else None, body)
+        self.assertEqual(request.headers["Authorization"], f"Bearer {TOKEN}")
+
+    def calls(self):
+        return {
+            "get_monitors": lambda: self.client.get_monitors(),
+            "get_monitor": lambda: self.client.get_monitor("sched-1"),
+            "claim_monitor": lambda: self.client.claim_monitor(
+                "sched-1", pilot_if_user_id="if-user-1"
+            ),
+            "release_monitor": lambda: self.client.release_monitor("sched-1"),
+            "ack_monitor": lambda: self.client.ack_monitor("sched-1", MonitorAck(warning_attempts=1)),
+            "get_alerts": lambda: self.client.get_alerts(),
+            "get_aircraft_flights": lambda: self.client.get_aircraft_flights("A7-APA"),
+        }
+
+    async def test_get_monitors(self):
+        self.data = {"count": 1, "monitors": [MONITOR]}
+        result = await self.client.get_monitors()
+        self.assert_sent("GET", "/monitors", params={"limit": "100"})
+        self.assertEqual(result.count, 1)
+        monitor = result.monitors[0]
+        self.assertEqual((monitor.schedule_id, monitor.lifecycle), ("sched-1", "monitoring"))
+        self.assertEqual(monitor.warning_sent_at, datetime(2026, 12, 29, 9, tzinfo=timezone.utc))
+        self.assertEqual(result.meta.request_id, "req-1")
+
+    async def test_get_monitors_filters(self):
+        self.data = {"count": 0, "monitors": []}
+        await self.client.get_monitors(monitor_type="takeoff", lifecycle="warned", limit=5)
+        self.assert_sent(
+            "GET",
+            "/monitors",
+            params={"monitor_type": "takeoff", "lifecycle": "warned", "limit": "5"},
+        )
+
+    async def test_get_monitor_escapes_the_id(self):
+        result = await self.client.get_monitor("a/b")
+        self.assert_sent("GET", "/monitors/a%2Fb")
+        self.assertEqual(result.registration, "A7-APA")
+
+    async def test_claim_monitor(self):
+        self.data = {**MONITOR, "lifecycle": "claimed", "claim_user_id": "if-user-1"}
+        result = await self.client.claim_monitor("sched-1", pilot_if_user_id="if-user-1")
+        self.assert_sent(
+            "POST", "/monitors/sched-1/claim", body={"pilot_if_user_id": "if-user-1"}
+        )
+        self.assertEqual((result.lifecycle, result.claim_user_id), ("claimed", "if-user-1"))
+
+    async def test_release_monitor(self):
+        self.data = {**MONITOR, "lifecycle": "unassigned"}
+        result = await self.client.release_monitor("sched-1", reason="staff")
+        self.assert_sent("POST", "/monitors/sched-1/release", body={"reason": "staff"})
+        self.assertEqual(result.lifecycle, "unassigned")
+
+    async def test_release_monitor_without_reason(self):
+        await self.client.release_monitor("sched-1")
+        self.assert_sent("POST", "/monitors/sched-1/release", body={})
+
+    async def test_ack_monitor_sends_only_the_given_fields(self):
+        await self.client.ack_monitor(
+            "sched-1",
+            MonitorAck(
+                warning_sent_at=datetime(2026, 12, 29, 9, tzinfo=timezone.utc), warning_attempts=2
+            ),
+        )
+        self.assert_sent(
+            "POST",
+            "/monitors/sched-1/ack",
+            body={"warning_sent_at": "2026-12-29T09:00:00Z", "warning_attempts": 2},
+        )
+
+    async def test_numeric_discord_ids_are_accepted(self):
+        self.data = {**MONITOR, "alert_channel_id": 1234567890123456789, "alert_message_id": 5}
+        result = await self.client.release_monitor("sched-1")
+        self.assertEqual(result.alert_channel_id, "1234567890123456789")
+
+    async def test_get_alerts(self):
+        self.data = {
+            "count": 1,
+            "alerts": [
+                {
+                    "aircraft_id": "ac-1",
+                    "registration": "A7-APA",
+                    "status_text": "No routes",
+                    "has_active_routes": 0,
+                    "route_alert_sent": 1,
+                }
+            ],
+        }
+        result = await self.client.get_alerts()
+        self.assert_sent("GET", "/alerts")
+        self.assertIs(result.alerts[0].has_active_routes, False)
+        self.assertIs(result.alerts[0].route_alert_sent, True)
+
+    async def test_get_alerts_filter(self):
+        self.data = {"count": 0, "alerts": []}
+        await self.client.get_alerts(needs_route_alert=True)
+        self.assert_sent("GET", "/alerts", params={"needs_route_alert": "true"})
+
+    async def test_get_aircraft_flights(self):
+        self.data = {
+            "aircraft_id": "ac-1",
+            "registration": "A7-APA",
+            "count": 1,
+            "flights": [{"id": "fl-1", "originAirport": "OTHH"}],
+        }
+        result = await self.client.get_aircraft_flights("A7 APA")
+        self.assert_sent("GET", "/fleet/aircraft/A7%20APA/flights")
+        self.assertEqual(result.flights, [{"id": "fl-1", "originAirport": "OTHH"}])
+
+    async def test_error_envelopes(self):
+        cases = (
+            (401, "UNAUTHORIZED", OryxGateAuthenticationError),
+            (403, "FORBIDDEN", OryxGatePermissionError),
+            (404, "NOT_FOUND", OryxGateNotFoundError),
+            (409, "CONFLICT", OryxGateConflictError),
+            (503, "UNAVAILABLE", OryxGateServerError),
+        )
+        for name, call in self.calls().items():
+            for status, code, expected in cases:
+                with self.subTest(method=name, status=status):
+                    self.status = status
+                    self.error = {"code": code, "message": "refused"}
+                    with self.assertRaises(expected) as caught:
+                        await call()
+                    self.assertEqual(str(caught.exception), "refused")
+                    self.assertEqual(caught.exception.status_code, status)
+                    self.assertEqual(caught.exception.request_id, "req-1")
+
+    async def test_timeout_and_unreachable_gateway(self):
+        cases = (
+            (httpx.ReadTimeout, OryxGateTimeoutError),
+            (httpx.ConnectError, OryxGateConnectionError),
+        )
+        for name, call in self.calls().items():
+            for raised, expected in cases:
+                with self.subTest(method=name, raised=raised.__name__):
+                    self.exception = raised
+                    with self.assertRaises(expected):
+                        await call()
+
+    async def test_claim_and_release_drop_cached_fleet_data(self):
+        for name in ("claim_monitor", "release_monitor"):
+            with self.subTest(method=name):
+                self.exception, self.data = None, {"aircraft": []}
+                await self.client.get_live_fleet()
+                self.data = MONITOR
+                await self.calls()[name]()
+                self.exception = httpx.ConnectError
+                with self.assertRaises(OryxGateConnectionError):
+                    await self.client.get_live_fleet()
+
 
 class OryxGateAviationHelperTests(unittest.TestCase):
 

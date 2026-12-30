@@ -9,10 +9,9 @@ from app.models.live_models import (
     LiveAircraft,
     LiveFlightBooking,
     LiveFlightSchedule,
-    LiveIFOAuthToken,
     Pilot,
 )
-from app.services.if_live_client import IFLiveClient, IFTokenManager
+from app.services.if_live_client import IFLiveClient, get_if_client
 from app.services.if_v2_client import (
     IFV2Client,
     FlightEntry,
@@ -72,7 +71,7 @@ class IFTrackingSync:
             due_booked = await self._get_due_booked_schedules(db, now)
             dispatched = await self._get_dispatched_bookings(db)
 
-            v3_client = await self._get_v3_client(db)
+            v3_client = await self._get_v3_client()
 
             # --- Auto-dispatch & No-show detection ---
             for booking in due_booked:
@@ -150,19 +149,10 @@ class IFTrackingSync:
     # Helpers
     # ------------------------------------------------------------------
 
-    async def _get_v3_client(self, db: AsyncSession) -> IFLiveClient | None:
-        """Get a v3 OAuth client using any available staff token."""
+    async def _get_v3_client(self) -> IFLiveClient | None:
+        """Get a v3 client using any admin login."""
         try:
-            result = await db.execute(
-                select(LiveIFOAuthToken)
-                .where(LiveIFOAuthToken.refresh_token != "")
-                .where(LiveIFOAuthToken.refresh_token.isnot(None))
-            )
-            token_row = result.scalars().first()
-            if token_row is None:
-                return None
-            manager = IFTokenManager()
-            client = await manager.get_client(db, token_row.pilot_id)
+            client = await get_if_client()
             await client.open()
             return client
         except Exception:
