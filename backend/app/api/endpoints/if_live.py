@@ -6,7 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.database import get_db
 from app.core.dependencies import get_current_staff
 from app.models.live_models import LiveAircraft, LiveFlightSchedule, Pilot
-from app.services.if_live_client import IFLiveClient, get_if_client
+from app.services.if_live_client import IFLiveAuthError, IFLiveClient, get_if_client
 from app.services.if_sync_service import IFScheduleSync, sync_aircraft_location
 from app.services.oryxgate import OryxGateClient, OryxGateError
 
@@ -24,6 +24,8 @@ def _normalize_reg(reg: str) -> set[str]:
 async def _get_if_client(pilot: Pilot) -> IFLiveClient:
     try:
         client = await get_if_client(pilot.id)
+    except IFLiveAuthError as exc:
+        raise HTTPException(status_code=401, detail=exc.detail)
     except Exception:
         raise HTTPException(
             status_code=401,

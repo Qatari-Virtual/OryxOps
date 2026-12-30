@@ -7,6 +7,9 @@ from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
+from fastapi import HTTPException
+
+from app.api.endpoints import if_live
 from app.services import if_live_client
 from app.services.if_live_client import IFLiveAuthError, get_if_client
 from app.services.oryxgate import OryxGateError
@@ -48,6 +51,24 @@ class IfLoginTests(unittest.IsolatedAsyncioTestCase):
         self.logins([_login(2, 25)])
         with self.assertRaises(IFLiveAuthError):
             await get_if_client(1)
+
+    async def test_never_borrows_another_admins_login(self):
+        self.logins([_login(1, -10), _login(2, 25)], [_login(1, -10), _login(2, 25)])
+        with self.assertRaises(IFLiveAuthError) as caught:
+            await get_if_client(1)
+        self.assertIn("Try again shortly", caught.exception.detail)
+
+    async def test_oryxgate_renews_the_pilots_own_login(self):
+        self.logins([_login(1, -10), _login(2, 25)], [_login(1, 30, access_token="renewed"), _login(2, 25)])
+        self.assertEqual((await get_if_client(1)).access_token, "renewed")
+        self.gate.get_live_fleet.assert_awaited_once()
+
+    async def test_staff_see_why_their_login_does_not_work(self):
+        self.logins([_login(1, -10)], [_login(1, -10)])
+        with self.assertRaises(HTTPException) as caught:
+            await if_live._get_if_client(SimpleNamespace(id=1))
+        self.assertEqual(caught.exception.status_code, 401)
+        self.assertIn("Try again shortly", caught.exception.detail)
 
     async def test_skips_broken_and_unfinished_logins(self):
         self.logins([_login(1, 25, is_valid=False), _login(2, 25, access_token="pending:a:b"), _login(3, 5)])

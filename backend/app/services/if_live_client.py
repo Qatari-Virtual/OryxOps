@@ -638,29 +638,33 @@ async def _read_logins() -> list[LiveIFOAuthToken]:
         return list((await db.execute(select(LiveIFOAuthToken))).scalars().all())
 
 
-def _working(logins: list[LiveIFOAuthToken]) -> list[LiveIFOAuthToken]:
-    return [row for row in logins if row.is_valid and not row.access_token.startswith("pending:")]
+def _working(logins: list[LiveIFOAuthToken], pilot_id: int | None) -> list[LiveIFOAuthToken]:
+    """The logins that work; with ``pilot_id``, only that pilot's own."""
+    return [
+        row
+        for row in logins
+        if row.is_valid and not row.access_token.startswith("pending:") and pilot_id in (None, row.pilot_id)
+    ]
 
 
-def _freshest(logins: list[LiveIFOAuthToken], pilot_id: int | None) -> LiveIFOAuthToken | None:
-    """The login that lasts longest, or the pilot's own; None if all are about to expire."""
+def _freshest(logins: list[LiveIFOAuthToken]) -> LiveIFOAuthToken | None:
+    """The login that lasts longest; None if all are about to expire."""
     soon = datetime.now(timezone.utc).replace(tzinfo=None) + timedelta(seconds=60)
-    fresh = [row for row in logins if row.expires_at > soon]
-    return max(fresh, key=lambda row: (row.pilot_id == pilot_id, row.expires_at), default=None)
+    return max((row for row in logins if row.expires_at > soon), key=lambda row: row.expires_at, default=None)
 
 
 async def get_if_client(pilot_id: int | None = None) -> IFLiveClient:
     """A client using an admin login that OryxGate keeps fresh.
 
     OryxOps never refreshes a login itself: Infinite Flight replaces the refresh token each
-    time, so that would break the login OryxGate is using. With ``pilot_id``, that pilot must
-    have a working login of their own.
+    time, so that would break the login OryxGate is using. With ``pilot_id``, only that
+    pilot's own login is used, never another admin's.
     """
-    logins = _working(await _read_logins())
-    if not logins or (pilot_id is not None and all(row.pilot_id != pilot_id for row in logins)):
+    logins = _working(await _read_logins(), pilot_id)
+    if not logins:
         raise IFLiveAuthError(401, 0, "No working Infinite Flight login. Sign in under Settings.")
 
-    login = _freshest(logins, pilot_id)
+    login = _freshest(logins)
     if login is None:
         # OryxGate renews a login when it uses one, which it stops doing while nobody asks it anything.
         try:
@@ -668,7 +672,7 @@ async def get_if_client(pilot_id: int | None = None) -> IFLiveClient:
                 await oryxgate.get_live_fleet()
         except OryxGateError as exc:
             logger.warning("OryxGate could not renew the Infinite Flight logins: %s", exc)
-        login = _freshest(_working(await _read_logins()), pilot_id)
+        login = _freshest(_working(await _read_logins(), pilot_id))
     if login is None:
         raise IFLiveAuthError(502, 0, "OryxGate has not renewed the Infinite Flight logins. Try again shortly.")
     return IFLiveClient(login.access_token)
