@@ -58,8 +58,7 @@ Every hour figure is therefore named `credited_hours` and labelled:
 
 ### 1.4 A two-pilot flight counts once per route, once per pilot
 
-PIREP rows do not carry a flight id (the `if_flight_id` column of #189 is not in the database
-yet). A **flight** is therefore an identity group `(flightnum, departure, arrival, date)` among
+PIREP rows do not carry a flight id, and no column is added for one. A **flight** is therefore an identity group `(flightnum, departure, arrival, date)` among
 accepted PIREPs, counted as follows:
 
 - **Generic flight numbers never merge.** `CM` (the manual EFB placeholder), `FLEET`
@@ -76,8 +75,8 @@ accepted PIREPs, counted as follows:
   filing).
 - Credited hours sum **all rows** of a flight (the two halves of a dual-pilot flight add back to
   the full credited duration).
-- `#189`'s `if_flight_id` will remove the remaining ambiguity later (two pilots filing the same
-  *specific* flight number for two different actual flights on one date cannot be told apart).
+- Two pilots filing the same *specific* flight number for two different actual flights on one
+  date cannot be told apart.
 
 ### 1.5 Cargo vs passenger
 
@@ -104,8 +103,7 @@ registration (or `CM`), Oryxie fleet PIREPs write the frame name (or `FLEET`), c
 upper-cased `flightnum` equals the registration or ends with `"<space><registration>"`
 (matching the cargo callsign form). PIREPs matching no live registration (retired frames, `CM`,
 `FLEET`) are reported separately in `unmatched` and never dropped silently.
-**No `if_aircraft_id` / `if_flight_id` columns are added or queried** — they do not exist yet
-(#189 is pending CEO approval for the DDL).
+**No `if_aircraft_id` / `if_flight_id` columns are added or queried.**
 
 ### 1.8 Infinite Flight data rules
 
@@ -221,8 +219,8 @@ Item fields: `route_id`, `fltnum`, `departure`, `arrival`, `codeshare` (route ro
 
 Order: `flights` asc, `credited_hours` asc, `departure` asc, `arrival` asc, `route_id` asc —
 never-flown routes come out first. Two route rows sharing a city pair each carry the pair's
-aggregate (PIREP rows cannot say which of two schedules for the same pair was flown; #189's
-`if_flight_id` will fix this). Paged and CSV.
+aggregate (PIREP rows cannot say which of two schedules for the same pair was flown).
+Paged and CSV.
 
 ### 3.3 `GET /api/v1/staff/stats/flights-per-day`
 
@@ -281,7 +279,7 @@ column) does not have. They exist only for `source=if_flight_log` (§8).
   previous-period dates, filters, order and page. A new UTC day naturally changes the resolved
   dates and therefore the key. `clear_statistics_cache()` is exposed for tests and operational
   resets. Cache entries are plain JSON-ready dicts; nothing touches disk.
-- Proposed indexes (DDL needs CEO approval, per #189/#190 — deliberately **not** included as a
+- Proposed indexes (DDL needs CEO approval, per #190 — deliberately **not** included as a
   migration in this PR):
   - `pireps (status, date)` — every figure filters on these;
   - `pireps (departure, arrival, status)` — route figures;

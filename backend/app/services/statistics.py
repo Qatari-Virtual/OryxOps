@@ -12,7 +12,7 @@ Counting rules (short form, long form in the spec):
   per each pilot.
 - ``pireps.flighttime`` is seconds with the VA multiplier already applied:
   every hour figure is a *credited hour*, never a block hour.
-- No ``if_aircraft_id`` / ``if_flight_id`` columns exist yet (#189) and none are
+- No ``if_aircraft_id`` / ``if_flight_id`` columns exist and none are
   queried here; aircraft utilisation matches fleet registrations in
   ``pireps.flightnum``.
 """
