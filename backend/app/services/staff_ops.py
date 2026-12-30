@@ -7,6 +7,7 @@ docs/staff-operations-spec.md.
 
 from __future__ import annotations
 
+import re
 from datetime import date, datetime, timedelta, timezone
 
 from pydantic import BaseModel, Field
@@ -39,6 +40,10 @@ FEW_ROUTES_SETTING = "ops_few_routes_threshold"
 FEW_ROUTES_DEFAULT = 2
 # A timed leg with no crew departing this soon needs bookings.
 NEEDS_BOOKINGS_WINDOW = timedelta(hours=24)
+# Shown for a crew member whose pilot row and IFC name are both missing.
+UNKNOWN_PILOT = "Unknown pilot"
+# Statuses of a leg the aircraft is already flying or taxiing (normalized: lower case, letters only).
+_IN_PROGRESS_STATUSES = frozenset({"taxiingtorunway", "inflight", "taxiingtoparking"})
 
 
 class StaffLegOut(BaseModel):
@@ -81,7 +86,7 @@ class StaffAircraftOut(BaseModel):
     next_leg: StaffLegOut | None = None
     # In urgency order (FLAG_ORDER).
     flags: list[str] = Field(default_factory=list)
-    # Whole days since the newest PIREP on the aircraft's Crew Center type row.
+    # Whole days since the newest accepted PIREP on this airframe (registration match).
     days_since_last_pirep: int | None = None
 
 
@@ -127,23 +132,46 @@ async def _few_routes_threshold(db: AsyncSession) -> int:
         return FEW_ROUTES_DEFAULT
 
 
-async def _last_pirep_by_type(db: AsyncSession, type_ids: set[int]) -> dict[int, date]:
-    if not type_ids:
+async def _last_pirep_by_airframe(db: AsyncSession, registrations: set[str]) -> dict[str, date]:
+    """The newest accepted PIREP date per airframe, keyed by normalized registration.
+
+    PIREPs carry the registration in `flightnum`, compared upper case with hyphens removed.
+    Accepted means Approved (status 1).
+    """
+    if not registrations:
         return {}
+    flight = func.replace(func.upper(func.trim(Pirep.flightnum)), "-", "")
     result = await db.execute(
-        select(Pirep.aircraftid, func.max(Pirep.date))
-        .where(Pirep.aircraftid.in_(type_ids))
-        .group_by(Pirep.aircraftid)
+        select(Pirep.flightnum, func.max(Pirep.date))
+        .where(Pirep.status == 1, Pirep.date.is_not(None), flight.in_(registrations))
+        .group_by(Pirep.flightnum)
     )
-    return {row[0]: row[1] for row in result.all() if row[1] is not None}
+    latest: dict[str, date] = {}
+    for flightnum, day in result.all():
+        key = _normalize(flightnum)
+        if key in registrations and day is not None and (key not in latest or day > latest[key]):
+            latest[key] = day
+    return latest
 
 
 def _callsigns(leg: OrganizationScheduleData, pilots: dict) -> list[str]:
+    """Who holds the leg: the callsign, else the IFC name, else a placeholder."""
     names = []
     for member in leg.crew:
         row = pilots.get((member.user_id or "").lower())
-        names.append(row.callsign if row is not None else member.username)
-    return [name for name in names if name]
+        name = row.callsign if row is not None else member.username
+        names.append(name or UNKNOWN_PILOT)
+    return names
+
+
+def _needs_booking_soon(leg: OrganizationScheduleData, now: datetime) -> bool:
+    """An uncrewed timed leg departing within the next 24 hours, whatever the UTC date."""
+    departure = _parse_utc(leg.scheduled_departure_utc)
+    return (
+        departure is not None
+        and not leg.crew
+        and now < departure <= now + NEEDS_BOOKINGS_WINDOW
+    )
 
 
 def _leg_out(
@@ -168,10 +196,16 @@ def _leg_out(
 def _chain_broken(
     state: str, airport: AirportOut | None, queue: list[OrganizationScheduleData]
 ) -> bool:
-    """The first leg must start where a ground aircraft stands, and legs must connect."""
+    """The first leg must start where a ground aircraft stands, and legs must connect.
+
+    A first leg already in progress that ends where the aircraft now stands has
+    been flown: its origin no longer matters, but the legs after it still connect.
+    """
     if state == "ground" and airport is not None and queue:
         first = queue[0]
-        if first.origin_icao and first.origin_icao != airport.code:
+        status = re.sub(r"[^a-z]", "", (first.status or "").lower())
+        landed_here = status in _IN_PROGRESS_STATUSES and first.destination_icao == airport.code
+        if not landed_here and first.origin_icao and first.origin_icao != airport.code:
             return True
     for previous, leg in zip(queue, queue[1:]):
         if (
@@ -220,7 +254,9 @@ async def get_staff_operations(
         },
     )
     threshold = await _few_routes_threshold(db)
-    last_pirep = await _last_pirep_by_type(db, {row.id for row in types.values() if row.id})
+    last_pirep = await _last_pirep_by_airframe(
+        db, {_normalize(ac.registration) for ac in airframes}
+    )
 
     now = datetime.now(timezone.utc)
     today = now.date()
@@ -281,13 +317,13 @@ async def get_staff_operations(
         if open_legs == 0:
             flags.append("no_routes")
         else:
-            if claimed == 0:
+            # Over the whole queue, not today's list: the 24 hours run past midnight UTC.
+            if claimed == 0 or any(_needs_booking_soon(leg, now) for leg in queue):
                 flags.append("needs_bookings")
             if open_legs < threshold:
                 flags.append("few_routes")
 
-        type_id = row.id if row else None
-        last_flight = last_pirep.get(type_id) if type_id is not None else None
+        last_flight = last_pirep.get(reg)
         fleet.append(
             StaffAircraftOut(
                 registration=registration,
@@ -322,9 +358,7 @@ async def get_staff_operations(
                             leg, leg_crew, departure.isoformat().replace("+00:00", "Z")
                         ).model_dump(),
                         registration=registration,
-                        needs_bookings=not leg_crew
-                        and now < departure
-                        and departure - now <= NEEDS_BOOKINGS_WINDOW,
+                        needs_bookings=_needs_booking_soon(leg, now),
                     ),
                 )
             )

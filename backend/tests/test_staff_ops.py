@@ -5,7 +5,7 @@ from __future__ import annotations
 import unittest
 from datetime import date, datetime, timedelta, timezone
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, patch
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -28,6 +28,15 @@ from app.services.oryxgate import OryxGateError, OryxGateTimeoutError
 
 DOHA = TelemetryData(latitude=25.2731, longitude=51.6081)
 VIENNA = TelemetryData(latitude=48.1103, longitude=16.5697)
+LONDON = TelemetryData(latitude=51.4706, longitude=-0.4619)
+# 20:00 UTC on the 30th: a timed leg at 16:00 UTC on the 31st is past midnight UTC.
+FIXED_NOW = datetime(2026, 12, 30, 20, 0, tzinfo=timezone.utc)
+
+
+class _FrozenDatetime(datetime):
+    @classmethod
+    def now(cls, tz=None):
+        return FIXED_NOW.astimezone(tz) if tz else FIXED_NOW.replace(tzinfo=None)
 
 
 def zulu(moment: datetime) -> str:
@@ -56,7 +65,12 @@ class _FakeResult:
 
 
 class FakeStaffOpsDB:
-    """Answers the staff operations service's queries from in-memory rows."""
+    """Answers the staff operations service's queries from in-memory rows.
+
+    Like the real query minus its `where`, the PIREP answer is the newest date per
+    raw `flightnum`: the service must match registrations itself, and the SQL is
+    checked separately through `statements`.
+    """
 
     def __init__(self, *, types=(), pilots=(), pireps=(), settings=(), staff_roles=()):
         self.types = list(types)
@@ -64,14 +78,16 @@ class FakeStaffOpsDB:
         self.pireps = list(pireps)
         self.settings = list(settings)
         self.staff_roles = list(staff_roles)
+        self.statements = []
 
     async def execute(self, statement):
+        self.statements.append(statement)
         name = statement.column_descriptions[0]["entity"].__name__
         if name == "Pirep":
-            latest: dict[int, date] = {}
+            latest: dict[str, date] = {}
             for pirep in self.pireps:
-                if pirep.date and (pirep.aircraftid not in latest or pirep.date > latest[pirep.aircraftid]):
-                    latest[pirep.aircraftid] = pirep.date
+                if pirep.date and (pirep.flightnum not in latest or pirep.date > latest[pirep.flightnum]):
+                    latest[pirep.flightnum] = pirep.date
             return _FakeResult(list(latest.items()))
         items = {
             "Aircraft": self.types,
@@ -201,20 +217,56 @@ class StaffOperationsBoardTests(unittest.TestCase):
         self.assertEqual(row["crew"], ["QRV007", "ifc-if-user-404"])
         self.assertEqual(row["next_leg"]["crew"], ["QRV007", "ifc-if-user-404"])
 
-    def test_reports_days_since_the_last_pirep_of_the_type(self):
-        three_days_ago = date.today() - timedelta(days=3)
+    def test_reports_days_since_the_last_pirep_of_the_airframe(self):
+        today = date.today()
         response = the_board(
-            live=[aircraft("A7-ALA")],
+            live=[aircraft("A7-ALA"), aircraft("A7-BAA"), aircraft("A7-CAA")],
             db=FakeStaffOpsDB(
                 staff_roles=[STAFF_ROLE],
-                types=[Aircraft(id=359, icao="A359", name="Airbus A350-900", ifliveryid="liv-359")],
+                # Same type and livery for all three airframes: the type must not leak across them.
+                types=[Aircraft(id=359, icao="A359", name="Airbus A350-900", ifliveryid="LIV-359")],
                 pireps=[
-                    Pirep(id=1, aircraftid=359, date=three_days_ago),
-                    Pirep(id=2, aircraftid=359, date=three_days_ago - timedelta(days=10)),
+                    Pirep(id=1, flightnum="A7ALA", status=1, aircraftid=359, date=today - timedelta(days=3)),
+                    Pirep(id=2, flightnum="A7-ALA", status=1, aircraftid=359, date=today - timedelta(days=10)),
+                    # Another airframe's flight on the same type is not ALA's.
+                    Pirep(id=3, flightnum="A7-BAA", status=1, aircraftid=359, date=today - timedelta(days=1)),
+                    # A flight number is not an airframe.
+                    Pirep(id=4, flightnum="QTR183", status=1, aircraftid=359, date=today),
                 ],
             ),
         )
-        self.assertEqual(rows(response)["A7-ALA"]["days_since_last_pirep"], 3)
+        board = rows(response)
+        self.assertEqual(board["A7-ALA"]["days_since_last_pirep"], 3)
+        self.assertEqual(board["A7-BAA"]["days_since_last_pirep"], 1)
+        self.assertIsNone(board["A7-CAA"]["days_since_last_pirep"])
+
+    def test_matches_pirep_registrations_in_upper_case_without_hyphens(self):
+        today = date.today()
+        response = the_board(
+            live=[aircraft("a7-ala")],
+            db=FakeStaffOpsDB(
+                staff_roles=[STAFF_ROLE],
+                pireps=[
+                    Pirep(id=1, flightnum="a7-ala", status=1, date=today - timedelta(days=5)),
+                    Pirep(id=2, flightnum=" A7ALA ", status=1, date=today - timedelta(days=2)),
+                    Pirep(id=3, flightnum="A7-ALAX", status=1, date=today),
+                ],
+            ),
+        )
+        self.assertEqual(rows(response)["A7-ALA"]["days_since_last_pirep"], 2)
+
+    def test_counts_only_accepted_pireps_in_the_query(self):
+        db = FakeStaffOpsDB(staff_roles=[STAFF_ROLE])
+        the_board(db=db, live=[aircraft("A7-ALA")])
+        pirep_queries = [
+            str(statement.compile(compile_kwargs={"literal_binds": True}))
+            for statement in db.statements
+            if statement.column_descriptions[0]["entity"].__name__ == "Pirep"
+        ]
+        self.assertEqual(len(pirep_queries), 1)
+        # Accepted means Approved (status 1), as in booking_service.
+        self.assertIn("pireps.status = 1", pirep_queries[0])
+        self.assertIn("replace(upper(trim(pireps.flightnum))", pirep_queries[0])
 
     def test_flags_an_aircraft_without_open_legs_as_no_routes(self):
         response = the_board(
@@ -282,6 +334,55 @@ class StaffOperationsBoardTests(unittest.TestCase):
             ],
         )
         self.assertEqual(rows(response)["A7-ALA"]["flags"], [])
+
+    def test_a_leg_in_progress_that_lands_where_the_aircraft_stands_is_no_broken_chain(self):
+        for status in ("InFlight", "TaxiingToParking"):
+            with self.subTest(status=status):
+                response = the_board(
+                    live=[aircraft("A7-ALA", telemetry=LONDON)],
+                    schedules=[
+                        schedule("s1", "A7-ALA", "OTHH", "EGLL", 1, crew=("if-user-7",), status=status),
+                        schedule("s2", "A7-ALA", "EGLL", "OMDB", 2),
+                    ],
+                )
+                self.assertEqual(rows(response)["A7-ALA"]["flags"], [])
+
+    def test_a_leg_in_progress_still_has_to_connect_to_the_next_leg(self):
+        response = the_board(
+            live=[aircraft("A7-ALA", telemetry=LONDON)],
+            schedules=[
+                schedule("s1", "A7-ALA", "OTHH", "EGLL", 1, crew=("if-user-7",), status="InFlight"),
+                schedule("s2", "A7-ALA", "OMDB", "KJFK", 2),
+            ],
+        )
+        self.assertEqual(rows(response)["A7-ALA"]["flags"], ["chain_broken"])
+
+    def test_a_leg_in_progress_that_does_not_end_where_the_aircraft_stands_is_broken(self):
+        response = the_board(
+            live=[aircraft("A7-ALA", telemetry=VIENNA)],
+            schedules=[
+                schedule("s1", "A7-ALA", "OTHH", "EGLL", 1, crew=("if-user-7",), status="InFlight"),
+                schedule("s2", "A7-ALA", "EGLL", "OMDB", 2),
+            ],
+        )
+        self.assertEqual(rows(response)["A7-ALA"]["flags"], ["chain_broken"])
+
+    def test_a_crewed_leg_with_an_unresolved_member_is_claimed_by_a_placeholder(self):
+        unresolved = OrganizationScheduleData(
+            id="s1",
+            registration="A7-ALA",
+            callsign="S1",
+            origin_icao="OTHH",
+            destination_icao="EGLL",
+            sequence=1,
+            crew=[ScheduleCrewData(user_id="if-gone", username=None)],
+        )
+        response = the_board(live=[aircraft("A7-ALA")], schedules=[unresolved])
+        row = rows(response)["A7-ALA"]
+        self.assertEqual(row["claimed_legs"], 1)
+        self.assertEqual(row["crew"], ["Unknown pilot"])
+        self.assertEqual(row["next_leg"]["crew"], ["Unknown pilot"])
+        self.assertNotIn("needs_bookings", row["flags"])
 
     def test_flags_a_stopped_aircraft_and_keeps_its_state(self):
         response = the_board(
@@ -359,6 +460,29 @@ class StaffOperationsBoardTests(unittest.TestCase):
         row = rows(response)["A7-HGR"]
         self.assertTrue(row["is_hangared"])
         self.assertEqual(row["airport"]["code"], "OTHH")
+
+
+class StaffOperationsNeedsBookingsWindowTests(unittest.TestCase):
+    """A timed uncrewed leg within 24 hours flags the row, even across midnight UTC."""
+
+    def row_with_timed_leg(self, departure, crew=()):
+        crewed = schedule("s1", "A7-ALA", "OTHH", "EGLL", 1, crew=("if-user-7",))
+        timed = schedule("s2", "A7-ALA", "EGLL", "OTHH", 2, crew=crew, scheduled_departure_utc=zulu(departure))
+        with patch("app.services.staff_ops.datetime", _FrozenDatetime):
+            response = the_board(live=[aircraft("A7-ALA")], schedules=[crewed, timed])
+        return rows(response)["A7-ALA"]
+
+    def test_flags_an_uncrewed_timed_leg_within_24_hours_after_midnight_utc(self):
+        row = self.row_with_timed_leg(FIXED_NOW + timedelta(hours=20))
+        self.assertIn("needs_bookings", row["flags"])
+
+    def test_does_not_flag_an_uncrewed_timed_leg_beyond_24_hours(self):
+        row = self.row_with_timed_leg(FIXED_NOW + timedelta(hours=25))
+        self.assertNotIn("needs_bookings", row["flags"])
+
+    def test_does_not_flag_a_crewed_timed_leg_within_24_hours(self):
+        row = self.row_with_timed_leg(FIXED_NOW + timedelta(hours=2), crew=("if-user-7",))
+        self.assertNotIn("needs_bookings", row["flags"])
 
 
 class StaffOperationsTodayTests(unittest.TestCase):

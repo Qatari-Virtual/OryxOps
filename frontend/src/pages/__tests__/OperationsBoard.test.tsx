@@ -236,7 +236,7 @@ describe("Operations Board", () => {
     expect(within(chain).getAllByText("Chain broken").length).toBeGreaterThan(0);
     expect(
       within(chain).getByRole("link", { name: /Open/ }).getAttribute("href"),
-    ).toBe("/fleet?aircraft=A7-CHAIN");
+    ).toBe("/live-fleet?aircraft=A7-CHAIN");
 
     const idle = await row("A7-IDLE");
     expect(within(idle).getAllByText("No routes").length).toBeGreaterThan(0);
@@ -329,12 +329,22 @@ describe("Operations Board", () => {
     expect(vi.mocked(fetch)).toHaveBeenCalledTimes(1);
   });
 
+  it("shows the next route with both airports and their cities", async () => {
+    mockBackend();
+    renderPage();
+    const chain = await row("A7-CHAIN");
+
+    expect(within(chain).getByText("London")).toBeInTheDocument();
+    expect(within(chain).getByText("EGLL")).toBeInTheDocument();
+    expect(within(chain).getAllByText("Doha").length).toBeGreaterThan(1);
+  });
+
   it("opens the aircraft from the row, full width on phones", async () => {
     mockBackend();
     renderPage();
     const chain = await row("A7-CHAIN");
     const open = within(chain).getByRole("link", { name: /Open/ });
-    expect(open).toHaveAttribute("href", "/fleet?aircraft=A7-CHAIN");
+    expect(open).toHaveAttribute("href", "/live-fleet?aircraft=A7-CHAIN");
     expect(open.className).toContain("max-sm:w-full");
     expect(screen.getByRole("heading", { name: "Operations Board" })).toBeInTheDocument();
   });

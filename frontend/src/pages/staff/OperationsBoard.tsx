@@ -15,6 +15,7 @@ import {
   useGetStaffOperationsQuery,
   type StaffAircraft,
   type StaffFlag,
+  type StaffLeg,
   type StaffTodayLeg,
 } from "@/store/api/staffOpsApi";
 
@@ -97,6 +98,23 @@ function StateLine({ item }: { item: StaffAircraft }) {
   return null;
 }
 
+/** A route as Airport headers: departure left, arrival right and mirrored. */
+function Route({ leg }: { leg: StaffLeg }) {
+  return (
+    <span className="flex min-w-0 items-center gap-2">
+      <Airport size="compact" code={leg.departure} city={leg.departureCity} country={leg.departureCountry} />
+      <RiArrowRightLine className="size-4 shrink-0 text-muted-foreground" aria-label="to" />
+      <Airport
+        size="compact"
+        arrival
+        code={leg.arrival}
+        city={leg.arrivalCity}
+        country={leg.arrivalCountry}
+      />
+    </span>
+  );
+}
+
 function where(item: StaffAircraft) {
   if (item.state !== "ground") return null;
   if (item.airport) {
@@ -141,11 +159,7 @@ function Row({ item }: { item: StaffAircraft }) {
           {next && (
             <p className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-sm">
               <span className="font-bold text-foreground">{next.flightNumber}</span>
-              <span className="flex items-center gap-1 font-bold text-foreground">
-                <span>{next.departure}</span>
-                <RiArrowRightLine className="size-4 text-muted-foreground" aria-label="to" />
-                <span>{next.arrival}</span>
-              </span>
+              <Route leg={next} />
               {next.scheduledDeparture && (
                 <span className="font-semibold tabular-nums text-muted-foreground">
                   {utcClock(next.scheduledDeparture)} UTC
@@ -162,7 +176,7 @@ function Row({ item }: { item: StaffAircraft }) {
           )}
         </div>
         <Link
-          to={`/fleet?aircraft=${encodeURIComponent(item.registration)}`}
+          to={`/live-fleet?aircraft=${encodeURIComponent(item.registration)}`}
           className={cn(buttonVariants({ variant: "outline", size: "sm" }), "gap-1.5 max-sm:w-full")}
         >
           Open
@@ -181,11 +195,7 @@ function TodayLine({ leg }: { leg: StaffTodayLeg }) {
         <span className="text-xs font-semibold text-muted-foreground">UTC</span>
         <span className="font-bold text-foreground">{leg.flightNumber}</span>
         <span className="text-sm font-semibold text-muted-foreground">{leg.registration}</span>
-        <span className="flex items-center gap-1 text-sm font-bold text-foreground">
-          <span>{leg.departure}</span>
-          <RiArrowRightLine className="size-4 text-muted-foreground" aria-label="to" />
-          <span>{leg.arrival}</span>
-        </span>
+        <Route leg={leg} />
       </div>
       <span className="flex items-center gap-2 text-sm">
         {leg.needsBookings && (
