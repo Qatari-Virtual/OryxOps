@@ -39,7 +39,9 @@ export function Heatmap({ label, columns, rows }: { label: string; columns: stri
                       onClick={() => setPicked(cell.description)}
                       onFocus={() => setPicked(cell.description)}
                       onMouseEnter={() => setPicked(cell.description)}
-                      className="block size-5 rounded-sm border border-border focus-visible:outline-2 focus-visible:outline-ring"
+                      className={`block size-5 rounded-sm border border-border focus-visible:outline-2 focus-visible:outline-ring ${
+                        cell.value === null ? "border-dashed bg-muted" : ""
+                      }`}
                       style={
                         cell.value
                           ? {

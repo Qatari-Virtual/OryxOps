@@ -118,10 +118,23 @@ describe("Aircraft Utilisation", () => {
     expect(urls.some((url) => url.includes("source=if_flight_log"))).toBe(true);
   });
 
+  it("keeps a type's totals blank when nothing is known", async () => {
+    mockBackend({
+      "aircraft/utilisation": envelope([plane("A7-LOST", { flights: null, block_hours: null })], {
+        source: "if_flight_log",
+      }),
+      "aircraft/by-day": envelope([]),
+      "weekday-hours": envelope([]),
+    });
+    renderPage(<AircraftAnalytics />);
+    const type = await screen.findByRole("listitem", { name: "Airbus A359" });
+    expect(within(type).queryByText(/flights|\bh$/)).toBeNull();
+  });
+
   it("points to PIREPs when the flight log cannot be read", async () => {
     mockBackend({ "aircraft/utilisation": 503 });
     renderPage(<AircraftAnalytics />);
-    expect(await screen.findByText(/PIREPs cover longer periods/)).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Use PIREPs" })).toBeInTheDocument();
   });
 });
 

@@ -30,7 +30,18 @@ export function spaceLegs(chain: ChainLeg[], turnaround: number): ChainLeg[] {
   });
 }
 
-export function chainWarnings(chain: ChainLeg[], start: string | null, hubs: string[]): string[] {
+/** A timed leg already in the queue. */
+export interface Booked {
+  from: string;
+  to: string;
+}
+
+export function chainWarnings(
+  chain: ChainLeg[],
+  start: string | null,
+  hubs: string[],
+  queued: Booked[] = [],
+): string[] {
   const warnings: string[] = [];
   let at = start;
   let busyUntil = "";
@@ -42,6 +53,11 @@ export function chainWarnings(chain: ChainLeg[], start: string | null, hubs: str
         warnings.push(`${leg.callsign} departs before the previous leg arrives.`);
       }
       busyUntil = arrivalOf(leg);
+      const from = Date.parse(`${leg.time}:00Z`);
+      const to = from + leg.duration * 1000;
+      if (queued.some((other) => from < Date.parse(other.to) && to > Date.parse(other.from))) {
+        warnings.push(`${leg.callsign} overlaps a leg already in the queue.`);
+      }
     }
   }
   const last = chain[chain.length - 1];

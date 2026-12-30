@@ -121,6 +121,7 @@ export interface InactivePilot {
 export interface AircraftFlights {
   registration: string;
   fetched_at: string;
+  expires_at?: string;
   flights: {
     departure: string | null;
     arrival: string | null;

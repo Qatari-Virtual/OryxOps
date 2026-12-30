@@ -143,11 +143,18 @@ Aircraft select; its type, position and hub; the current queue (claimed and flyi
 
 ### 6.2 Pages
 
-- **Routes:** top and least flown (10 each, CSV), flights per day against the previous period (periods up to 100 days), departures by airport and weekday, route detail.
+- **Routes:** top and least flown (10 each, CSV), flights per day against the previous period (periods up to a year), departures by airport and weekday, route detail.
 - **Pilots:** top 100 by flights, hours, routes or aircraft types, newly active, stopped flying, and a pilot's activity by day.
 - **Aircraft:** source is the flight log, or PIREPs (needed beyond 180 days). Aircraft by day coloured by hours, departures by weekday and UTC hour (flight log only), leaderboard, comparison by type, recent flights (flight log only). Source, data start, fetch time and missing aircraft are shown. Unknown figures are blank, never zero.
 - **Infinite Flight figures** are dropped when the page is left and read again at `expires_at`. No export.
 - **Charts:** shadcn `chart` (Recharts) with a table view; heatmaps are tables of focusable cells in one hue that scroll sideways with the row label kept in view.
+
+### 6.3 Review rules (planner)
+
+- One publish per aircraft runs at a time. After a gateway timeout, publishing for that aircraft answers `409` for 90 seconds, because OryxGate may still be creating the legs.
+- Past departures are refused. Cargo and untyped aircraft are refused for publish, retime, move and delete.
+- Overlaps with timed legs already queued are warned.
+- Timed legs show their departure on Live Fleet, Available Fleet and My Scheduled Flights.
 
 ## 7. Extension points
 

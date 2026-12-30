@@ -5,8 +5,11 @@ Specification: docs/staff-operations-spec.md section 5.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import re
+import time
+from collections import defaultdict
 from datetime import date, datetime, timedelta, timezone
 
 from pydantic import BaseModel, Field
@@ -17,7 +20,7 @@ from app.models.live_models import Aircraft, Pirep, Route, RouteAircraft
 from app.schemas.telemetry import LiveAircraft, OrganizationScheduleData
 from app.services.availability import _place, _types_by_livery, classify_aircraft_category
 from app.services.live_fleet import _nearest_airport, _normalize, _pilots_by_if_id
-from app.services.oryxgate import OryxGateClient
+from app.services.oryxgate import OryxGateClient, OryxGateTimeoutError
 from app.services.round_trips import hubs_for, open_queue
 from app.services.staff_ops import _callsigns, _parse_utc
 
@@ -305,6 +308,22 @@ def _same_leg(queued: OrganizationScheduleData, wanted: dict) -> bool:
     )
 
 
+# The gateway may still be creating legs after OryxOps gave up waiting.
+RETRY_AFTER_TIMEOUT_SECONDS = 90.0
+# One publish per aircraft at a time; OryxGate locks only its own create step.
+_publish_locks: defaultdict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
+_unsettled: dict[str, float] = {}
+
+
+def _now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def _require_future(departure: datetime, label: str) -> None:
+    if _utc(departure) < _now() - timedelta(minutes=5):
+        raise PlannerError(422, f"{label}the departure is in the past.")
+
+
 async def publish(
     db: AsyncSession,
     oryxgate: OryxGateClient,
@@ -332,6 +351,7 @@ async def publish(
         if leg.departure_utc is not None:
             if not route.duration:
                 raise PlannerError(422, f"Leg {index + 1}: the route has no duration to time it with.")
+            _require_future(leg.departure_utc, f"Leg {index + 1}: ")
             departure = _utc(leg.departure_utc)
             body["scheduled_departure_utc"] = _iso(departure)
             body["scheduled_arrival_utc"] = _iso(departure + timedelta(seconds=route.duration))
@@ -346,44 +366,58 @@ async def publish(
     )
     ordered = [item if item[1]["is_timeless"] else next(timed) for item in wanted]
 
-    queue = await _queue(oryxgate, reg)
-    known = set(request.known_schedule_ids)
-    new_in_queue = [leg for leg in queue if leg.id not in known]
-    results: dict[int, PublishedLeg] = {}
-    to_create: list[tuple[int, dict]] = []
-    for index, body in ordered:
-        match = next((leg for leg in new_in_queue if _same_leg(leg, body)), None)
-        if match is None:
-            to_create.append((index, body))
-        else:
-            new_in_queue.remove(match)
-            results[index] = PublishedLeg(index=index, status="already_there", schedule_id=match.id)
-
-    if to_create:
-        reported = await oryxgate.create_aircraft_schedules(reg, legs=[body for _, body in to_create])
-        by_position = {item.get("index"): item for item in reported}
-        for position, (index, body) in enumerate(to_create):
-            item = by_position.get(position)
-            if item is None:
-                results[index] = PublishedLeg(
-                    index=index, status="failed", detail="Not attempted: an earlier leg failed."
-                )
-                continue
-            created = item.get("status") == "created"
-            results[index] = PublishedLeg(
-                index=index,
-                status="created" if created else "failed",
-                schedule_id=item.get("schedule_id"),
-                detail=None if created else item.get("detail"),
+    async with _publish_locks[reg]:
+        if time.monotonic() - _unsettled.get(reg, float("-inf")) < RETRY_AFTER_TIMEOUT_SECONDS:
+            raise PlannerError(
+                409, "The last publish may still be running. Check the queue in a minute or two."
             )
-            if created:
-                logger.info(
-                    "planner: %s added %s %s-%s to %s (schedule %s)",
-                    by, body["callsign"], body["origin_icao"], body["destination_icao"],
-                    reg, item.get("schedule_id"),
-                )
+        queue = await _queue(oryxgate, reg)
+        known = set(request.known_schedule_ids)
+        new_in_queue = [leg for leg in queue if leg.id not in known]
+        results: dict[int, PublishedLeg] = {}
+        to_create: list[tuple[int, dict]] = []
+        for index, body in ordered:
+            match = next((leg for leg in new_in_queue if _same_leg(leg, body)), None)
+            if match is None:
+                to_create.append((index, body))
+            else:
+                new_in_queue.remove(match)
+                results[index] = PublishedLeg(index=index, status="already_there", schedule_id=match.id)
 
-    start = queue[-1].destination_icao if queue else None
+        if to_create:
+            try:
+                reported = await oryxgate.create_aircraft_schedules(
+                    reg, legs=[body for _, body in to_create]
+                )
+            except OryxGateTimeoutError:
+                _unsettled[reg] = time.monotonic()
+                raise
+            by_position = {item.get("index"): item for item in reported}
+            for position, (index, body) in enumerate(to_create):
+                item = by_position.get(position)
+                if item is None:
+                    results[index] = PublishedLeg(
+                        index=index, status="failed", detail="Not attempted: an earlier leg failed."
+                    )
+                    continue
+                created = item.get("status") == "created"
+                results[index] = PublishedLeg(
+                    index=index,
+                    status="created" if created else "failed",
+                    schedule_id=item.get("schedule_id"),
+                    detail=None if created else item.get("detail"),
+                )
+                if created:
+                    logger.info(
+                        "planner: %s added %s %s-%s to %s (schedule %s)",
+                        by, body["callsign"], body["origin_icao"], body["destination_icao"],
+                        reg, item.get("schedule_id"),
+                    )
+
+    # Where the chain starts: the queue without the legs this request had already added.
+    mine = {leg.schedule_id for leg in results.values() if leg.status == "already_there"}
+    before = [leg for leg in queue if leg.id not in mine]
+    start = before[-1].destination_icao if before else None
     return PublishResponse(
         legs=[results[index] for index in sorted(results)],
         warnings=_warnings(reg, start, [(b["origin_icao"], b["destination_icao"]) for _, b in ordered]),
@@ -402,14 +436,21 @@ async def _open_leg(
     raise PlannerError(404, "That leg is not in this aircraft's queue.")
 
 
+async def _require_plannable(db: AsyncSession, oryxgate: OryxGateClient, registration: str) -> None:
+    await _type_of(db, await _airframe(oryxgate, registration))
+
+
 async def change_times(
-    oryxgate: OryxGateClient, registration: str, schedule_id: str, request: TimesRequest, by: str
+    db: AsyncSession, oryxgate: OryxGateClient, registration: str, schedule_id: str, request: TimesRequest, by: str
 ) -> None:
     departure, arrival = request.departure_utc, request.arrival_utc
     if (departure is None) != (arrival is None):
         raise PlannerError(422, "Give both times, or neither for a timeless leg.")
     if departure is not None and _utc(arrival) <= _utc(departure):
         raise PlannerError(422, "Arrival must be after departure.")
+    if departure is not None:
+        _require_future(departure, "")
+    await _require_plannable(db, oryxgate, registration)
     queue, position = await _open_leg(oryxgate, registration, schedule_id)
     leg = queue[position]
     body = {
@@ -425,7 +466,10 @@ async def change_times(
     logger.info("planner: %s changed the times of schedule %s on %s", by, schedule_id, registration)
 
 
-async def move_up(oryxgate: OryxGateClient, registration: str, schedule_id: str, by: str) -> None:
+async def move_up(
+    db: AsyncSession, oryxgate: OryxGateClient, registration: str, schedule_id: str, by: str
+) -> None:
+    await _require_plannable(db, oryxgate, registration)
     queue, position = await _open_leg(oryxgate, registration, schedule_id)
     # The gateway moves legs directly below the claimed block at the top.
     block = 0
@@ -442,7 +486,10 @@ async def move_up(oryxgate: OryxGateClient, registration: str, schedule_id: str,
     logger.info("planner: %s moved schedule %s up on %s", by, schedule_id, registration)
 
 
-async def remove_leg(oryxgate: OryxGateClient, registration: str, schedule_id: str, by: str) -> None:
+async def remove_leg(
+    db: AsyncSession, oryxgate: OryxGateClient, registration: str, schedule_id: str, by: str
+) -> None:
+    await _require_plannable(db, oryxgate, registration)
     await _open_leg(oryxgate, registration, schedule_id)
     await oryxgate.delete_schedule(schedule_id)
     logger.info("planner: %s deleted schedule %s from %s", by, schedule_id, registration)

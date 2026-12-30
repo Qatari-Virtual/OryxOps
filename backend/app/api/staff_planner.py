@@ -84,9 +84,10 @@ async def change_leg_times(
     schedule_id: str,
     request: planner.TimesRequest,
     staff: Pilot = Depends(get_current_staff),
+    db: AsyncSession = Depends(get_db),
     oryxgate: OryxGateClient = Depends(get_oryxgate_client),
 ):
-    await _answer(planner.change_times(oryxgate, registration, schedule_id, request, staff.callsign))
+    await _answer(planner.change_times(db, oryxgate, registration, schedule_id, request, staff.callsign))
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
@@ -95,9 +96,10 @@ async def move_leg_up(
     registration: str,
     schedule_id: str,
     staff: Pilot = Depends(get_current_staff),
+    db: AsyncSession = Depends(get_db),
     oryxgate: OryxGateClient = Depends(get_oryxgate_client),
 ):
-    await _answer(planner.move_up(oryxgate, registration, schedule_id, staff.callsign))
+    await _answer(planner.move_up(db, oryxgate, registration, schedule_id, staff.callsign))
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
@@ -106,7 +108,8 @@ async def delete_leg(
     registration: str,
     schedule_id: str,
     staff: Pilot = Depends(get_current_staff),
+    db: AsyncSession = Depends(get_db),
     oryxgate: OryxGateClient = Depends(get_oryxgate_client),
 ):
-    await _answer(planner.remove_leg(oryxgate, registration, schedule_id, staff.callsign))
+    await _answer(planner.remove_leg(db, oryxgate, registration, schedule_id, staff.callsign))
     return Response(status_code=status.HTTP_204_NO_CONTENT)

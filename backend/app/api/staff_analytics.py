@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from datetime import date
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.staff_ops import get_oryxgate_client
@@ -15,6 +15,7 @@ from app.core.database import get_db
 from app.core.dependencies import get_current_staff
 from app.models.live_models import Pilot
 from app.services import statistics_detail as detail
+from app.services.flight_log_statistics import MAX_DATA_AGE
 from app.services.oryxgate import OryxGateClient, OryxGateError, OryxGateNotFoundError
 from app.services.statistics import DEFAULT_PERIOD, ResolvedPeriod, StatsFilters, resolve_period
 
@@ -98,16 +99,16 @@ async def read_aircraft_flights(
         # The error may quote flight data, so it is not passed on.
         raise HTTPException(503, "The flight log cannot be read right now.") from exc
 
-    ids = {t.user_id.lower() for flight in log.flights for t in flight.pilot_flight_times}
-    callsigns: dict[str, str] = {}
-    if ids:
-        rows = await db.execute(
-            select(Pilot.ifuserid, Pilot.callsign).where(func.lower(Pilot.ifuserid).in_(ids))
-        )
-        callsigns = {user_id.lower(): callsign for user_id, callsign in rows.all()}
+    # Matched in Python: flight-log ids never go into SQL, where a query log would record them.
+    rows = await db.execute(
+        select(Pilot.callsign, Pilot.ifuserid).where(Pilot.ifuserid.is_not(None)).order_by(Pilot.id.desc())
+    )
+    # Duplicate accounts: the lowest pilot id wins.
+    callsigns = {user_id.strip().lower(): callsign for callsign, user_id in rows.all()}
     return {
         "registration": log.registration,
         "fetched_at": log.fetched_at,
+        "expires_at": log.fetched_at + MAX_DATA_AGE,
         "flights": [
             {
                 "departure": flight.origin_icao,

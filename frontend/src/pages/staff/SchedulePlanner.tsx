@@ -189,14 +189,22 @@ function QueueLine({
   );
 }
 
-function Workspace({ data, initialDestination }: { data: Planner; initialDestination: string }) {
+function Workspace({
+  data,
+  initialDeparture,
+  initialDestination,
+}: {
+  data: Planner;
+  initialDeparture: string;
+  initialDestination: string;
+}) {
   const registration = data.aircraft.registration;
   const [chain, setChain] = React.useState<ChainLeg[]>([]);
   // The queue as it was before the first attempt, so a retry never adds a leg twice.
   const known = React.useRef<string[] | null>(null);
   const nextKey = React.useRef(0);
   const [turnaround, setTurnaround] = React.useState(60);
-  const [from, setFrom] = React.useState("end");
+  const [from, setFrom] = React.useState(initialDeparture ? "asked" : "end");
   const [destination, setDestination] = React.useState(initialDestination);
   const [duration, setDuration] = React.useState("any");
   const [codeshare, setCodeshare] = React.useState("all");
@@ -211,7 +219,7 @@ function Workspace({ data, initialDestination }: { data: Planner; initialDestina
   const needle = destination.trim().toLowerCase();
   const routes = data.routes.filter(
     (route) =>
-      (from === "all" || !end || route.departure === end) &&
+      (from === "all" || (from === "asked" ? route.departure === initialDeparture : !end || route.departure === end)) &&
       (!needle ||
         route.arrival.toLowerCase().includes(needle) ||
         (route.arrival_city ?? "").toLowerCase().includes(needle)) &&
@@ -221,9 +229,15 @@ function Workspace({ data, initialDestination }: { data: Planner; initialDestina
   );
   const reverseOf = (leg: ChainLeg) =>
     data.routes.find((route) => route.departure === leg.arrival && route.arrival === leg.departure);
-  const warnings = chain.length ? chainWarnings(chain, queueEnd, data.aircraft.hubs) : [];
+  const booked = data.queue.flatMap((leg) =>
+    leg.scheduled_departure && leg.scheduled_arrival
+      ? [{ from: leg.scheduled_departure, to: leg.scheduled_arrival }]
+      : [],
+  );
+  const warnings = chain.length ? chainWarnings(chain, queueEnd, data.aircraft.hubs, booked) : [];
 
-  const add = (route: PlannerRoute) =>
+  const add = (route: PlannerRoute) => {
+    setFrom((value) => (value === "asked" ? "end" : value));
     setChain((legs) => [
       ...legs,
       {
@@ -236,6 +250,7 @@ function Workspace({ data, initialDestination }: { data: Planner; initialDestina
         time: "",
       },
     ]);
+  };
   const change = (key: number, patch: Partial<ChainLeg>) =>
     setChain((legs) => legs.map((leg) => (leg.key === key ? { ...leg, ...patch } : leg)));
   const swap = (index: number, other: number) =>
@@ -264,9 +279,16 @@ function Workspace({ data, initialDestination }: { data: Planner; initialDestina
       known.current = failed.length
         ? [...known.current, ...result.legs.flatMap((leg) => leg.schedule_id ?? [])]
         : null;
-      setChain(failed.map((leg) => sent[leg.index]));
-      const added = result.legs.length - failed.length;
-      setNotes([`${added} of ${sent.length} legs added.`, ...result.warnings]);
+      // Legs added to the chain while this was running stay.
+      const done = new Set(result.legs.filter((leg) => leg.status !== "failed").map((leg) => sent[leg.index].key));
+      setChain((legs) => legs.filter((leg) => !done.has(leg.key)));
+      const added = result.legs.filter((leg) => leg.status === "created").length;
+      const there = result.legs.length - failed.length - added;
+      setNotes([
+        `${added} of ${sent.length} legs added.`,
+        ...(there ? [`${there} already in the queue, so not added again.`] : []),
+        ...result.warnings,
+      ]);
       if (failed.length) setProblem(failed[0].detail ?? "Some legs could not be added.");
     } catch (error) {
       setProblem(errorText(error, "The legs could not be published. Publish again to retry."));
@@ -439,6 +461,7 @@ function Workspace({ data, initialDestination }: { data: Planner; initialDestina
             label="Departing"
             value={from}
             options={[
+              ...(initialDeparture ? [["asked", `From ${initialDeparture}`] as [string, string]] : []),
               ["end", end ? `From ${end}` : "From anywhere"],
               ["all", "All departures"],
             ]}
@@ -547,7 +570,7 @@ export default function SchedulePlanner() {
       ) : !planner.currentData ? (
         <Skeleton className="h-80 w-full rounded-2xl" />
       ) : (
-        <Workspace key={registration} data={planner.currentData} initialDestination={params.get("to") ?? ""} />
+        <Workspace key={registration} data={planner.currentData} initialDeparture={departure} initialDestination={arrival} />
       )}
     </Page>
   );

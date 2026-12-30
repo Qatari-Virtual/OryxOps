@@ -42,25 +42,36 @@ function ranked(items: AircraftRank[], order: string): AircraftRank[] {
   });
 }
 
+/** A sum of the known values: `null` when none is, and `partial` when some are missing. */
+function known(values: (number | null)[]) {
+  const found = values.filter((value): value is number => value !== null);
+  return {
+    total: found.length ? Math.round(found.reduce((sum, value) => sum + value, 0) * 10) / 10 : null,
+    partial: found.length > 0 && found.length < values.length,
+  };
+}
+
 function byType(items: AircraftRank[]) {
-  const types = new Map<string, { aircraft: number; flights: number; hours: number }>();
+  const types = new Map<string, AircraftRank[]>();
   for (const item of items) {
     const name = item.aircraft_type_name ?? "Unknown type";
-    const total = types.get(name) ?? { aircraft: 0, flights: 0, hours: 0 };
-    types.set(name, {
-      aircraft: total.aircraft + 1,
-      flights: total.flights + (item.flights ?? 0),
-      hours: Math.round((total.hours + (hoursOf(item) ?? 0)) * 10) / 10,
-    });
+    types.set(name, [...(types.get(name) ?? []), item]);
   }
-  return [...types].sort((a, b) => b[1].hours - a[1].hours);
+  return [...types]
+    .map(([name, list]) => {
+      const flights = known(list.map((item) => item.flights));
+      const hours = known(list.map(hoursOf));
+      const partial = flights.partial || hours.partial || list.some((item) => item.partial);
+      return { name, aircraft: list.length, flights: flights.total, hours: hours.total, partial };
+    })
+    .sort((a, b) => (b.hours ?? -1) - (a.hours ?? -1));
 }
 
 /** Drops Infinite Flight figures when their hour is up, by reading them again. */
-function useExpiry(envelope: Envelope<unknown> | undefined, refetch: () => unknown) {
+function useExpiry(envelope: { expires_at?: string | null } | undefined, refetch: () => unknown) {
   React.useEffect(() => {
     if (!envelope?.expires_at) return;
-    const timer = setTimeout(refetch, Math.max(0, Date.parse(envelope.expires_at) - Date.now()));
+    const timer = setTimeout(refetch, Math.max(10_000, Date.parse(envelope.expires_at) - Date.now()));
     return () => clearTimeout(timer);
   }, [envelope?.expires_at, refetch]);
 }
@@ -103,6 +114,7 @@ function DayMap({ items }: { items: AircraftDays[] }) {
 
 function Flights({ registration }: { registration: string }) {
   const flights = useGetAircraftFlightsQuery(registration);
+  useExpiry(flights.currentData, flights.refetch);
   return (
     <Loaded query={flights} empty={(data) => data.flights.length === 0}>
       {(data) => (
@@ -176,12 +188,13 @@ function Fleet({ data, detail }: { data: Envelope<AircraftRank>; detail: boolean
       </Section>
       <Section title="By aircraft type">
         <ul className="divide-y divide-border text-sm tabular-nums">
-          {byType(data.items).map(([name, total]) => (
-            <li key={name} className="flex flex-wrap gap-x-3 py-1.5">
-              <span className="font-bold">{name}</span>
-              <span>{total.aircraft} aircraft</span>
-              <span>{total.flights} flights</span>
-              <span>{total.hours} h</span>
+          {byType(data.items).map((type) => (
+            <li key={type.name} aria-label={type.name} className="flex flex-wrap gap-x-3 py-1.5">
+              <span className="font-bold">{type.name}</span>
+              <span>{type.aircraft} aircraft</span>
+              {type.flights !== null && <span>{type.flights} flights</span>}
+              {type.hours !== null && <span>{type.hours} h</span>}
+              {type.partial && <span className="font-semibold">Partial figures</span>}
             </li>
           ))}
         </ul>
@@ -230,20 +243,25 @@ function PirepDays({ query }: { query: StatsQuery }) {
   );
 }
 
-function Figures({ query, source }: { query: StatsQuery; source: Source }) {
+function Figures({ query, source, onPireps }: { query: StatsQuery; source: Source; onPireps: () => void }) {
   const fleet = useGetUtilisationQuery({ ...query, source, page_size: 100 });
   useExpiry(fleet.currentData, fleet.refetch);
   if (fleet.isError) {
     return (
       <div className="space-y-2 text-sm font-semibold">
-        <p>
-          {source === "if_flight_log"
-            ? "The flight log cannot be read for this period. It goes back 180 days; PIREPs cover longer periods."
-            : "This could not be loaded."}
+        <p role="alert">
+          {(fleet.error as { data?: { detail?: string } })?.data?.detail ?? "This could not be loaded."}
         </p>
-        <Button variant="outline" size="sm" onClick={() => void fleet.refetch()}>
-          Retry
-        </Button>
+        <div className="flex gap-2">
+          <Button variant="outline" size="sm" onClick={() => void fleet.refetch()}>
+            Retry
+          </Button>
+          {source === "if_flight_log" && (
+            <Button variant="outline" size="sm" onClick={onPireps}>
+              Use PIREPs
+            </Button>
+          )}
+        </div>
       </div>
     );
   }
@@ -276,7 +294,7 @@ export default function AircraftAnalytics() {
         onChange={(value) => setSource(value as Source)}
       />
       {query ? (
-        <Figures query={query} source={source} />
+        <Figures query={query} source={source} onPireps={() => setSource("pireps")} />
       ) : (
         <p className="text-sm text-muted-foreground">Pick both dates.</p>
       )}

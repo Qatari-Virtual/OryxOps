@@ -4,6 +4,7 @@ import { RiAlertLine, RiArrowRightLine } from "@remixicon/react";
 
 import { PilotAvatar } from "@/components/ops/PilotAvatar";
 import { ShimmerInput } from "@/components/kokonut/shimmer-input";
+import { Departure } from "@/components/ops/Departure";
 import { Airport } from "@/components/ops/Airport";
 import { LandingTimeline, aircraftPhoto, formatDuration } from "@/components/ops/FlightAssignment";
 import { Page } from "@/components/layout/Page";
@@ -111,7 +112,10 @@ function TripRoute({
             // Phones: flight number and length sit between the airports.
             className={`relative grid grid-cols-[minmax(0,1fr)_5rem_minmax(0,1fr)] items-start gap-x-1.5 py-1.5 sm:items-center tabular-nums sm:grid-cols-[5rem_minmax(0,1fr)_auto_minmax(0,1fr)] sm:gap-x-4 sm:py-1 sm:pr-3 ${spine(index, trip.legs.length)}`}
           >
-            <span className="col-start-2 row-start-1 text-center text-sm font-bold leading-[18px] text-foreground sm:col-start-1 sm:text-left sm:text-lg">{leg.flightNumber}</span>
+            <span className="col-start-2 row-start-1 text-center text-sm font-bold leading-[18px] text-foreground sm:col-start-1 sm:text-left sm:text-lg">
+              {leg.flightNumber}
+              <Departure at={leg.scheduledDeparture} className="block" />
+            </span>
             <div className="col-start-1 row-span-2 row-start-1 min-w-0 sm:col-start-2 sm:row-span-1">
               <Airport size="compact" code={leg.departure} city={leg.departureCity} country={leg.departureCountry} />
             </div>

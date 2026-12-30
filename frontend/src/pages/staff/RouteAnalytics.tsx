@@ -77,7 +77,7 @@ function Figures({ query }: { query: StatsQuery }) {
   const [open, setOpen] = React.useState("");
   const top = useGetRouteRankingQuery({ ...query, page_size: 10 });
   const gaps = useGetRouteGapsQuery({ ...query, page_size: 10 });
-  const days = useGetFlightsPerDayQuery({ ...query, page_size: 100 });
+  const days = useGetFlightsPerDayQuery({ ...query, page_size: 366 });
   const airports = useGetAirportWeekdayQuery(query);
 
   return (
@@ -150,7 +150,7 @@ function Figures({ query }: { query: StatsQuery }) {
         <Loaded query={days} empty={(data) => data.items.length === 0}>
           {(data) =>
             data.total > data.items.length ? (
-              <p className="py-2 text-sm">Pick a period of 100 days or less to see the chart.</p>
+              <p className="py-2 text-sm">Pick a period of a year or less to see the chart.</p>
             ) : (
               <TrendChart data={data.items} />
             )

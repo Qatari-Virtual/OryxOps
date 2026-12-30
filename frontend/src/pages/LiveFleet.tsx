@@ -4,6 +4,7 @@ import { RiAlertLine, RiArrowDownSLine, RiArrowRightLine, RiCalendarScheduleLine
 
 import { PilotAvatar } from "@/components/ops/PilotAvatar";
 import { ShimmerInput } from "@/components/kokonut/shimmer-input";
+import { Departure } from "@/components/ops/Departure";
 import { Airport } from "@/components/ops/Airport";
 import { LandingTimeline, Timeline, aircraftPhoto, formatDuration, timeAhead } from "@/components/ops/FlightAssignment";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -226,6 +227,7 @@ function FlightRow({ flight, stopped }: { flight: FleetFlight; stopped: boolean 
       <span className="col-start-2 row-start-1 text-center sm:col-start-1 sm:text-left">
         <span className="block text-sm font-bold leading-[18px] text-foreground sm:text-lg">{flight.flightNumber}</span>
         {flight.current && <span className="block text-xs font-semibold leading-5 text-primary">Now flying</span>}
+        {!flight.current && <Departure at={flight.scheduledDeparture} className="block" />}
       </span>
       <div className="col-start-1 row-span-2 row-start-1 min-w-0 sm:col-start-2 sm:row-span-1">
         <Airport size="compact" code={flight.departure} city={flight.departureCity} country={flight.departureCountry} />

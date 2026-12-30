@@ -235,6 +235,8 @@ export default function App() {
           <Route path="/cargo/dispatch/:fleetId" element={<CargoDispatchRedirect />} />
           <Route path="/cargo/flights/:manifestId" element={<PilotAccessRoute><CargoFlightCenter /></PilotAccessRoute>} />
           <Route path="/cargo/admin" element={<CargoAdminRoute><CargoAdmin /></CargoAdminRoute>} />
+          {/* Old links, such as the removed /calendar, land on the home page */}
+          <Route path="*" element={<Navigate to="/" replace />} />
         </Route>
       </Routes>
     </AuthInitializer>

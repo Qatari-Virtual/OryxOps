@@ -2,15 +2,18 @@
 
 from __future__ import annotations
 
+import asyncio
 import unittest
+from datetime import datetime, timezone
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, patch
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from app.api.staff_ops import get_oryxgate_client
 from app.api.staff_planner import router
+from app.services import planner
 from app.core.database import get_db
 from app.core.dependencies import get_current_pilot
 from app.models.live_models import Aircraft, Route, StaffRole
@@ -88,6 +91,14 @@ def gateway(queue=(), livery="pax"):
 
 
 class PlannerTests(unittest.TestCase):
+    def setUp(self):
+        # A fixed clock, so the timed legs below stay in the future.
+        clock = patch.object(planner, "_now", lambda: datetime(2026, 12, 30, tzinfo=timezone.utc))
+        clock.start()
+        self.addCleanup(clock.stop)
+        planner._unsettled.clear()
+        planner._publish_locks.clear()
+
     def client(self, fake, pilot=STAFF, staff=True):
         app = FastAPI()
         app.include_router(router, prefix="/api")
@@ -202,6 +213,48 @@ class PlannerTests(unittest.TestCase):
         ok = client.put(url, json={"departure_utc": "2026-12-31T08:00:00Z", "arrival_utc": "2026-12-31T15:00:00Z"})
         self.assertEqual(ok.status_code, 204)
         self.assertFalse(fake.update_schedule.call_args.args[1]["is_timeless"])
+
+    def test_publish_is_blocked_while_a_timed_out_one_may_still_run(self):
+        fake = gateway()
+        fake.create_aircraft_schedules.side_effect = OryxGateTimeoutError("slow")
+        leg = [{"route_id": 10, "callsign": "A"}]
+        self.publish(fake, leg)
+        self.assertEqual(self.publish(fake, leg).status_code, 409)
+        self.assertEqual(fake.create_aircraft_schedules.await_count, 1)
+
+    def test_two_publishes_of_one_aircraft_do_not_overlap(self):
+        fake = gateway()
+        rows: list = []
+        fake.get_aircraft_schedules.side_effect = lambda reg: FleetSchedulesData(schedules=list(rows))
+
+        async def create(reg, legs):
+            await asyncio.sleep(0.01)
+            rows.append(queued("new", "OTHH", "EGLL", sequence=1, callsign="A", is_timeless=True))
+            return [{"index": 0, "status": "created", "schedule_id": "new"}]
+
+        fake.create_aircraft_schedules.side_effect = create
+        request = planner.PublishRequest(legs=[{"route_id": 10, "callsign": "A"}], known_schedule_ids=[])
+
+        async def both():
+            return await asyncio.gather(
+                *(planner.publish(FakeDB(), fake, "A7-ALA", request, "QRV777") for _ in range(2))
+            )
+
+        results = asyncio.run(both())
+        self.assertEqual([r.legs[0].status for r in results], ["created", "already_there"])
+        self.assertEqual(results[1].warnings, ["The chain does not end at a hub, so pilots may not be offered it."])
+
+    def test_past_departure_is_refused(self):
+        fake = gateway()
+        leg = {"route_id": 10, "callsign": "A", "departure_utc": "2026-12-29T08:00:00Z"}
+        self.assertEqual(self.publish(fake, [leg]).status_code, 422)
+        fake.create_aircraft_schedules.assert_not_called()
+
+    def test_cargo_queue_cannot_be_changed(self):
+        fake = gateway([queued("a", "OTHH", "EGLL", sequence=1)], livery="cargo")
+        response = self.client(fake).delete("/api/v1/staff/planner/A7-ALA/legs/a")
+        self.assertEqual(response.status_code, 409)
+        fake.delete_schedule.assert_not_called()
 
 
 if __name__ == "__main__":
