@@ -97,6 +97,65 @@ Follows [ui-patterns.md](ui-patterns.md) exactly: `Page`, `Section` and `Stat`, 
 - Backend (`backend/tests/test_staff_ops.py`): staff-only access; one row per aircraft with open and claimed counts; one test per flag; the flag threshold setting; flag urgency ordering; summary numbers; OryxGate outage and timeout mapping; `today_legs` empty without timed fields and filled with ordering and `needs_bookings` with them; days since last PIREP per airframe (registration matching in upper case without hyphens, accepted PIREPs only in the query, no type sharing); an in-progress first leg that landed where the aircraft stands (no chain flag, connections still checked); a crewed leg with an unresolved member (claimed, `Unknown pilot`); the 24-hour `needs_bookings` window across midnight UTC with a frozen clock.
 - Frontend (`frontend/src/pages/__tests__/OperationsBoard.test.tsx`): summary numbers and rows render; each flag renders on the right row; the stopped row links to the Guard Console; the Open link goes to Live Fleet; routes show both airports and cities; filters narrow the list; the outage shows an error with `Retry`; the Today section is hidden without timed legs and ordered with `Unclaimed` and `Needs bookings` with them; `Layout.test.tsx` covers the new sidebar group.
 
-## 5. Extension points
+## 5. Schedule Planner (TASK-8.2, #188)
+
+Page `/staff/planner` (`?aircraft=<registration>` preselects), sidebar `Schedule Planner` (`RiRouteLine`), behind `StaffRoute`. Every staff member may publish. Cargo aircraft are planned in the cargo flow and answer `409` here.
+
+### 5.1 API (`/api/v1/staff/planner`, `get_current_staff`)
+
+| Endpoint | Purpose |
+| :--- | :--- |
+| `GET /{registration}` | Aircraft (type, position, hubs), its open queue, and the routes its type may fly |
+| `POST /{registration}/legs` | Publish a chain |
+| `PUT /{registration}/legs/{schedule_id}` | Change the times of an open leg (both times, or neither for timeless) |
+| `POST /{registration}/legs/{schedule_id}/move-up` | Move an open leg one place earlier |
+| `DELETE /{registration}/legs/{schedule_id}` | Delete an open leg |
+
+- **Routes** are the `routes` rows linked in `route_aircraft` to the aircraft's Crew Center type row (matched by livery, as on the board). Each carries flight numbers, airports with city and country, `duration` in seconds, `codeshare`, `featured`, and from accepted PIREPs on the same city pair `times_flown` and `last_flown`.
+- **Open leg:** no crew and not in progress. Only open legs can be changed, moved or deleted (`409` otherwise). Delete never forces. A move that would pass a claimed leg is `409`.
+- **Publish body:** `{ "known_schedule_ids": [...], "legs": [{ "route_id", "callsign", "departure_utc" }] }`, 1 to 12 legs. `departure_utc` null means timeless; a timed leg's arrival is the departure plus the route duration. Every `route_id` must be allowed for the type, otherwise `422` and nothing is published. Timed legs are published in time order; timeless legs keep their places.
+- **No duplicates on retry:** `known_schedule_ids` is the queue the planner saw before the first attempt, plus legs reported as added since. A queued leg outside that list with the same callsign, airports and departure is taken to be the requested one and is not created again (`already_there`).
+- **Result:** one entry per requested leg, `created`, `already_there` or `failed` (with `detail`; a leg the gateway did not attempt says so), and `warnings`. A chain that does not connect or does not end at a hub is warned, never blocked. `round_trips.py` offers pilots only chains that get back.
+- Gateway errors: `404`, `409`, `422` pass through; timeout `504`; anything else `502`.
+- Who added, moved, changed or deleted which leg is written to the application log.
+
+### 5.2 Page
+
+Aircraft select; its type, position and hub; the current queue (claimed and flying legs read-only; open legs have `Move up`, times, and hold to delete). Then the route list, starting from where the chain ends (switchable to all departures), filtered by destination, maximum duration, codeshare and featured. The chain: callsign (the route's first flight number, editable), optional UTC departure with arrival filled from the duration, reorder, remove, `Add return` when the reverse route is allowed, and a turnaround setting that times the legs that follow a timed one. Warnings for disconnected legs, not ending at a hub, and overlapping times. `Publish` keeps failed legs in the chain for retry.
+
+## 6. Analytics pages (TASK-8.5 #191, 8.7 #193, 8.6 #192)
+
+`/staff/analytics/routes`, `/pilots` and `/aircraft`, behind `StaffRoute`, in the sidebar group (`RiBarChart2Line`, `RiTrophyLine`, `RiGridLine`). Each has a period switch (with custom dates) and filters for aircraft type, operation, codeshare and airport. Figures and counting rules are [staff-statistics-spec.md](staff-statistics-spec.md).
+
+### 6.1 Added endpoints (`/api/v1/staff/stats`, `get_current_staff`)
+
+| Endpoint | Returns |
+| :--- | :--- |
+| `GET /aircraft-types` | Types that accepted PIREPs were filed with |
+| `GET /routes/airport-weekday` | The 15 busiest departure airports, flights per weekday (Monday first) |
+| `GET /routes/detail?departure&arrival` | Flights per day, aircraft types and top pilots of a city pair |
+| `GET /pilots/inactive` | Pilots who flew in the previous period and not in this one |
+| `GET /pilots/{id}/detail` | Callsign, name, flights per day, favourite routes and aircraft types. No other account data |
+| `GET /aircraft/pirep-days` | Flights and credited hours per fleet aircraft per date, from PIREPs |
+| `GET /aircraft/{registration}/flights` | The last 25 entries of its Infinite Flight flight log, pilots by callsign. `no-store`; failures answer `503` without the gateway's text |
+
+`GET /api/v1/staff/planner/route-aircraft?departure&arrival` lists the aircraft whose type may fly a city pair; `Schedule this route` opens the planner with them.
+
+### 6.2 Pages
+
+- **Routes:** top and least flown (10 each, CSV), flights per day against the previous period (periods up to a year), departures by airport and weekday, route detail.
+- **Pilots:** top 100 by flights, hours, routes or aircraft types, newly active, stopped flying, and a pilot's activity by day.
+- **Aircraft:** source is the flight log, or PIREPs (needed beyond 180 days). Aircraft by day coloured by hours, departures by weekday and UTC hour (flight log only), leaderboard, comparison by type, recent flights (flight log only). Source, data start, fetch time and missing aircraft are shown. Unknown figures are blank, never zero.
+- **Infinite Flight figures** are dropped when the page is left and read again at `expires_at`. No export.
+- **Charts:** shadcn `chart` (Recharts) with a table view; heatmaps are tables of focusable cells in one hue that scroll sideways with the row label kept in view.
+
+### 6.3 Review rules (planner)
+
+- One publish per aircraft runs at a time. After a gateway timeout, publishing for that aircraft answers `409` for 90 seconds, because OryxGate may still be creating the legs.
+- Past departures are refused. Cargo and untyped aircraft are refused for publish, retime, move and delete.
+- Overlaps with timed legs already queued are warned.
+- Timed legs show their departure on Live Fleet, Available Fleet and My Scheduled Flights.
+
+## 7. Extension points
 
 Later TASK-8 pages reuse, without changing them: the `Staff Operations` sidebar group, `StaffOpsApi` (`store/api/staffOpsApi.ts`, `injectEndpoints` per domain), the flag vocabulary of 2.2, and this document's API conventions (snake_case, ISO 8601 UTC, `502`/`504` gateway errors). TASK-8.2 adds `Plan routes` to the row; the statistics pages add their own endpoints under `/api/v1/staff/`.

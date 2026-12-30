@@ -13,7 +13,6 @@ import OfflineScreen from "./components/OfflineScreen";
 import Dashboard from "./pages/Dashboard";
 import Groups from "./pages/Groups";
 import GroupDetail from "./pages/GroupDetail";
-import Calendar from "./pages/Calendar";
 import RouteDatabase from "./pages/RouteDatabase";
 import Fleet from "./pages/Fleet";
 import LiveFleet from "./pages/LiveFleet";
@@ -26,6 +25,10 @@ import LiveTracker from "./pages/LiveTracker";
 import Transfers from "./pages/Transfers";
 import Admin from "./pages/Admin";
 import OperationsBoard from "./pages/staff/OperationsBoard";
+import SchedulePlanner from "./pages/staff/SchedulePlanner";
+const RouteAnalytics = lazy(() => import("./pages/staff/RouteAnalytics"));
+const PilotAnalytics = lazy(() => import("./pages/staff/PilotAnalytics"));
+const AircraftAnalytics = lazy(() => import("./pages/staff/AircraftAnalytics"));
 import CargoAdmin from "./pages/cargo/CargoAdmin";
 import CargoFlight, { CargoDispatchRedirect } from "./pages/cargo/CargoFlight";
 import CargoFleet from "./pages/cargo/CargoFleet";
@@ -204,9 +207,6 @@ export default function App() {
           <Route path="/live-fleet" element={<PilotAccessRoute><LiveFleet /></PilotAccessRoute>} />
           <Route path="/tracker" element={<PilotAccessRoute><Suspense fallback={null}><FleetTracker /></Suspense></PilotAccessRoute>} />
           <Route path="/fleet/:id" element={<PilotAccessRoute><AircraftDetail /></PilotAccessRoute>} />
-          <Route path="/groups" element={<Navigate to="/calendar" replace />} />
-          <Route path="/groups/:id" element={<Navigate to="/calendar" replace />} />
-          <Route path="/calendar" element={<PilotAccessRoute><Calendar /></PilotAccessRoute>} />
           <Route path="/route-database" element={<PilotAccessRoute><RouteDatabase /></PilotAccessRoute>} />
           <Route path="/transfers" element={<PilotAccessRoute><Transfers /></PilotAccessRoute>} />
           <Route path="/handbook" element={<Handbook />} />
@@ -217,6 +217,10 @@ export default function App() {
           <Route path="/admin/infinite-flight" element={<Navigate to="/admin/settings" replace />} />
           <Route path="/admin/track" element={<StaffRoute><LiveTracker /></StaffRoute>} />
           <Route path="/staff/ops" element={<StaffRoute><OperationsBoard /></StaffRoute>} />
+          <Route path="/staff/planner" element={<StaffRoute><SchedulePlanner /></StaffRoute>} />
+          <Route path="/staff/analytics/routes" element={<StaffRoute><Suspense fallback={null}><RouteAnalytics /></Suspense></StaffRoute>} />
+          <Route path="/staff/analytics/pilots" element={<StaffRoute><Suspense fallback={null}><PilotAnalytics /></Suspense></StaffRoute>} />
+          <Route path="/staff/analytics/aircraft" element={<StaffRoute><Suspense fallback={null}><AircraftAnalytics /></Suspense></StaffRoute>} />
           <Route path="/admin/pilots" element={<AdminRoute><AdminPilots /></AdminRoute>} />
           <Route path="/admin/crew-roster" element={<Navigate to="/admin/pilots" replace />} />
           <Route path="/admin/aircraft" element={<AdminRoute><AdminAircraft /></AdminRoute>} />
@@ -231,6 +235,8 @@ export default function App() {
           <Route path="/cargo/dispatch/:fleetId" element={<CargoDispatchRedirect />} />
           <Route path="/cargo/flights/:manifestId" element={<PilotAccessRoute><CargoFlightCenter /></PilotAccessRoute>} />
           <Route path="/cargo/admin" element={<CargoAdminRoute><CargoAdmin /></CargoAdminRoute>} />
+          {/* Old links, such as the removed /calendar, land on the home page */}
+          <Route path="*" element={<Navigate to="/" replace />} />
         </Route>
       </Routes>
     </AuthInitializer>

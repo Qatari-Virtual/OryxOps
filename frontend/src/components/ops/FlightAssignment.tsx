@@ -11,6 +11,7 @@ import {
 } from "@remixicon/react";
 
 import type { FlightStatus } from "@/components/ui/status-pill";
+import { Departure } from "@/components/ops/Departure";
 import { Airport } from "@/components/ops/Airport";
 import type { FleetAircraft } from "@/store/api/fleetApi";
 import type { AssignedLeg, CurrentAssignment } from "@/types/ops";
@@ -458,6 +459,7 @@ export function FlightAssignment({
               />
             </a>
             {statuses[index] && <LegState {...statuses[index]} />}
+            <Departure at={leg.scheduledDeparture} />
             <div className="ml-auto flex gap-x-4">
               {type && (
                 <ExternalLink href={simbriefUrl(leg, type, callsign)}>

@@ -20,6 +20,7 @@ interface MyAssignmentResponse {
       destination_city?: string | null;
       destination_country?: string | null;
       duration_seconds?: number | null;
+      scheduled_departure_utc?: string | null;
       takeoff_at?: string | null;
       stopped?: boolean;
     }[];
@@ -45,6 +46,7 @@ function toMyAssignment({ linked, assignments }: MyAssignmentResponse): MyAssign
         arrivalCity: leg.destination_city ?? null,
         arrivalCountry: leg.destination_country ?? null,
         durationSeconds: leg.duration_seconds ?? null,
+        scheduledDeparture: leg.scheduled_departure_utc ?? null,
         takeoffAt: leg.takeoff_at ?? null,
         stopped: leg.stopped ?? false,
       })),
@@ -62,6 +64,7 @@ export interface OpenLeg {
   arrivalCity: string | null;
   arrivalCountry: string | null;
   durationSeconds: number | null;
+  scheduledDeparture?: string | null;
 }
 
 /** Legs that are claimed together. */
@@ -96,6 +99,7 @@ interface LegResponse {
   arrival_city?: string | null;
   arrival_country?: string | null;
   duration_seconds?: number | null;
+  scheduled_departure_utc?: string | null;
 }
 
 const toOpenLeg = (leg: LegResponse): OpenLeg => ({
@@ -108,6 +112,7 @@ const toOpenLeg = (leg: LegResponse): OpenLeg => ({
   arrivalCity: leg.arrival_city ?? null,
   arrivalCountry: leg.arrival_country ?? null,
   durationSeconds: leg.duration_seconds ?? null,
+  scheduledDeparture: leg.scheduled_departure_utc ?? null,
 });
 
 export interface FlightPilot {

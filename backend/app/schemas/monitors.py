@@ -67,12 +67,3 @@ class AircraftAlertsData(OryxGateModel):
     meta: OryxGateMeta | None = None
     count: int = 0
     alerts: list[AircraftAlertData] = Field(default_factory=list)
-
-
-class AircraftFlightsData(OryxGateModel):
-    """Recent flights of one aircraft, as Infinite Flight v3 returns them."""
-
-    aircraft_id: str | None = None
-    registration: str | None = None
-    count: int = 0
-    flights: list[dict[str, object]] = Field(default_factory=list)

@@ -68,6 +68,8 @@ export interface AssignedLeg {
   arrivalCity: string | null;
   arrivalCountry: string | null;
   durationSeconds: number | null;
+  /** ISO 8601 UTC, on timed legs. */
+  scheduledDeparture?: string | null;
   /** ISO 8601 UTC, on the leg being flown. */
   takeoffAt?: string | null;
   /** Left in the air at its top of descent. */

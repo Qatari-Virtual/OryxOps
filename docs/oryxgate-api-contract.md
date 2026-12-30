@@ -394,10 +394,6 @@ The data may only be held in memory, at most 1 hour from `fetched_at`; see
 
 ---
 
-#### `GET /api/v1/fleet/aircraft/{registration_or_id}/flights`
-Recent flights of one aircraft, whoever flew them. **Not live yet** (OryxGate#85).
-- `data`: `aircraft_id`, `registration`, `count`, `flights[]` (Infinite Flight v3 objects, unchanged). `404` for an unknown aircraft.
-
 #### Monitors and alerts
 **Not live yet** (OryxGate#89). OryxGate owns the takeoff timers, stopped flights and route availability. This is what `OryxGateClient` sends and expects; compare it with OryxGate's specification before the first use.
 
@@ -413,6 +409,14 @@ Recent flights of one aircraft, whoever flew them. **Not live yet** (OryxGate#85
 - **Monitor:** `schedule_id`, `monitor_type`, `aircraft_id`, `registration`, `lifecycle` (`monitoring`, `warned`, `claimed`, `unassigned`, `resolved`), `timer_started_at`, `parked_icao`, `limit_hours`, `warning_sent_at`, `warning_attempts`, `claim_user_id`, `alert_channel_id`, `alert_message_id`, `updated_at`.
 - **Alert:** `aircraft_id`, `registration`, `status_text`, `has_active_routes`, `route_alert_sent`, `updated_at`.
 - **Errors:** `404` for an unknown schedule, `409` when a claim conflicts.
+
+#### Schedule management (OryxGate #111)
+The staff planner uses `POST /api/v1/fleet/aircraft/{registration_or_id}/schedules` (`legs` form), `PUT /api/v1/fleet/schedules/{schedule_id}` and `DELETE /api/v1/fleet/schedules/{schedule_id}` (never `force`). Client: `create_aircraft_schedules`, `update_schedule`, `delete_schedule`. OryxGate's `docs/api-spec.md` holds the full contract.
+
+---
+
+
+---
 
 ---
 

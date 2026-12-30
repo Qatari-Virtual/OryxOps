@@ -469,7 +469,7 @@ The authenticated shell exposes only the MVP pilot views plus one staff route (`
   - `/fleet` and `/fleet/:id` sit under `PilotAccessRoute`. Location sync controls on those pages stay staff-only, matching the API.
   - `/efb` and `/efb/*` redirect to `/`.
   - Signed-in users without portal access see a "Pilot access required" notice in place. The guard must not redirect them, because `/efb` now resolves to `/` and would loop.
-  - Other legacy pages (`/calendar`, `/shop`, `/transfers`, `/handbook`, `/admin/*`) are unlinked but still routable until `TASK-8.5` prunes them.
+  - Other legacy pages (`/shop`, `/transfers`, `/handbook`, `/admin/*`) are unlinked but still routable until `TASK-8.5` prunes them.
 
 ---
 

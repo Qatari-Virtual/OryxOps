@@ -414,7 +414,7 @@ async def get_flights_per_day(
     codeshare: str = Query("all"),
     response_format: str = Query("json", alias="format"),
     page: int = Query(1, ge=1),
-    page_size: int = Query(20, ge=1, le=100),
+    page_size: int = Query(20, ge=1, le=366),
 ):
     """Flights per UTC date in the period, zero-flight days gap-filled."""
     source_obj, period_obj, filters = await _resolve_inputs(
