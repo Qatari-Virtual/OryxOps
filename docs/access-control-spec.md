@@ -19,7 +19,7 @@
 | `can_manage_cargo_admin` | `is_admin` OR `callsign in {"QRV001"–"QRV005"}` OR `staff_level in ("Executive", "Manager")` | `get_current_cargo_admin`, `CargoAdmin.tsx` (all 7 tabs) |
 | `staff_roles` | All rows in `staff_roles` for `pilot.id` (trimmed `role_name`) | `resolve_access()` |
 | `staff_level` | Highest `level` among `staff_roles` (`Executive > Manager > Staff`), else `None` | `resolve_access()` |
-| `is_staff` | `is_admin` OR `can_manage_cargo_admin` OR `len(staff_roles) > 0` | `get_current_staff`, `<StaffRoute>`, `bidding.py`, `transfers.py`, `schedules.py`, `Layout.tsx`, `CargoAdmin.tsx` |
+| `is_staff` | `is_admin` OR `can_manage_cargo_admin` OR `len(staff_roles) > 0` | `get_current_staff`, `<StaffRoute>`, `bidding.py`, `transfers.py`, `schedules.py`, `staff_ops.py`, `Layout.tsx`, `CargoAdmin.tsx`, `OperationsBoard.tsx` |
 | `has_award_9` | Row exists in `awards_granted` with `awardid = 9` (or `is_admin`) | `resolve_access()` |
 | `has_pilot_access` | `is_staff` OR `has_award_9` | `<PilotAccessRoute>`, `Layout.tsx` |
 | `permissions` | Lowercased distinct `permissions.name` rows for `pilot.id` | Fine-grained helpers only (e.g., `opsmanage` on `bookings.py`) |
