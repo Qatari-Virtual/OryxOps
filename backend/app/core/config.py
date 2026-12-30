@@ -26,6 +26,8 @@ class Settings(BaseSettings):
     takeoff_deadline_hours: int = Field(default=6, ge=2)
     # How often expired deadlines are enforced; 0 turns enforcement off.
     takeoff_guard_interval_seconds: int = Field(default=60, ge=0)
+    # Aircraft a pilot can hold at once. Keep it the same as Oryxie's MAX_BOOKED_AIRCRAFT.
+    max_booked_aircraft: int = Field(default=3, ge=1)
 
     sso_issuer: str = "https://auth.qatarivirtual.com"
     sso_client_id: str = ""

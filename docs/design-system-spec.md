@@ -525,7 +525,7 @@ The `/` route is a single-glance home view. In order, top to bottom:
 
 The `/fleet` route: the aircraft a pilot can take, by the rules of Oryxie's "See Available Flights". Follows section 3.2 and looks like My Scheduled Flights (section 4.4). The staff registry with location sync stays at `/admin/fleet` (`pages/admin/FleetRegistry.tsx`).
 
-1. **Header:** `Available Fleet` title.
+1. **Header:** `Available Fleet` title. Under it, how many aircraft the pilot holds (`1 of 3 aircraft booked`); at the limit it turns amber and names them. Left out if it cannot be loaded.
 2. **Filters:** underline `Tabs` by state (`All`, `Available`, `Queued` when every trip comes after other pilots' flights, `Stopped`, each with its count) and a `ShimmerInput` search over registration, aircraft type, airport ICAO, city and flight number.
 3. **One panel per aircraft** (hairline on phones, card from md up), in the server's order: stopped aircraft first, then by flights ahead.
    - Large registration and the side view (same rules as 4.4). Only the aircraft type (not the livery) is written, centred over the side view (just above it on phones). Up to three trips are tabs under the registration, beside the picture, to keep the panel short. With more, a full-width `Route` select lists them as far airport and city, so nothing runs off a phone screen. Phones leave extra space between aircraft.
@@ -533,7 +533,7 @@ The `/fleet` route: the aircraft a pilot can take, by the rules of Oryxie's "See
    - On the ground: the rotations nobody has taken. With more than one, underline tabs (or the select) named after the far airport pick between them. `1 flight ahead` / `2 flights ahead` when other pilots' routes come first.
    - A trip is listed flight by flight, one row under the other, exactly what `Claim` takes: flight number first, then departure and arrival with the flight's length above the arrow between them. On phones the middle lines up with the airports: flight number level with the ICAO codes, length and arrow on one line level with the cities. Each airport is the shared `components/ops/Airport` block also used by My Scheduled Flights, in its `compact` size: small flag beside the ICAO code, city below, arrival mirrored. No large flags or route header. From `sm`, a bracket joins the rows to `Claim` beside the list (no line for a single flight); on phones `Claim` is a full-width button under it, and each row has its flight number and length between the airports. OryxGate schedules have no departure time, so none is shown.
    - The registration sits at the top of the panel.
-   - `Claim`: `POST /api/v1/fleet/{registration}/claim` with every leg's `schedule_ids`; on success the pilot is taken to `/`. On `409` the panel says another pilot claimed it first; other failures show the server's reason. Both are `role="alert"` inside the panel.
+   - `Claim`: `POST /api/v1/fleet/{registration}/claim` with every leg's `schedule_ids`; on success the pilot is taken to `/`. A refusal by the booking limit shows the server's reason. On any other `409` the panel says another pilot claimed it first; other failures show the server's reason. Both are `role="alert"` inside the panel.
 
 **States:** `Skeleton` while loading; an error with `Retry` when the request fails; `No aircraft available` / `No aircraft match` when empty.
 

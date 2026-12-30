@@ -134,6 +134,20 @@ stateDiagram-v2
 2. **AP+ / TOD Stopped-Flight Takeover:** Pilots using Autopilot+ (AP+) often leave the simulator during cruise; if they do not return by Top of Descent (TOD), **OryxGate** explicitly flags the flight as `stopped`. Flagged aircraft trigger Discord alerts and become eligible for release/takeover so other pilots are not blocked.
 3. **2-Leg Booking Takeoff Enforcement (`X` Hours Rule):** When a pilot books **2 consecutive legs**, they must **take off in the aircraft within `X` hours** (configurable deadline). If no takeoff is detected by OryxGate before the deadline expires, the multi-leg reservation is automatically cancelled/released back to the available pool.
 
+4. **At Most 3 Aircraft per Pilot (`TASK-7.22`):** as in Oryxie, see section 3.0.
+
+### 3.0 Limit on Aircraft Held at Once (`TASK-7.22`)
+
+A pilot can hold at most `MAX_BOOKED_AIRCRAFT` aircraft (default 3, keep it the same as Oryxie). It applies to `POST /api/v1/fleet/{aircraft_id}/claim` and `POST /api/v1/bookings`, for staff too. Cargo claims and the takeover of a stopped flight are not limited.
+
+- **What counts:** aircraft, not flights. An aircraft counts once if the pilot is crew of at least one of its flights still to be flown. The crew lists in Infinite Flight are the only record, read from OryxGate `GET /fleet/schedules?include_inactive=true`.
+- **What does not count:** flights that are `InFlight`, `Diverted`, `Cancelled`, `Arrived` or `Completed`, and return legs. A return leg flies the leg before it (by `sequence`) the other way round. That leg may already be flown, which is why closed flights are read too.
+- **The aircraft being claimed is left out,** so more legs can be added to one the pilot already holds.
+- **Over the limit:** `409`, starting with `Booking limit reached` and naming the aircraft held. Nothing is claimed.
+- **Schedules cannot be read:** refused with a message to try again (`429`, `502` or `504`). Oryxie lets the claim through when its schedule data is incomplete.
+- **Two claims at once:** the pilot's `pilots` row is locked until OryxGate has the new crew. A second claim waits, or gets `503` if it waits too long. A claim made in Discord does not take this lock, and OryxGate can take up to 60 s to show it.
+- `GET /api/v1/fleet/booking-limit` returns `{"limit": 3, "held": ["A7-ALA"]}` for the signed-in pilot. Available Fleet shows it.
+
 ### 3.1 Booking Creation Contract (`POST /api/v1/bookings`)
 
 **Request:** `{ "schedule_ids": [11, 12] }`. These are `live_flight_schedule.id` values in flying order. The aircraft comes from the schedule.
@@ -149,6 +163,7 @@ stateDiagram-v2
 | The first schedule departs more than `X - 1` hours from now (5 by default), for 1 leg as well as 2 | `409` |
 | A schedule is already booked | `409` |
 | Pilot already has an active booking, other than the one created by claiming this aircraft | `409` |
+| The pilot already holds the most aircraft allowed (section 3.0) | `409` |
 | The aircraft is claimed by another pilot, not parked, or not at the departure airport | `409` |
 | OryxGate rejects the claim / fails / times out | `404` or `409` / `502` / `504` |
 

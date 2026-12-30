@@ -5,8 +5,10 @@ from __future__ import annotations
 from collections.abc import AsyncIterator
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
+from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import settings
 from app.core.database import get_db
 from app.core.dependencies import get_current_pilot, get_current_staff
 from app.models.live_models import Pilot
@@ -21,6 +23,7 @@ from app.services.assignment import (
     take_over_flight,
     release_airframe,
 )
+from app.services.booking_limit import held_aircraft
 from app.services.my_assignment import MyAssignmentResponse, get_my_assignment
 from app.services.live_fleet import (
     FleetPathsResponse,
@@ -31,6 +34,12 @@ from app.services.live_fleet import (
 from app.services.oryxgate import OryxGateClient, OryxGateError, OryxGateTimeoutError
 
 router = APIRouter(prefix="/v1/fleet", tags=["fleet-ops"])
+
+
+class BookingLimitResponse(BaseModel):
+    limit: int
+    # Registrations that count towards it
+    held: list[str]
 
 
 async def get_oryxgate_client() -> AsyncIterator[OryxGateClient]:
@@ -97,6 +106,24 @@ async def read_my_assignment(
         raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
 
 
+@router.get("/booking-limit", response_model=BookingLimitResponse)
+async def read_booking_limit(
+    pilot: Pilot = Depends(get_current_pilot),
+    oryxgate: OryxGateClient = Depends(get_oryxgate_client),
+) -> BookingLimitResponse:
+    """How many aircraft the pilot may hold, and which ones they hold now."""
+    try:
+        data = await oryxgate.get_fleet_schedules(include_inactive=True)
+    except OryxGateTimeoutError as exc:
+        raise HTTPException(status_code=status.HTTP_504_GATEWAY_TIMEOUT, detail=str(exc)) from exc
+    except OryxGateError as exc:
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
+    held = held_aircraft(data.schedules, getattr(pilot, "ifuserid", None))
+    return BookingLimitResponse(
+        limit=settings.max_booked_aircraft, held=[aircraft.registration for aircraft in held]
+    )
+
+
 @router.post("/{aircraft_id}/takeover", response_model=ClaimAirframeResponse)
 async def take_over_fleet_flight(
     aircraft_id: str,
@@ -118,7 +145,7 @@ async def claim_fleet_airframe(
     """Atomically claim an airframe in the local DB and OryxGate."""
     payload = body or ClaimAirframeRequest()
     if payload.schedule_ids:
-        return await claim_round_trip(oryxgate, pilot, aircraft_id, payload.schedule_ids)
+        return await claim_round_trip(db, oryxgate, pilot, aircraft_id, payload.schedule_ids)
     return await claim_airframe(
         db,
         oryxgate,

@@ -52,12 +52,21 @@ const FLEET = [
   plane("A7-BFA", { trips: [dubai] }),
 ];
 
-function mockBackend({ fleet = FLEET as unknown[], claim = 200, status = 200 } = {}) {
+const FREE = { limit: 3, held: [] as string[] };
+
+function mockBackend({
+  fleet = FLEET as unknown[],
+  claim = 200,
+  status = 200,
+  detail = "Gateway said no",
+  limit = FREE as typeof FREE | null,
+} = {}) {
   const respond = (body: unknown, code: number) =>
     new Response(JSON.stringify(body), { status: code, headers: { "Content-Type": "application/json" } });
   const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
     const url = new URL(input instanceof Request ? input.url : String(input));
-    if (/\/(claim|takeover)$/.test(url.pathname)) return respond({ detail: "Gateway said no" }, claim);
+    if (/\/(claim|takeover)$/.test(url.pathname)) return respond({ detail }, claim);
+    if (url.pathname.endsWith("/booking-limit")) return limit ? respond(limit, 200) : respond({ detail: "No" }, 502);
     return respond({ count: fleet.length, aircraft: fleet }, status);
   });
   vi.stubGlobal("fetch", fetchMock);
@@ -250,6 +259,41 @@ describe("Available Fleet", () => {
     fireEvent.click(within(ala).getByRole("button", { name: /claim/i }));
 
     expect(await within(ala).findByRole("alert")).toHaveTextContent(message);
+  });
+
+  it("shows how many aircraft the pilot holds", async () => {
+    mockBackend({ limit: { limit: 3, held: ["A7-AAA"] } });
+    renderFleet();
+
+    expect(await screen.findByText("1 of 3 aircraft booked")).toBeInTheDocument();
+  });
+
+  it("names the aircraft held once the limit is reached", async () => {
+    mockBackend({ limit: { limit: 3, held: ["A7-AAA", "A7-BBB", "A7-CCC"] } });
+    renderFleet();
+
+    expect(
+      await screen.findByText("3 of 3 aircraft booked: A7-AAA, A7-BBB, A7-CCC. Fly or release one to claim another."),
+    ).toBeInTheDocument();
+  });
+
+  it("works without the limit when it cannot be read", async () => {
+    mockBackend({ limit: null });
+    renderFleet();
+
+    expect(within(await panel("A7-ALA")).getByRole("button", { name: /claim/i })).toBeEnabled();
+    expect(screen.queryByText(/aircraft booked/)).not.toBeInTheDocument();
+  });
+
+  it("explains a claim refused by the limit, not as lost to another pilot", async () => {
+    const detail = "Booking limit reached: you can hold 3 aircraft at once and already have A7-AAA, A7-BBB, A7-CCC. Fly or release one first.";
+    mockBackend({ claim: 409, detail });
+    renderFleet();
+    const ala = await panel("A7-ALA");
+
+    fireEvent.click(within(ala).getByRole("button", { name: /claim/i }));
+
+    expect(await within(ala).findByRole("alert")).toHaveTextContent(detail);
   });
 
   it("offers a retry when the fleet cannot be loaded", async () => {
