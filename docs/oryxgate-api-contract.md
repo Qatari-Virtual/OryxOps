@@ -394,10 +394,6 @@ The data may only be held in memory, at most 1 hour from `fetched_at`; see
 
 ---
 
-#### `GET /api/v1/fleet/aircraft/{registration_or_id}/flights`
-Recent flights of one aircraft, whoever flew them. **Not live yet** (OryxGate#85).
-- `data`: `aircraft_id`, `registration`, `count`, `flights[]` (Infinite Flight v3 objects, unchanged). `404` for an unknown aircraft.
-
 #### Monitors and alerts
 **Not live yet** (OryxGate#89). OryxGate owns the takeoff timers, stopped flights and route availability. This is what `OryxGateClient` sends and expects; compare it with OryxGate's specification before the first use.
 
