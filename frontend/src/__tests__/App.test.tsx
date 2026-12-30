@@ -6,7 +6,6 @@ import { configureStore } from "@reduxjs/toolkit";
 import authReducer from "../store/slices/authSlice";
 import aircraftReducer from "../store/slices/aircraftSlice";
 import pilotReducer from "../store/slices/pilotSlice";
-import { CurrencyProvider } from "../hooks/useCurrency";
 import { api, ApiError } from "../api/client";
 import App from "../App";
 import { oryxOpsApi } from "../store/api/oryxOpsApi";
@@ -63,12 +62,10 @@ function renderApp(path: string, user: object | null) {
   });
   render(
     <Provider store={store}>
-      <CurrencyProvider>
-        <MemoryRouter initialEntries={[path]}>
-          <App />
-          <Path />
-        </MemoryRouter>
-      </CurrencyProvider>
+      <MemoryRouter initialEntries={[path]}>
+        <App />
+        <Path />
+      </MemoryRouter>
     </Provider>,
   );
 }
