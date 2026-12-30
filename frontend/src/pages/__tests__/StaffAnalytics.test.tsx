@@ -62,6 +62,15 @@ beforeAll(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 describe("Route Analytics", () => {
+  it("asks the flight log only once a departure time is picked", async () => {
+    const urls = mockBackend({ "routes/map": { items: [], total: 0, complete: true, expires_at: null } });
+    renderPage(<RouteAnalytics />);
+    expect(await screen.findByText(/Pick a time to use the flight log/)).toBeInTheDocument();
+    const asked = urls.filter((url) => url.includes("routes/map"));
+    expect(asked.length).toBeGreaterThan(0);
+    expect(asked.some((url) => url.includes("if_flight_log"))).toBe(false);
+  });
+
   it("ranks routes and links each one to the planner", async () => {
     mockBackend({
       "routes/ranking": envelope([

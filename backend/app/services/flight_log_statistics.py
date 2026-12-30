@@ -612,6 +612,24 @@ class FlightLogStatisticsSource(StatisticsSource):
             items.append(item)
         return self._page(window, items, page, page_size, _unmatched_airframes(window.legs))
 
+    async def route_counts(
+        self, db, period, filters, hours: tuple[int, int] | None
+    ) -> tuple[dict[tuple[str, str], int], dict]:
+        """Flights per city pair, optionally only those departing within UTC ``hours``."""
+        window = await self._window(db, period, filters)
+        counts: dict[tuple[str, str], int] = defaultdict(int)
+        for leg in window.legs:
+            if not (leg.origin and leg.destination):
+                continue
+            if hours is not None:
+                first, last = hours
+                hour = leg.departed.hour
+                # "22 to 02" runs over midnight.
+                if not (first <= hour <= last if first <= last else hour >= first or hour <= last):
+                    continue
+            counts[(leg.origin, leg.destination)] += 1
+        return counts, window.meta
+
     async def weekday_hours(self, db, period, filters) -> FigurePage:
         window = await self._window(db, period, filters)
         items = [

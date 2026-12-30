@@ -5,6 +5,7 @@ import { RiDownload2Line } from "@remixicon/react";
 import { Heatmap } from "@/components/charts/Heatmap";
 import { TrendChart } from "@/components/charts/TrendChart";
 import { Page, Section } from "@/components/layout/Page";
+import { RouteMapSection } from "@/components/staff/RouteMapSection";
 import { Change, Loaded, useStatsFilters } from "@/components/staff/stats";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { downloadCsv } from "@/lib/csv";
@@ -82,6 +83,8 @@ function Figures({ query }: { query: StatsQuery }) {
 
   return (
     <>
+      <RouteMapSection query={query} />
+
       <Section title="Top routes" note={<Export path="routes/ranking" query={query} />}>
         <Loaded query={top} empty={(data) => data.items.length === 0}>
           {(data) => (

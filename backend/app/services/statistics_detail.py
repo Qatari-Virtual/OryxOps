@@ -77,6 +77,14 @@ async def airport_weekday(db: AsyncSession, period: ResolvedPeriod, filters: Sta
     return [{"airport": airport, "weekdays": days} for airport, days in busiest]
 
 
+async def route_counts(db: AsyncSession, period: ResolvedPeriod, filters: StatsFilters) -> dict:
+    counts: dict[tuple[str, str], int] = defaultdict(int)
+    for row in await _rows(db, period, filters):
+        if row.fdep and row.farr:
+            counts[(row.fdep, row.farr)] += row.flight_contribution
+    return counts
+
+
 async def route_detail(
     db: AsyncSession, period: ResolvedPeriod, filters: StatsFilters, departure: str, arrival: str
 ) -> dict:
