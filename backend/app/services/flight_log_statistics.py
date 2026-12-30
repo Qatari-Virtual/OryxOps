@@ -33,6 +33,7 @@ from app.services.oryxgate import OryxGateClient, OryxGateError
 from app.services.statistics import (
     FigurePage,
     ResolvedPeriod,
+    StatisticsRangeRefused,
     StatisticsSource,
     StatisticsSourceUnavailable,
     StatsFilters,
@@ -41,9 +42,11 @@ from app.services.statistics import (
 
 #: Hard limit of the data rules, counted from the Infinite Flight fetch.
 MAX_DATA_AGE = timedelta(hours=1)
-#: How long a complete sweep is reused (issue #190: 5 minutes).
+#: How long a reusable sweep is kept (issue #190: 5 minutes).
 CACHE_TTL_SECONDS = 300.0
 _CACHE_MAX_ENTRIES = 4
+#: ``since`` is the start of the previous period; the live log is not read further back.
+MAX_SINCE_DAYS = 180
 
 BLOCK_HOURS_NOTE = (
     "Infinite Flight flight log: real block hours, no VA multiplier. A flight counts "
@@ -52,6 +55,10 @@ BLOCK_HOURS_NOTE = (
 )
 
 _UNAVAILABLE = "The Infinite Flight flight log is unavailable right now. Use source=pireps."
+_TOO_OLD = (
+    f"The Infinite Flight flight log only covers the last {MAX_SINCE_DAYS} days "
+    "(the previous period's start counts). Use source=pireps for older periods."
+)
 
 _monotonic = time.monotonic
 
@@ -73,6 +80,8 @@ class _Snapshot:
 
 # since -> (monotonic deadline, snapshot, eviction timer)
 _cache: dict[str, tuple[float, _Snapshot, asyncio.TimerHandle]] = {}
+# since -> the one fetch in progress; concurrent requests await it instead of fetching again.
+_inflight: dict[str, asyncio.Task] = {}
 
 
 def _evict(since: str) -> None:
@@ -90,6 +99,7 @@ def _evict_expired() -> None:
 def clear_flight_log_cache() -> None:
     for since in list(_cache):
         _evict(since)
+    _inflight.clear()
 
 
 def _store(since: str, snapshot: _Snapshot, ttl: float) -> None:
@@ -101,12 +111,7 @@ def _store(since: str, snapshot: _Snapshot, ttl: float) -> None:
     _cache[since] = (_monotonic() + ttl, snapshot, timer)
 
 
-async def _load_snapshot(client_factory: Any, since: str) -> _Snapshot:
-    _evict_expired()
-    cached = _cache.get(since)
-    if cached is not None:
-        return cached[1]
-
+async def _fetch_snapshot(client_factory: Any, since: str) -> _Snapshot:
     try:
         async with client_factory() as gateway:
             data = await gateway.get_fleet_flights(since)
@@ -124,10 +129,34 @@ async def _load_snapshot(client_factory: Any, since: str) -> _Snapshot:
     remaining = (fetched_at + MAX_DATA_AGE - _utc_now()).total_seconds()
     if remaining <= 0:
         raise StatisticsSourceUnavailable(_UNAVAILABLE)
-    # A partial sweep is not kept, so asking again reads the missing aircraft.
-    if data.complete:
+    # Kept only when nothing but the page limit is missing: a sweep with any other
+    # missing aircraft is not kept, so asking again reads those aircraft.
+    reasons = {missing.reason for missing in data.missing_aircraft}
+    complete = data.complete and not reasons
+    if complete or reasons == {"page_limit"}:
         _store(since, snapshot, min(CACHE_TTL_SECONDS, remaining))
     return snapshot
+
+
+async def _load_snapshot(client_factory: Any, since: str) -> _Snapshot:
+    _evict_expired()
+    cached = _cache.get(since)
+    if cached is not None:
+        return cached[1]
+
+    loop = asyncio.get_running_loop()
+    task = _inflight.get(since)
+    if task is None or task.done() or task.get_loop() is not loop:
+        task = loop.create_task(_fetch_snapshot(client_factory, since))
+        _inflight[since] = task
+
+        def _forget(done: asyncio.Task, key: str = since) -> None:
+            if _inflight.get(key) is done:
+                del _inflight[key]
+
+        task.add_done_callback(_forget)
+    # Shielded: a caller that goes away does not cancel the fetch the others wait for.
+    return await asyncio.shield(task)
 
 
 # ---------------------------------------------------------------------------
@@ -152,7 +181,9 @@ class _Window:
     previous: list[_Leg]
     fleet: list[Any]
     read: set[str]  # registration keys whose log was read
-    partial: set[str]
+    partial: set[str]  # registration keys read only newest-first (page_limit)
+    oldest: dict[str, date]  # registration key -> departure date of the oldest flight returned
+    history_incomplete: bool  # an aircraft was not read or only partly: previous period unknown
     meta: dict[str, Any]
 
 
@@ -219,6 +250,19 @@ def _aircraft_row(aircraft: Any, window: _Window) -> dict[str, Any]:
     }
 
 
+def _known_day(window: _Window, key: str, day: date) -> bool:
+    """False for a partial aircraft's days before the oldest flight the log returned."""
+    if key not in window.partial:
+        return True
+    oldest = window.oldest.get(key)
+    return oldest is not None and day >= oldest
+
+
+def _prev(window: _Window, value: Any) -> Any:
+    """Previous-period figures are null, not zero, while any aircraft's history is missing."""
+    return None if window.history_incomplete else value
+
+
 class FlightLogStatisticsSource(StatisticsSource):
     """Figures calculated on request from OryxGate's fleet flight log."""
 
@@ -262,6 +306,8 @@ class FlightLogStatisticsSource(StatisticsSource):
     async def _window(
         self, db: AsyncSession, period: ResolvedPeriod, filters: StatsFilters
     ) -> _Window:
+        if (_utc_now().date() - period.prev_start).days > MAX_SINCE_DAYS:
+            raise StatisticsRangeRefused(_TOO_OLD)
         snapshot = await _load_snapshot(
             self.client_factory, f"{period.prev_start.isoformat()}T00:00:00Z"
         )
@@ -290,12 +336,27 @@ class FlightLogStatisticsSource(StatisticsSource):
         previous: list[_Leg] = []
         seen: set[str] = set()
         read: set[str] = set()
+        oldest: dict[str, date] = {}
         for entry in data.aircraft:
+            # A null registration matches no fleet aircraft: its legs are unmatched.
             key = _reg_key(entry.registration)
-            read.add(key)
-            aircraft = by_registration.get(key)
+            aircraft = by_registration.get(key) if key else None
+            if key:
+                read.add(key)
+                departures = [
+                    _aware(f.actual_departure_utc).date()
+                    for f in entry.flights
+                    if f.actual_departure_utc is not None
+                ]
+                if departures:
+                    oldest[key] = min(departures)
             for flight in entry.flights:
-                if flight.flight_id in seen or flight.status == "Cancelled":
+                if flight.status == "Cancelled":
+                    continue
+                # A leg that never took off has no id or departure: it is not a flight.
+                if flight.flight_id is None or flight.actual_departure_utc is None:
+                    continue
+                if flight.flight_id in seen:
                     continue
                 seen.add(flight.flight_id)
                 departed = _aware(flight.actual_departure_utc)
@@ -351,6 +412,8 @@ class FlightLogStatisticsSource(StatisticsSource):
                 for missing in data.missing_aircraft
                 if _reg_key(missing.registration) in read
             },
+            oldest=oldest,
+            history_incomplete=bool(data.missing_aircraft),
             meta={
                 "data_starts_on": data.since.date(),
                 "complete": data.complete,
@@ -393,9 +456,9 @@ class FlightLogStatisticsSource(StatisticsSource):
                     "flights": len(legs),
                     "block_hours": _total_hours(legs),
                     "pilots": len(_pilot_ids(legs)),
-                    "prev_flights": len(before),
-                    "prev_block_hours": _total_hours(before),
-                    "prev_pilots": len(_pilot_ids(before)),
+                    "prev_flights": _prev(window, len(before)),
+                    "prev_block_hours": _prev(window, _total_hours(before)),
+                    "prev_pilots": _prev(window, len(_pilot_ids(before))),
                     "scheduled": bool(rows),
                     "codeshare": any(r.codeshare for r in rows),
                     "route_ids": [r.id for r in rows],
@@ -419,8 +482,8 @@ class FlightLogStatisticsSource(StatisticsSource):
                     "block_hours": _total_hours(legs),
                     "pilots": len(_pilot_ids(legs)),
                     "aircraft": len(_by_aircraft(legs)),
-                    "prev_flights": len(before),
-                    "prev_block_hours": _total_hours(before),
+                    "prev_flights": _prev(window, len(before)),
+                    "prev_block_hours": _prev(window, _total_hours(before)),
                 }
             )
         return self._page(window, items, page, page_size)
@@ -466,9 +529,9 @@ class FlightLogStatisticsSource(StatisticsSource):
                     "aircraft_types": len(
                         {leg.aircraft.aircraft_type_id for leg, _ in flown if leg.aircraft is not None}
                     ),
-                    "prev_flights": len(before),
-                    "prev_block_hours": _hours(sum(s for _, s in before)),
-                    "newly_active": not before,
+                    "prev_flights": _prev(window, len(before)),
+                    "prev_block_hours": _prev(window, _hours(sum(s for _, s in before))),
+                    "newly_active": _prev(window, not before),
                 }
             )
         metric = {"hours": "block_hours"}.get(order_by, order_by)
@@ -492,24 +555,41 @@ class FlightLogStatisticsSource(StatisticsSource):
         for aircraft in window.fleet:
             item = _aircraft_row(aircraft, window)
             if item["data_read"]:
+                key = _reg_key(aircraft.registration)
                 legs, before = current.get(aircraft.id, []), previous.get(aircraft.id, [])
-                days_flown = len(_by_day(legs))
+                if _known_day(window, key, period.start):
+                    days_flown = len(_by_day(legs))
+                    item.update(
+                        flights=len(legs),
+                        block_hours=_total_hours(legs),
+                        pilots=len(_pilot_ids(legs)),
+                        days_flown=days_flown,
+                        # Unknown when older flights were not read.
+                        days_idle=None if item["partial"] else period.length_days - days_flown,
+                    )
+                else:
+                    # Partial, and the log stopped before the period started: unknown, not zero.
+                    item.update(
+                        flights=None, block_hours=None, pilots=None, days_flown=None, days_idle=None
+                    )
                 item.update(
-                    flights=len(legs),
-                    block_hours=_total_hours(legs),
-                    pilots=len(_pilot_ids(legs)),
-                    days_flown=days_flown,
-                    # Unknown when older flights were not read.
-                    days_idle=None if item["partial"] else period.length_days - days_flown,
-                    prev_flights=len(before),
-                    prev_block_hours=_total_hours(before),
+                    prev_flights=_prev(window, len(before)),
+                    prev_block_hours=_prev(window, _total_hours(before)),
                 )
             items.append(item)
         if order_by == "registration":
             items.sort(key=lambda i: (i["registration"], i["aircraft_id"]))
         else:
             metric = {"hours": "block_hours", "flights": "flights"}[order_by]
-            items.sort(key=lambda i: (not i["data_read"], -i.get(metric, 0), i["aircraft_id"]))
+            # Unknown figures (null) sort after known ones.
+            items.sort(
+                key=lambda i: (
+                    not i["data_read"],
+                    i.get(metric) is None,
+                    -(i.get(metric) or 0),
+                    i["aircraft_id"],
+                )
+            )
         return self._page(window, items, page, page_size, _unmatched_airframes(window.legs))
 
     async def aircraft_by_day(self, db, period, filters, *, page, page_size) -> FigurePage:
@@ -519,14 +599,15 @@ class FlightLogStatisticsSource(StatisticsSource):
         for aircraft in sorted(window.fleet, key=lambda a: (a.registration, a.id)):
             item = _aircraft_row(aircraft, window)
             if item["data_read"]:
+                key = _reg_key(aircraft.registration)
                 by_day = _by_day(current.get(aircraft.id, []))
                 item["days"] = [
                     {
                         "date": day,
-                        "flights": len(by_day.get(day, [])),
-                        "block_hours": _total_hours(by_day.get(day, [])),
+                        "flights": len(by_day.get(day, [])) if known else None,
+                        "block_hours": _total_hours(by_day.get(day, [])) if known else None,
                     }
-                    for day in _days(period)
+                    for day, known in ((day, _known_day(window, key, day)) for day in _days(period))
                 ]
             items.append(item)
         return self._page(window, items, page, page_size, _unmatched_airframes(window.legs))
@@ -551,6 +632,9 @@ class FlightLogStatisticsSource(StatisticsSource):
                 for kind, moment in (("departures", leg.departed), ("arrivals", leg.arrived)):
                     if moment is not None:
                         items[moment.weekday() * 24 + moment.hour][prefix + kind] += 1
+        if window.history_incomplete:
+            for item in items:
+                item["prev_departures"] = item["prev_arrivals"] = None
         return self._page(window, items, 1, len(items))
 
 

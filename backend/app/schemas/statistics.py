@@ -152,9 +152,10 @@ class FlightLogRouteRankingItem(BaseModel):
     flights: int
     block_hours: float
     pilots: int
-    prev_flights: int
-    prev_block_hours: float
-    prev_pilots: int
+    #: null when the previous period was not fully read (see docs/staff-statistics-spec.md §8.4)
+    prev_flights: int | None = None
+    prev_block_hours: float | None = None
+    prev_pilots: int | None = None
     scheduled: bool
     codeshare: bool
     route_ids: list[int]
@@ -171,8 +172,8 @@ class FlightLogDayItem(BaseModel):
     block_hours: float
     pilots: int
     aircraft: int
-    prev_flights: int
-    prev_block_hours: float
+    prev_flights: int | None = None
+    prev_block_hours: float | None = None
 
 
 class FlightLogFlightsPerDayEnvelope(FlightLogEnvelopeBase):
@@ -187,9 +188,9 @@ class FlightLogLeaderboardItem(BaseModel):
     block_hours: float
     routes: int
     aircraft_types: int
-    prev_flights: int
-    prev_block_hours: float
-    newly_active: bool
+    prev_flights: int | None = None
+    prev_block_hours: float | None = None
+    newly_active: bool | None = None  # null when the previous period was not fully read
 
 
 class FlightLogUnmatched(BaseModel):
@@ -235,8 +236,8 @@ class FlightLogUtilisationEnvelope(FlightLogEnvelopeBase):
 
 class FlightLogAircraftDay(BaseModel):
     date: date
-    flights: int
-    block_hours: float
+    flights: int | None = None  # null before the oldest flight read for a partial aircraft
+    block_hours: float | None = None
 
 
 class FlightLogAircraftByDayItem(FlightLogAircraftBase):
@@ -253,8 +254,8 @@ class FlightLogWeekdayHourItem(BaseModel):
     hour: int  # UTC
     departures: int
     arrivals: int
-    prev_departures: int
-    prev_arrivals: int
+    prev_departures: int | None = None
+    prev_arrivals: int | None = None
 
 
 class FlightLogWeekdayHoursEnvelope(FlightLogEnvelopeBase):

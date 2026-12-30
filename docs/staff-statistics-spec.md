@@ -341,9 +341,14 @@ Gateway contract: OryxGate `docs/api-spec.md`, `GET /api/v1/fleet/flights?since=
 - Flight-log data and every figure calculated from it are never written to a database, file, export
   or log. No CSV. No background jobs. Flight-log values are never put into SQL, and pilot usernames
   are not read at all.
-- The only cache is the parsed sweep, in memory: complete sweeps only, for 5 minutes, and never past
-  `oldest_fetched_at + 1 hour`. A timer removes the entry at that moment. Data already an hour old
+- The only cache is the parsed sweep, in memory: complete sweeps, and sweeps whose only missing
+  reason is `page_limit`, kept for 5 minutes and never past `oldest_fetched_at + 1 hour`. A timer
+  removes the entry at that moment. Any other partial sweep is not kept. Data already an hour old
   is refused (`503`).
+- Concurrent requests for the same `since` share one fetch in progress: they await it instead of
+  each downloading the sweep. The shared fetch is not cancelled when one caller goes away.
+- `since` (the start of the previous period) may be at most 180 days before today (UTC). Older
+  windows answer `400` pointing to `source=pireps`, before any fetch.
 - Responses carry `Cache-Control: no-store`, `fetched_at` and `expires_at` (`fetched_at` + 1 hour);
   clients must drop the figures at `expires_at`.
 
@@ -361,6 +366,11 @@ Gateway contract: OryxGate `docs/api-spec.md`, `GET /api/v1/fleet/flights?since=
 `routes/gaps` is not available (`400`): whether a route was ever flown cannot be read from a window
 of the live fleet's log.
 
+Null figures (response contract, see §8.4): `prev_*` and `newly_active` are `null` when the previous
+period is not fully read; `flights`, `block_hours`, `pilots`, `days_flown`, `days_idle` of a partial
+aircraft are `null` when its log stopped before the period started; a `days` entry of a partial
+aircraft is `null` for dates before the oldest flight its log returned.
+
 ### 8.3 Counting
 
 - A leg is one flight (`flight_id`); it counts in the period of its **departure** date (UTC), both
@@ -368,7 +378,9 @@ of the live fleet's log.
 - Hours are block hours (`flight_time_minutes`; per pilot, their control time).
 - Fleet aircraft are matched to `live_aircraft` by registration (hyphens ignored). Flights of other
   airframes count in route, day and pilot figures, and are reported as `unmatched` on the aircraft
-  figures.
+  figures. A null registration matches no aircraft: its flights are `unmatched`.
+- A leg with no `flight_id` or no `actual_departure_utc` never took off and is not a flight; it is
+  skipped after the `Cancelled` check. Such legs do not fail the figures.
 - Filters as §3, applied to the leg: aircraft type is the matched airframe's type; cargo is a
   callsign starting `QC` or `QTR8` (§1.5); codeshare is the city pair rule (§1.6).
 
@@ -378,6 +390,12 @@ of the live fleet's log.
   `data_starts_on` is the date of `since`.
 - An aircraft that was not read has `data_read: false` and `null` figures, never zero.
 - A `page_limit` aircraft is in both gateway lists: its flights count once, it is marked
-  `partial: true`, its figures are lower bounds and `days_idle` is `null`.
+  `partial: true`, its figures are lower bounds and `days_idle` is `null`. When the oldest flight its
+  log returned departs after the period start, its current-period figures (`flights`,
+  `block_hours`, `pilots`, `days_flown`, `days_idle`) are `null`, not zero; in `aircraft/by-day` its
+  days before that oldest flight are `null`.
+- History incomplete (any `missing_aircraft` entry, whatever the reason): the previous period is not
+  fully known, so every `prev_*` figure and `newly_active` is `null`, never `0` or `true`. Current
+  period figures of complete aircraft are unaffected.
 - Gateway unreachable or failing: `503`; use `source=pireps`. Long periods are better served by
   PIREPs.

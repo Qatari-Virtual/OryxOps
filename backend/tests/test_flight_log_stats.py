@@ -334,6 +334,9 @@ class CacheTests(FlightLogBase):
 
     def test_partial_sweep_is_not_cached(self):
         self.sweep["complete"] = False
+        self.sweep["missing_aircraft"] = [
+            {"aircraft_id": "if-A7-APC", "registration": "A7-APC", "reason": "rate_limited"}
+        ]
         self.body("/flights-per-day")
         self.body("/flights-per-day")
         self.assertEqual(len(self.requests), 2)
@@ -347,6 +350,143 @@ class CacheTests(FlightLogBase):
             self.assertNotIn("x", flight_log._cache)
 
         asyncio.run(scenario())
+
+
+    def test_page_limit_only_sweep_is_cached_within_one_hour_of_fetch(self):
+        self.sweep["complete"] = False
+        self.sweep["oldest_fetched_at"] = "2026-12-30T11:11:00Z"  # 59 minutes old
+        self.sweep["missing_aircraft"] = [
+            {"aircraft_id": "if-A7-APA", "registration": "A7-APA", "reason": "page_limit"}
+        ]
+        self.body("/flights-per-day")
+        self.body("/aircraft/utilisation")
+        self.assertEqual(len(self.requests), 1)
+        ((deadline, _, _),) = flight_log._cache.values()
+        self.assertEqual(deadline - self.clock[0], 60)
+        self.clock[0] += 61
+        self.body("/flights-per-day")
+        self.assertEqual(len(self.requests), 2)
+
+    def test_concurrent_requests_share_one_fetch(self):
+        self.sweep["complete"] = False  # not cached: only the in-flight share can stop a second fetch
+        self.sweep["missing_aircraft"] = [
+            {"aircraft_id": "if-A7-APC", "registration": "A7-APC", "reason": "rate_limited"}
+        ]
+
+        async def slow_handle(request: httpx.Request) -> httpx.Response:
+            self.requests.append(request)
+            await asyncio.sleep(0.01)
+            return httpx.Response(200, json={"success": True, "data": self.sweep})
+
+        def factory() -> OryxGateClient:
+            return OryxGateClient(
+                base_url="http://gate.test/api/v1",
+                api_token="token",
+                http_client=httpx.AsyncClient(transport=httpx.MockTransport(slow_handle)),
+            )
+
+        async def scenario():
+            since = "2026-11-23T00:00:00Z"
+            return await asyncio.gather(*(flight_log._load_snapshot(factory, since) for _ in range(5)))
+
+        snapshots = asyncio.run(scenario())
+        self.assertEqual(len(self.requests), 1)
+        self.assertEqual(len({id(snapshot) for snapshot in snapshots}), 1)
+        self.assertEqual(flight_log._cache, {})
+
+
+class RangeTests(FlightLogBase):
+    def get_range(self, path, start, end):
+        return self.get(path, **{"from": start, "to": end})
+
+    def test_since_older_than_180_days_is_refused_before_any_fetch(self):
+        # since = start of the previous period = 2026-07-01: 182 days before NOW.
+        response = self.get_range("/flights-per-day", "2026-07-09", "2026-07-15")
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("source=pireps", response.json()["detail"])
+        self.assertEqual(self.requests, [])
+
+    def test_since_exactly_180_days_back_is_accepted(self):
+        response = self.get_range("/flights-per-day", "2026-07-10", "2026-07-16")
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(self.requests[0].url.params["since"], "2026-07-03T00:00:00Z")
+
+
+class NullableGatewayTests(FlightLogBase):
+    def test_legs_that_never_took_off_and_null_registrations_do_not_fail_the_figures(self):
+        never_took_off = {
+            "flight_id": None, "registration": "A7-APA", "callsign": None,
+            "origin_icao": "OTHH", "destination_icao": "EGLL",
+            "actual_departure_utc": None, "actual_arrival_utc": None, "status": "Active",
+            "flight_time_minutes": None, "crew": [], "pilot_flight_times": [],
+        }
+        no_departure = dict(never_took_off, flight_id="f9")
+        self.sweep["aircraft"][0]["flights"] += [never_took_off, no_departure]
+        self.sweep["aircraft"].append(
+            {
+                "aircraft_id": "if-unknown", "registration": None, "count": 1,
+                "fetched_at": FETCHED,
+                "flights": [leg("f8", "OTHH", "OMDB", "2026-12-10T05:00:00", 60, [(OFFICER, 3600)])],
+            }
+        )
+        response = self.get("/flights-per-day", page_size=100)
+        self.assertEqual(response.status_code, 200, response.text)
+        days = {item["date"]: item for item in response.json()["items"]}
+        self.assertEqual(days["2026-12-07"]["flights"], 2)  # the two legs that took off, unchanged
+        body = self.body("/aircraft/utilisation")
+        apa = {i["registration"]: i for i in body["items"]}["A7-APA"]
+        self.assertEqual((apa["flights"], apa["block_hours"]), (2, 8.0))
+        # The null-registration airframe is unmatched, not an error.
+        self.assertEqual(body["unmatched"], {"flights": 2, "block_hours": 2.0})
+
+
+class HistoryTests(FlightLogBase):
+    def incomplete(self):
+        self.sweep["complete"] = False
+        self.sweep["missing_aircraft"] = [
+            {"aircraft_id": "if-A7-APC", "registration": "A7-APC", "reason": "rate_limited"}
+        ]
+
+    def test_incomplete_history_gives_null_prev_and_newly_active(self):
+        self.incomplete()
+        leaderboard = self.body("/pilots/leaderboard")["items"]
+        self.assertTrue(all(i["prev_flights"] is None and i["prev_block_hours"] is None for i in leaderboard))
+        self.assertTrue(all(i["newly_active"] is None for i in leaderboard))
+        self.assertTrue(all(i["prev_flights"] is None for i in self.body("/routes/ranking")["items"]))
+        days = self.body("/flights-per-day", page_size=100)["items"]
+        self.assertTrue(all(d["prev_flights"] is None and d["prev_block_hours"] is None for d in days))
+        weekday = self.body("/weekday-hours")["items"]
+        self.assertTrue(all(c["prev_departures"] is None and c["prev_arrivals"] is None for c in weekday))
+        apa = {i["registration"]: i for i in self.body("/aircraft/utilisation")["items"]}["A7-APA"]
+        self.assertIsNone(apa["prev_flights"])
+        self.assertEqual(apa["flights"], 2)  # the current period is read in full
+
+    def test_complete_history_keeps_zero_and_true(self):
+        leaderboard = self.body("/pilots/leaderboard")["items"]
+        officer = next(i for i in leaderboard if i["pilot_id"] == 3)
+        self.assertIs(officer["newly_active"], True)
+
+    def test_partial_aircraft_not_reaching_the_period_has_null_figures(self):
+        # Only the newest flights were read: the oldest returned one departs on 2026-12-08,
+        # after the period start (2026-12-07), so the first day is unknown, not zero.
+        self.sweep["aircraft"][0]["flights"] = [
+            f for f in self.sweep["aircraft"][0]["flights"] if f["flight_id"] in ("f2", "f3")
+        ]
+        self.sweep["complete"] = False
+        self.sweep["missing_aircraft"] = [
+            {"aircraft_id": "if-A7-APA", "registration": "A7-APA", "reason": "page_limit"}
+        ]
+        apa = {i["registration"]: i for i in self.body("/aircraft/utilisation")["items"]}["A7-APA"]
+        self.assertTrue(apa["partial"])
+        self.assertEqual(
+            (apa["flights"], apa["block_hours"], apa["pilots"], apa["days_flown"], apa["days_idle"]),
+            (None, None, None, None, None),
+        )
+        days = {
+            i["registration"]: i for i in self.body("/aircraft/by-day")["items"]
+        }["A7-APA"]["days"]
+        self.assertEqual(days[0], {"date": "2026-12-07", "flights": None, "block_hours": None})
+        self.assertEqual(days[1], {"date": "2026-12-08", "flights": 1, "block_hours": 2.0})
 
 
 class ClientTests(FlightLogBase):

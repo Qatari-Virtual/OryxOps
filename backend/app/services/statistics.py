@@ -84,6 +84,10 @@ class StatisticsSourceUnavailable(LookupError):
     """Raised when a source cannot be read right now (Infinite Flight, OryxGate)."""
 
 
+class StatisticsRangeRefused(ValueError):
+    """Raised when a source refuses a period it does not serve (answers 400)."""
+
+
 # ---------------------------------------------------------------------------
 # Periods (UTC, weeks start Monday)
 # ---------------------------------------------------------------------------

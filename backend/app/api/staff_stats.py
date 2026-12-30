@@ -40,6 +40,7 @@ from app.services.statistics import (
     FigurePage,
     ResolvedPeriod,
     StatsFilters,
+    StatisticsRangeRefused,
     StatisticsSourceUnavailable,
     UnknownStatisticsSource,
     get_statistics_source,
@@ -299,6 +300,8 @@ async def _calculate(figure_call):
         return await figure_call
     except StatisticsSourceUnavailable as exc:
         raise HTTPException(503, str(exc)) from exc
+    except StatisticsRangeRefused as exc:
+        raise HTTPException(400, str(exc)) from exc
 
 
 @router.get("/routes/ranking", response_model=RouteRankingEnvelope)

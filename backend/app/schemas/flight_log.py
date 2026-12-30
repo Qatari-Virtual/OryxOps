@@ -21,11 +21,12 @@ class FlightLogPilotTime(BaseModel):
 
 
 class FlightLogFlight(BaseModel):
-    flight_id: str
+    # Null for a leg that never took off (the gateway sends it that way).
+    flight_id: str | None = None
     callsign: str | None = None
     origin_icao: str | None = None
     destination_icao: str | None = None
-    actual_departure_utc: datetime
+    actual_departure_utc: datetime | None = None
     actual_arrival_utc: datetime | None = None
     status: str | None = None
     flight_time_minutes: float | None = None
@@ -35,7 +36,8 @@ class FlightLogFlight(BaseModel):
 
 class FleetLogAircraft(BaseModel):
     aircraft_id: str
-    registration: str
+    # Null is possible; such an airframe matches no fleet aircraft.
+    registration: str | None = None
     fetched_at: datetime
     flights: list[FlightLogFlight] = []
 
