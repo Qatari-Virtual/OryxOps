@@ -148,6 +148,11 @@ class OrganizationScheduleData(OryxGateModel):
     is_assigned: bool | None = None
     crew: list[ScheduleCrewData] = Field(default_factory=list)
     sequence: int | None = None
+    # OryxGate #107 (not yet released): only timed schedules carry these.
+    # Older gateways never send them, so they stay optional here.
+    is_timeless: bool | None = None
+    scheduled_departure_utc: str | None = None
+    scheduled_arrival_utc: str | None = None
 
 
 class FleetSchedulesData(OryxGateModel):

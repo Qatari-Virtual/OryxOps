@@ -25,6 +25,7 @@ import AircraftDetail from "./pages/AircraftDetail";
 import LiveTracker from "./pages/LiveTracker";
 import Transfers from "./pages/Transfers";
 import Admin from "./pages/Admin";
+import OperationsBoard from "./pages/staff/OperationsBoard";
 import CargoAdmin from "./pages/cargo/CargoAdmin";
 import CargoFlight, { CargoDispatchRedirect } from "./pages/cargo/CargoFlight";
 import CargoFleet from "./pages/cargo/CargoFleet";
@@ -215,6 +216,7 @@ export default function App() {
           <Route path="/admin" element={<AdminRoute><Admin /></AdminRoute>} />
           <Route path="/admin/infinite-flight" element={<Navigate to="/admin/settings" replace />} />
           <Route path="/admin/track" element={<StaffRoute><LiveTracker /></StaffRoute>} />
+          <Route path="/staff/ops" element={<StaffRoute><OperationsBoard /></StaffRoute>} />
           <Route path="/admin/pilots" element={<AdminRoute><AdminPilots /></AdminRoute>} />
           <Route path="/admin/crew-roster" element={<Navigate to="/admin/pilots" replace />} />
           <Route path="/admin/aircraft" element={<AdminRoute><AdminAircraft /></AdminRoute>} />
