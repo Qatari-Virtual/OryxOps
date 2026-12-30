@@ -246,6 +246,23 @@ class LiveFleetTests(unittest.TestCase):
         self.assertEqual(fleet["A7-ALC"]["position"], "unknown")
         self.assertIsNone(fleet["A7-ALC"]["airport"])
 
+    def test_a_hangared_aircraft_without_a_position_is_at_its_next_departure(self):
+        response, _ = get_live(
+            [
+                aircraft("A7-ALC", telemetry=None, is_hangared=True, next_departure_icao="LOWW"),
+                aircraft("A7-ALD", telemetry=None, is_hangared=True),
+            ]
+        )
+
+        fleet = by_registration(response)
+        alc = fleet["A7-ALC"]
+        self.assertEqual((alc["airport"]["code"], alc["position"]), ("LOWW", "away"))
+        self.assertAlmostEqual(alc["latitude"], VIENNA.latitude, delta=0.2)
+        self.assertAlmostEqual(alc["longitude"], VIENNA.longitude, delta=0.2)
+        self.assertTrue(alc["is_hangared"])
+        self.assertIsNone(fleet["A7-ALD"]["airport"])
+        self.assertTrue(fleet["A7-ALD"]["is_hangared"])
+
     def test_flying_position_follows_the_current_flight(self):
         flights = [
             schedule("QR1", "A7-OUT", "OTHH", "LOWW", 1, crew=["a"]),

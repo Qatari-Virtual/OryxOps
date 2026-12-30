@@ -52,6 +52,9 @@ class LiveAircraft(OryxGateModel):
     is_stopped: bool | None = None
     is_actively_flying: bool | None = None
     on_ground_since: str | None = None
+    is_hangared: bool | None = None
+    # Where a hangared aircraft's next flight leaves from
+    next_departure_icao: str | None = None
     telemetry: TelemetryData | None = None
     multiplayer: MultiplayerData | None = None
     pilot: PilotData | None = None

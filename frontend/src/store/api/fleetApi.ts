@@ -154,6 +154,7 @@ export interface FleetAircraft {
   altitude?: number | null;
   groundSpeed?: number | null;
   heading?: number | null;
+  isHangared?: boolean;
   groundSince: string | null;
   stoppedSince: string | null;
   claimedSince: string | null;
@@ -183,6 +184,7 @@ interface LiveFleetResponse {
     altitude?: number | null;
     ground_speed?: number | null;
     heading?: number | null;
+    is_hangared?: boolean;
     ground_since?: string | null;
     stopped_since?: string | null;
     claimed_since?: string | null;
@@ -219,6 +221,7 @@ function toLiveFleet({ aircraft }: LiveFleetResponse): FleetAircraft[] {
     altitude: item.altitude ?? null,
     groundSpeed: item.ground_speed ?? null,
     heading: item.heading ?? null,
+    isHangared: item.is_hangared ?? false,
     groundSince: item.ground_since ?? null,
     stoppedSince: item.stopped_since ?? null,
     claimedSince: item.claimed_since ?? null,

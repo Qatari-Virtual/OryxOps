@@ -170,7 +170,8 @@ function groupByType(items: FleetAircraft[]): [string, FleetAircraft[]][] {
 
 function where(item: FleetAircraft): string {
   if (item.state === "ground") {
-    return item.airport ? [item.airport.code, item.airport.city].filter(Boolean).join(" ") : "Location unknown";
+    if (item.airport) return [item.airport.code, item.airport.city].filter(Boolean).join(" ");
+    return item.isHangared ? "Virtual hangar" : "Location unknown";
   }
   const flight = item.flights.find((option) => option.current);
   return flight ? `${flight.departure} to ${flight.arrival}` : "Location unknown";
