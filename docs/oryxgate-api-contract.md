@@ -384,6 +384,26 @@ Releases an active aircraft claim / unassigns crew from the IF v3 schedule.
 
 ---
 
+#### `GET /api/v1/fleet/aircraft/{registration_or_id}/flights`
+Recent flights of one aircraft, whoever flew them. **Not live yet** (OryxGate#85).
+- `data`: `aircraft_id`, `registration`, `count`, `flights[]` (Infinite Flight v3 objects, unchanged). `404` for an unknown aircraft.
+
+#### Monitors and alerts
+**Not live yet** (OryxGate#89). OryxGate owns the takeoff timers, stopped flights and route availability. This is what `OryxGateClient` sends and expects; compare it with OryxGate's specification before the first use.
+
+| Endpoint | Sent | `data` |
+| :--- | :--- | :--- |
+| `GET /api/v1/monitors` | `monitor_type` (`takeoff`, `stopped`), `lifecycle`, `limit` (100) | `count`, `monitors[]` |
+| `GET /api/v1/monitors/{schedule_id}` | | monitor |
+| `POST /api/v1/monitors/{schedule_id}/claim` | `pilot_if_user_id` | monitor |
+| `POST /api/v1/monitors/{schedule_id}/release` | `reason` (optional) | monitor |
+| `POST /api/v1/monitors/{schedule_id}/ack` | `warning_sent_at`, `warning_attempts`, `alert_channel_id`, `alert_message_id` (only those set) | monitor |
+| `GET /api/v1/alerts` | `needs_route_alert` (optional) | `count`, `alerts[]` |
+
+- **Monitor:** `schedule_id`, `monitor_type`, `aircraft_id`, `registration`, `lifecycle` (`monitoring`, `warned`, `claimed`, `unassigned`, `resolved`), `timer_started_at`, `parked_icao`, `limit_hours`, `warning_sent_at`, `warning_attempts`, `claim_user_id`, `alert_channel_id`, `alert_message_id`, `updated_at`.
+- **Alert:** `aircraft_id`, `registration`, `status_text`, `has_active_routes`, `route_alert_sent`, `updated_at`.
+- **Errors:** `404` for an unknown schedule, `409` when a claim conflicts.
+
 ### 3.3. Flights & Routes
 
 #### `GET /api/v1/flights/{flight_id}/route`
