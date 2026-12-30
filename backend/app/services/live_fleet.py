@@ -96,6 +96,7 @@ class FleetAircraftOut(BaseModel):
     ground_speed: float | None = None
     heading: float | None = None
     # Parked aircraft only
+    is_hangared: bool = False
     airport: AirportOut | None = None
     ground_since: str | None = None
     stopped_since: str | None = None
@@ -371,6 +372,15 @@ async def get_live_fleet_overview(
             if state == "ground" and telemetry
             else None
         )
+        latitude = telemetry.latitude if telemetry else None
+        longitude = telemetry.longitude if telemetry else None
+        # A hangared aircraft without a position is where OryxGate says its next flight leaves from.
+        if state == "ground" and (latitude is None or longitude is None):
+            code = ac.next_departure_icao
+            if point := _point(code):
+                longitude, latitude = point
+                city, country = _place(code)
+                airport = AirportOut(code=code, city=city, country=country)
         ground_since = ac.on_ground_since if state == "ground" else None
 
         claimed_since = deadline = None
@@ -415,12 +425,13 @@ async def get_live_fleet_overview(
                 category=classify_aircraft_category(icao, name, livery),
                 state=state,
                 position=_position(state, registration, airport, current),
-                latitude=telemetry.latitude if telemetry else None,
-                longitude=telemetry.longitude if telemetry else None,
+                latitude=latitude,
+                longitude=longitude,
                 altitude=telemetry.altitude if telemetry else None,
                 ground_speed=telemetry.ground_speed if telemetry else None,
                 heading=telemetry.heading if telemetry else None,
                 airport=airport,
+                is_hangared=bool(ac.is_hangared),
                 ground_since=ground_since,
                 stopped_since=held.stopped_since if held else None,
                 claimed_since=claimed_since,

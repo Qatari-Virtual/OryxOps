@@ -296,7 +296,7 @@ When the UI component design system and showcase page are fully established and 
 
 `GET /api/v1/fleet/live` lists every airframe (retired ones left out). Live Fleet shows them all, view only; Available Fleet shows those with `trips`.
 
-- **Live state and schedules** come from OryxGate (`/fleet/live`, `/fleet/stopped`, `/fleet/schedules`). The airport of a parked aircraft is the nearest airport (within 10 km) to its last position.
+- **Live state and schedules** come from OryxGate (`/fleet/live`, `/fleet/stopped`, `/fleet/schedules`). The airport of a parked aircraft is the nearest airport (within 10 km) to its last position. A hangared aircraft (`is_hangared`) may have no position (`telemetry: null`); it is then at OryxGate's `next_departure_icao`, where its next flight leaves from, so waiting aircraft stay on the Fleet Tracker. With neither, pages say `Virtual hangar` and it is not on the map.
 - **Position:** on the ground it is `hub` or `away`; in the air `inbound` when the current flight ends at its hub, `outbound` when it starts there, else `enroute`. Hubs are per registration, as in Oryxie.
 - **Time on the ground:** OryxGate `on_ground_since`.
 - **Claim not yet flown:** read from `if_ground_takeoff_monitor_state`, which Oryxie's takeoff window monitor writes for every parked aircraft with a crew (6 h at a hub, 12 h elsewhere). As in Oryxie, the window starts at the later of `assigned_since` and `on_ground_since`. No row (the monitor has not seen it yet) means no time is shown. This page only reads the table.

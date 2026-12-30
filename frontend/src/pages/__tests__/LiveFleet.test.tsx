@@ -74,6 +74,7 @@ const FLEET = [
   plane("A7-ALB", { position: "away", airport: { code: "LOWW", city: "Vienna", country: "AT" }, ground_since: ago(50) }),
   plane("A7-UNK", { aircraft_icao: null, aircraft_name: null, manufacturer: null }),
 ];
+const HANGARED = plane("A7-HGR", { airport: null, position: "unknown", is_hangared: true });
 
 function mockBackend({ fleet = FLEET as unknown[], status = 200 } = {}) {
   vi.stubGlobal(
@@ -113,6 +114,12 @@ function pick(filter: string, option: string) {
 }
 
 describe("Live Fleet", () => {
+  it("says a hangared aircraft without an airport is in the virtual hangar", async () => {
+    mockBackend({ fleet: [HANGARED] });
+    renderPage();
+    expect(await panel("A7-HGR")).toHaveTextContent("Virtual hangar");
+  });
+
   beforeAll(() => {
     // Radix Select needs these, and jsdom has neither.
     window.HTMLElement.prototype.scrollIntoView = vi.fn();

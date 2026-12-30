@@ -185,7 +185,7 @@ export function spots(fleet: FleetAircraft[]): Spot[] {
 }
 
 export function route(item: FleetAircraft): string {
-  if (item.state === "ground") return item.airport?.code ?? "Location unknown";
+  if (item.state === "ground") return item.airport?.code ?? (item.isHangared ? "Virtual hangar" : "Location unknown");
   const flight = item.flights.find((option) => option.current);
   return flight ? `${flight.departure} to ${flight.arrival}` : "In the air";
 }
