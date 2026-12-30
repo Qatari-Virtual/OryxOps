@@ -88,7 +88,8 @@ function formatDispatchError(error: unknown, fallback: string): string {
 function formatClaimCountdown(iso: string | null, status: string): string {
   if (status === "IN_FLIGHT") return "In Flight";
   if (!iso) return "Unclaimed";
-  const diffMs = new Date(iso).getTime() - Date.now();
+  const normalized = /(?:Z|[+-]\d{2}:?\d{2})$/i.test(iso) ? iso : `${iso}Z`;
+  const diffMs = new Date(normalized).getTime() - Date.now();
   if (diffMs <= 0) return "Expired";
   const totalMins = Math.floor(diffMs / 60000);
   const hours = Math.floor(totalMins / 60);

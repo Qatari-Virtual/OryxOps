@@ -7,9 +7,8 @@ from urllib.parse import urlencode
 
 from app.services.cargo_packing import kg_to_lbs
 
-# SimBrief uses B77L for the Boeing 777F freighter airframe
+# SimBrief has a dedicated B77F freighter profile (do not rewrite to B77L passenger LR)
 _SIMBRIEF_AIRCRAFT_MAP: dict[str, str] = {
-    "B77F": "B77L",
     "B787": "B788",
 }
 

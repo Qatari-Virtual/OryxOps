@@ -60,7 +60,8 @@ function stateOf(frame: CargoFleetOut): State | null {
 
 function formatClaimExpiry(iso: string | null): string | null {
   if (!iso) return null;
-  const diffMs = new Date(iso).getTime() - Date.now();
+  const normalized = /(?:Z|[+-]\d{2}:?\d{2})$/i.test(iso) ? iso : `${iso}Z`;
+  const diffMs = new Date(normalized).getTime() - Date.now();
   if (diffMs <= 0) return "Expired";
   const mins = Math.floor(diffMs / 60000);
   const h = Math.floor(mins / 60);

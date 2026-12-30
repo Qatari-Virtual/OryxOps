@@ -10,7 +10,7 @@
 ## Tables Checklist
 1. `cargo_v2_airports` — **LOCKED**
 2. `cargo_v2_aircraft_profiles` — **LOCKED**
-3. `cargo_v2_fleet` — **LOCKED**
+3. `cargo_v2_fleet` — **LOCKED** *(seeded with 31 real Qatar Airways Cargo B777Fs: `1 LIVE` `A7-BFA` + `30 VIRTUAL` `A7-BFB`–`A7-BFZ`, `A7-BTA`–`A7-BTD`, `A7-BTL`)*
 4. `cargo_v2_product_tiers` — **LOCKED**
 5. `cargo_v2_pallets` — **LOCKED**
 6. `cargo_v2_manifests` — **LOCKED**

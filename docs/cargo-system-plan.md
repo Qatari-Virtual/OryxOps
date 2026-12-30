@@ -22,26 +22,16 @@
 ![Qatar Airways Cargo VA — Interactive Loading Dispatch Concept](assets/cargo-loading-dispatch-mockup.png)
 *Concept mockup: Dragging an individual pallet (`Qrlive1000001`) from the airport warehouse into a B77F Main Deck slot, with live payload tracking, deck rules, and Pallet Inspector.*
 
-1. **Global Warehouse Preview (Optional Planning Step):**  
-   A pilot can open the Global Warehouse page to browse open pallets across **all** airports (with full filters for origin, destination, tier, deck rule, priority, DG, distance, expiry).  
-   - Pilots can **reserve** pallets ahead of time: **max 60 pallets per pilot**, held for **up to 7 days**.
-2. **Pick a Ready Aircraft:**  
-   The pilot opens the Cargo site and sees which B77F frames are **ready to fly and unclaimed** (plus where each plane is parked).
-3. **Open the Aircraft Dashboard:**  
-   Tapping an aircraft claims it and opens its dashboard with:
-   - **Warehouse Layout** — individual pallets available at that airport (plus the pilot's reserved pallets there).
-   - **Aircraft Deck Layout** — the **B77F** deck slots (`27` Main Deck + `10` Lower Deck).
-4. **Drag & Drop Individual Pallets:**  
-   Because every pallet has its own ID, a pilot can take **only what they want** (for example, **3 out of 6** `Qrlive` pallets — the other 3 stay `OPEN` in the warehouse!). Pallets can have **different final destinations** on the same plane.
-5. **Get the Written Manifest:**  
-   Once loaded, the system produces a written **Manifest / Loadsheet** and **NOTOC** (listing special/hazardous loads and their deck slots).
-6. **Form the Route:**  
-   The pilot goes through route selection and a **new flight route is created** from the plane's current airport to the chosen destination.
-7. **Fly, Land & Drop Off:**  
-   The pilot flies the leg (takeoff → land). Landing rate (`fpm`) is checked via API (**OryxGate**). On arrival, the pilot drops cargo off and the plane is ready at its new airport for the next leg.
-8. **Leg Sharing & Crew Rules:**  
-   - **`LIVE` Mode (Single Leg):** **2 pilots CAN be assigned to one leg** — one pilot handles **takeoff** (`departure_pilot_id`) and another handles **landing** (`arrival_pilot_id`), matching how IF Live works.
-   - **`VIRTUAL` Mode (Single Leg):** **1 pilot per leg only** (cannot split takeoff & landing on the same flight), **but** pilots can share consecutive legs (e.g., Pilot A flies `OTHH → EGLL`, then Pilot B flies `EGLL → OTHH`).
+1. **Cargo Map / Global Warehouse (`/cargo/map`):**  
+   A pilot can open the full-screen Cargo Map (`/cargo/map`; legacy `/cargo/warehouse` redirects here) to browse open pallets across **all** airports, filter by route/tier/priority/DG, and **reserve** pallets ahead of time (**max 60 pallets per pilot**, held for **up to 7 days**).
+2. **Pick a Ready Aircraft (`/cargo`):**  
+   The pilot opens Cargo Fleet (built on the single-column `Page` / `Section` pattern from [`ui-patterns.md`](ui-patterns.md)) to see the airline's **Cargo Reputation** ring, active cargo flights, `LIVE` / `VIRTUAL` B777F frames, and open multi-leg handoffs.
+3. **One Unified Flight Page (`/cargo/flight/:fleetId`):**  
+   Claiming or opening an aircraft lands on **`CargoFlight.tsx`**, a 4-step tabbed page covering the whole flight from start to finish (legacy `/cargo/dispatch/:fleetId` redirects here):
+   - **`1 Load`** — `CargoDispatch` in load mode (drag-and-drop / Auto-Pack onto the **B77F** `27` Main Deck + `10` Lower Deck slots).
+   - **`2 Depart`** — `CargoFlightCenter` (embedded) for smart route selection, out-of-range locking, callsign, Loadsheet/NOTOC, and **Confirm Dispatch & Depart**. Flying empty (`0` pallets) is allowed.
+   - **`3 Fly`** — `CargoFlightCenter` (embedded) for SimBrief link, live landing check, **File PIREP**, `Refresh` approval sync, and **Re-file PIREP** on rejection.
+   - **`4 Deliver`** — `CargoDispatch` in unload mode (`Unload Due` / `Unload All`) once the PIREP is **Approved**.
 
 ---
 
@@ -86,10 +76,11 @@
 
 Both modes share the **exact same warehouse pool, tables, loading logic, and workflow**.
 
-Real-world Qatar Airways Cargo operates ~30 B77F freighters. We mirror that:
-- **Live Mode:** Max **~5 `LIVE` frames** (real IF Live fleet planes, linked to `live_aircraft`). **Supports 2 pilots on one leg** (takeoff pilot + landing pilot).
-- **Normal Mode:** **25–28 `VIRTUAL` frames** (predefined virtual B77F planes). **1 pilot per leg** (consecutive leg sharing allowed).
+Real-world Qatar Airways Cargo operates **31 factory-built B777Fs** (`A7-BFA`–`A7-BFZ`, `A7-BTA`–`A7-BTD`, `A7-BTL`):
+- **Live Mode:** **`1 LIVE` frame** currently active (`A7-BFA`, linked to Infinite Flight via `live_aircraft_id`). **Supports 2 pilots on one leg** (takeoff pilot + landing pilot).
+- **Normal Mode:** **`30 VIRTUAL` frames** (`A7-BFB`–`A7-BFZ`, `A7-BTA`–`A7-BTD`, `A7-BTL`). **1 pilot per leg** (consecutive leg sharing allowed).
 - **Starting Hub:** **All** frames initially spawn at **`OTHH` (Doha)**.
+- **Note:** `A7-BTE` is excluded (P2F conversion allocation). Legacy virtual placeholder registrations `A7-AYU` and `A7-CAA` were renamed in place to `A7-BTD` and `A7-BTL` to preserve manifest history.
 
 ### Easy Upgrade Path (Virtual → Live)
 If the VA acquires a new real Live plane later, we simply **update that virtual frame to `LIVE` in the database** (attach its `live_aircraft_id`) — or retire the virtual frame. No code changes, no lost history.

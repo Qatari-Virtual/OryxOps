@@ -17,22 +17,25 @@
    - Validates caller is assigned Captain (`departure_pilot_id`) or Co-Pilot (`arrival_pilot_id`).
    - Blocks duplicate submission when `departure_pirep_id` (or `arrival_pirep_id` for Pilot 2) is already linked.
    - Always submits under CrewCenter's **`ROTW (or Events)`** aircraft (`aircraft_id = 11`).
-   - If OryxGate returns `pirep_id: null` after saving, `_resolve_pirep_id()` safely looks up the newest matching row in `pireps` (`pilotid`, `departure`, `arrival`).
+   - If OryxGate returns `pirep_id: null` after saving, `_resolve_pirep_id()` checks only **unclaimed** rows in `pireps` matching `pilotid`, `departure`, `arrival`, `aircraftid = 11`, `date >= min_date`, and the **exact `flightnum`** — never grabbing another manifest's or another aircraft's PIREP on the same route.
    - **`LIVE` mode:** Allows dual-pilot submission with **50/50 duration split** (`split_duration_minutes`) — submitting Pilot 1 -> `departure_pirep_id` and Pilot 2 -> `arrival_pirep_id` via **`OryxGate.submit_pirep()`**.
    - **`VIRTUAL` mode:** Single pilot only (`arrival_pilot_id = departure_pilot_id`); submits via **`OryxGate.submit_pirep()`**.
    - Moves manifest status from `IN_FLIGHT` -> `AWAITING_PIREP`.
 3. **Approval Sync, Bay Unlock & Rejected Link Recovery**
-   - `GET /api/cargo/manifests/{id}` and `GET /api/cargo/manifests/{id}/chain` call `sync_manifest_pirep_statuses()` on every load/refresh, reading `pireps.status` from the main DB (`0 = PENDING`, `1 = APPROVED`, `2 = REJECTED`).
-   - **`status == 1` (APPROVED):** moves the aircraft to `destination_icao` (`status = "CLAIMED"`), marks the manifest `COMPLETED`, and **keeps all cargo onboard** so the pilot opens **`Open Load / Unload Bay`** to visually unload arriving cargo and load the next leg.
-   - **`status == 2` (REJECTED):** clears the stored `departure_pirep_id` / `arrival_pirep_id` link automatically so the pilot can fix details and re-file immediately inside the **File PIREP** modal!
+   - `GET /api/cargo/manifests/{id}` and `GET /api/cargo/manifests/{id}/chain` call `sync_manifest_pirep_statuses()` on every load/refresh, reading `pireps.status` from the main DB (`0 = PENDING`, `1 = APPROVED`, `2 = REJECTED`). Self-heal matches the fleet's registration in `flightnum`, excludes already-claimed PIREP IDs, and prefers `PENDING` rows.
+   - **`status == 1` (APPROVED):** moves the aircraft to `destination_icao` (`status = "CLAIMED"`), marks the manifest `COMPLETED`, evaluates Cargo Reputation (`time_score` + `landing_score`), and **keeps all cargo onboard** so the pilot opens **`Open Load / Unload Bay`** (strictly gated on `APPROVED` PIREP status for both pilots on dual-pilot `LIVE` legs).
+   - **`status == 2` (REJECTED):** clears the stored `departure_pirep_id` / `arrival_pirep_id` link automatically so the pilot can fix details and re-file immediately via **Re-file PIREP**.
+   - **Flight Result Dialog (`CargoFlightResultDialog.tsx`):** opens automatically only on `Refresh` when **`APPROVED`** (or via the **Flight Result** button on completed manifests) — never on submit or while pending/rejected. **Go to Unload Bay** is strictly gated on `APPROVED` status.
 4. **Live Hardest-Landing Check (`GET /api/cargo/manifests/{manifest_id}/landing-check`)**
    - Read-only, non-persisted check derived from IF PublicApi v3 `landingStats[]` (5-min in-memory TTL cache, `429 Retry-After`).
    - Go-arounds produce no `landingStats` entry; multiple landings (bounces/touch-and-go) select the **hardest** (`max |verticalSpeed| × 196.850394` fpm).
    - Compares live against onboard cargo's strictest `max_landing_fpm` (`PASS` / `FAIL` / `OK` / `UNAVAILABLE`).
 
-### UI (`CargoPirepModal.tsx`, `CargoFlightCenter.tsx`, `PaperManifestSheet.tsx`)
-- **`CargoFlightCenter.tsx`:** single clean Hero Header (big flags + `Origin → Destination` with city names, `LIVE`/`VIRTUAL`, status pill, `Open in SimBrief`, and **1 single `File PIREP` button** / `Waiting for Staff Approval` pill). Route Chain / FlightAware / Copy Briefing / premature `Confirm Arrival` form removed from `IN_FLIGHT`.
-- **`CargoFleet.tsx`:** `IN FLIGHT` cards display **`Open Dispatch →`** routing straight to `/cargo/flights/:manifestId`.
+### UI (`CargoFlight.tsx`, `CargoPirepModal.tsx`, `CargoFlightCenter.tsx`, `CargoFlightResultDialog.tsx`, `PaperManifestSheet.tsx`)
+- **`CargoFlight.tsx` (`/cargo/flight/:fleetId`, `TASK-7.21`):** Unified 4-step tabbed page (`1 Load`, `2 Depart`, `3 Fly`, `4 Deliver`) wrapping `CargoDispatch` and embedded `CargoFlightCenter`. Legacy `/cargo/dispatch/:fleetId` redirects here.
+- **`CargoMap.tsx` (`/cargo/map`, `TASK-7.20`):** Full-screen Cargo Map replacing `CargoWarehouse.tsx` (`/cargo/warehouse` redirects to `/cargo/map`).
+- **`CargoFleet.tsx` (`/cargo`, `TASK-7.19`):** Redesigned onto the single-column `Page` / `Section` / `Ring` layout defined in [`ui-patterns.md`](ui-patterns.md).
+- **`CargoFlightCenter.tsx`:** Works standalone (`/cargo/flights/:manifestId`) or embedded inside `CargoFlight.tsx`; gates **Open Load / Unload Bay** strictly on `COMPLETED` + `APPROVED` PIREP status and guards `refetchLandingCheck()` to `IN_FLIGHT` / `AWAITING_PIREP`.
 - **`PaperManifestSheet.tsx`:** always-white paper **AIR CARGO MANIFEST** (light & dark mode via `.oryx-paper-sheet`), grouped by **Cargo Type** (no destination column, no raw pallet IDs), compact slot ranges (`MD 1–6`, `LD L1–L10`), NOTOC with strictest governing `max_landing_fpm` from DB, new `QRV_Cargo_Logo.webp`, and isolated `@media print` A4 PDF output.
 - **`CargoDispatch.tsx` / `WarehouseBayGrid.tsx`:** centered **`[FLAG] <City> Warehouse <ICAO>`** badge between left counts and right action button.
 - Zero Unicode emojis; `@remixicon/react` icons only.
