@@ -1,6 +1,6 @@
 """Every airframe and what can be claimed on it.
 
-Live state from OryxGate, takeoff windows from Oryxie's monitor. The claimable
+Live state and takeoff windows from OryxGate. The claimable
 trips follow Oryxie's "See Available Flights".
 """
 
@@ -10,7 +10,7 @@ import asyncio
 import csv
 import logging
 import math
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from functools import lru_cache
 
 from pydantic import BaseModel, Field
@@ -18,7 +18,6 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.dependencies import is_staff
-from app.models.guard_alert import GroundTakeoffMonitorState
 from app.models.live_models import Pilot, Route
 from app.schemas.telemetry import (
     ActiveScheduleData,
@@ -35,6 +34,7 @@ from app.services.availability import (
     _types_by_livery,
     classify_aircraft_category,
 )
+from app.services.guards import open_takeoff_monitors, time_limit, timer_start
 from app.services.my_assignment import AIRPORTS_CSV
 from app.services.oryxgate import OryxGateClient, OryxGateError, calculate_great_circle_progress
 from app.services.pilot_utils import ifc_avatar_url
@@ -295,17 +295,8 @@ async def get_live_fleet_overview(
     routes = await _routes_by_pair(
         db, {leg.origin_icao for leg in [*legs, *active] if leg and leg.origin_icao}
     )
-    monitors = list(
-        (
-            await db.execute(
-                select(GroundTakeoffMonitorState).where(GroundTakeoffMonitorState.unassigned.is_(False))
-            )
-        )
-        .scalars()
-        .all()
-    )
-    monitor_by_schedule = {m.schedule_id: m for m in monitors}
-    monitor_by_registration = {_normalize(m.registration): m for m in monitors}
+    monitor_by_schedule = await open_takeoff_monitors(oryxgate)
+    monitor_by_registration = {_normalize(m.registration): m for m in monitor_by_schedule.values()}
     staff = await is_staff(db, pilot)
     my_if_id = (getattr(pilot, "ifuserid", None) or "").strip().lower()
 
@@ -386,12 +377,14 @@ async def get_live_fleet_overview(
         claimed_since = deadline = None
         if state == "ground" and queue and queue[0].crew:
             monitor = monitor_by_schedule.get(queue[0].id) or monitor_by_registration.get(reg)
-            if monitor is not None:
-                # Stored as naive UTC. Oryxie does not start the window before the aircraft parked.
-                start = max(monitor.assigned_since, _naive_utc(ground_since) or monitor.assigned_since)
-                claimed_since = f"{monitor.assigned_since.isoformat()}Z"
-                limit = timedelta(hours=int(monitor.takeoff_limit_hours))
-                deadline = f"{(start + limit).isoformat()}Z"
+            started = timer_start(monitor) if monitor else None
+            if started is not None:
+                claimed_since = f"{started.isoformat()}Z"
+                limit = time_limit(monitor)
+                if limit is not None:
+                    # The window does not start before the aircraft parked.
+                    start = max(started, _naive_utc(ground_since) or started)
+                    deadline = f"{(start + limit).isoformat()}Z"
 
         trips: list[TripOut] = []
         if state == "stopped":

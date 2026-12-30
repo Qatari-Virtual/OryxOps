@@ -5,7 +5,6 @@ from sqlalchemy import select, func
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.models.guard_alert import GroundTakeoffMonitorState
 from app.models.live_models import (
     LiveAircraft,
     LiveFlightBooking,
@@ -16,6 +15,8 @@ from app.models.live_models import (
     Pilot,
     Pirep
 )
+from app.services.guards import deadline_of, open_takeoff_monitors
+from app.services.oryxgate import OryxGateClient
 
 # Predefined aircraft passenger capacities
 import json
@@ -176,33 +177,28 @@ async def get_airport_class_and_fee(db: AsyncSession, icao_code: str) -> tuple[s
     return "Small", fee_small
 
 async def get_takeoff_deadlines(
-    db: AsyncSession, bookings: list[LiveFlightBooking]
+    oryxgate: OryxGateClient, bookings: list[LiveFlightBooking]
 ) -> dict[int, datetime]:
-    """Map booking id to its naive UTC takeoff deadline, for bookings with an open takeoff monitor."""
-    booked: dict[str, LiveFlightBooking] = {}
-    for booking in bookings:
-        if booking.status == "booked" and booking.schedule:
-            # The monitor is stored under the OryxGate schedule id when there is one.
-            key = booking.schedule.if_schedule_id or str(booking.schedule_id)
-            booked[key] = booking
-    if not booked:
+    """Map booking id to its naive UTC takeoff deadline, for the 2-leg bookings among these."""
+    # Both legs are stored with the same booked_at; the timer runs on the claimed first leg.
+    booked_together = [(b.departure_pilot_id, b.booked_at) for b in bookings]
+    waiting = {
+        booking.schedule.if_schedule_id: booking
+        for booking in bookings
+        if booking.status == "booked"
+        and booking.schedule
+        and booking.schedule.if_schedule_id
+        and booked_together.count((booking.departure_pilot_id, booking.booked_at)) == 2
+    }
+    if not waiting:
         return {}
-
-    result = await db.execute(
-        select(GroundTakeoffMonitorState).where(
-            GroundTakeoffMonitorState.schedule_id.in_(booked),
-            GroundTakeoffMonitorState.unassigned.is_(False),
-        )
-    )
-    deadlines: dict[int, datetime] = {}
-    for monitor in result.scalars().all():
-        booking = booked[monitor.schedule_id]
-        # Other services write to this table too; ours starts at the booking time.
-        if monitor.assigned_since == booking.booked_at:
-            deadlines[booking.id] = monitor.assigned_since + timedelta(
-                hours=int(monitor.takeoff_limit_hours)
-            )
-    return deadlines
+    monitors = await open_takeoff_monitors(oryxgate)
+    deadlines = {
+        booking.id: deadline_of(monitors[schedule_id])
+        for schedule_id, booking in waiting.items()
+        if schedule_id in monitors
+    }
+    return {booking_id: deadline for booking_id, deadline in deadlines.items() if deadline}
 
 
 async def get_bookings(
