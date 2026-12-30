@@ -53,6 +53,7 @@ const cargoNavItems: NavItem[] = [
 const staffOpsNavItems: NavItem[] = [
   { path: "/staff/ops", label: "Operations Board", icon: RiDashboard3Line },
   { path: "/staff/planner", label: "Schedule Planner", icon: RiRouteLine },
+  { path: "/staff/route-map", label: "Route Map", icon: RiEarthLine },
   { path: "/staff/analytics/routes", label: "Route Analytics", icon: RiBarChart2Line },
   { path: "/staff/analytics/pilots", label: "Pilot Activity", icon: RiTrophyLine },
   { path: "/staff/analytics/aircraft", label: "Aircraft Utilisation", icon: RiGridLine },

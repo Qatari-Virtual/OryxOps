@@ -8,7 +8,7 @@ import type { MapRoute } from "@/store/api/analyticsApi";
 
 const routeKey = (route: MapRoute) => `${route.departure}-${route.arrival}`;
 
-/** Route lines on the fleet map's basemap: busier routes are thicker and stronger. */
+/** Full-bleed route lines on the fleet map's basemap: busier routes are thicker and stronger. */
 export function RouteMap({
   routes,
   selected,
@@ -32,11 +32,11 @@ export function RouteMap({
       style: STYLE(dark),
       center: [45, 28],
       zoom: 1.5,
-      renderWorldCopies: false,
+      // Repeated sideways, so that routes can be moved clear of the panel.
+      renderWorldCopies: true,
       dragRotate: false,
       pitchWithRotate: false,
-      // The page scrolls over the map; zooming it takes Ctrl or two fingers.
-      cooperativeGestures: true,
+      touchPitch: false,
       attributionControl: { compact: true },
     });
     created.on("style.load", () => {
@@ -47,6 +47,12 @@ export function RouteMap({
       setBasemap((count) => count + 1);
     });
     created.on("click", "routes-hit", (event) => select.current(String(event.features?.[0]?.properties.key ?? "")));
+    // Clicking away from every line lets the chosen route go.
+    created.on("click", (event) => {
+      if (created.getLayer("routes-hit") && !created.queryRenderedFeatures(event.point, { layers: ["routes-hit"] }).length) {
+        select.current("");
+      }
+    });
     created.on("mouseenter", "routes-hit", () => (created.getCanvas().style.cursor = "pointer"));
     created.on("mouseleave", "routes-hit", () => (created.getCanvas().style.cursor = ""));
     const theme = new MutationObserver(() => {
@@ -55,9 +61,12 @@ export function RouteMap({
       created.setStyle(STYLE(dark), { diff: false });
     });
     theme.observe(document.documentElement, { attributes: true, attributeFilter: ["class"] });
+    const size = new ResizeObserver(() => created.resize());
+    size.observe(container.current!);
     setMap(created);
     return () => {
       theme.disconnect();
+      size.disconnect();
       created.remove();
       setMap(null);
     };
@@ -101,15 +110,14 @@ export function RouteMap({
     map.addLayer({ id: "routes-hit", type: "line", source: "routes", paint: { "line-width": 14, "line-opacity": 0 } });
   }, [map, basemap, routes, selected]);
 
-  // Name the airports and bring every route into view when the routes change.
+  // Airport codes.
   React.useEffect(() => {
-    if (!map || !routes.length) return;
+    if (!map) return;
     const airports = new globalThis.Map<string, [number, number]>();
-    const bounds = new maplibregl.LngLatBounds();
-    for (const route of routes) {
+    const chosen = routes.find((route) => routeKey(route) === selected);
+    for (const route of chosen ? [chosen] : routes) {
       airports.set(route.departure, route.from);
       airports.set(route.arrival, route.to);
-      for (const point of greatCircle(route.from, route.to)) bounds.extend(point);
     }
     const markers = [...airports].slice(0, 40).map(([code, position]) => {
       const element = document.createElement("span");
@@ -117,9 +125,30 @@ export function RouteMap({
       element.textContent = code;
       return new maplibregl.Marker({ element }).setLngLat(position).addTo(map);
     });
-    map.fitBounds(bounds, { padding: 30, maxZoom: 5, duration: 0 });
     return () => markers.forEach((marker) => marker.remove());
-  }, [map, routes]);
+  }, [map, routes, selected]);
 
-  return <div ref={container} role="region" aria-label="Route map" className="tracker-map h-80 w-full sm:h-[28rem]" />;
+  // Bring the chosen route, or all of them, into the part no panel covers.
+  React.useEffect(() => {
+    if (!map) return;
+    const chosen = routes.find((route) => routeKey(route) === selected);
+    const shown = chosen ? [chosen] : routes;
+    if (!shown.length) return;
+    const bounds = new maplibregl.LngLatBounds();
+    for (const route of shown) for (const point of greatCircle(route.from, route.to)) bounds.extend(point);
+    const { clientWidth: width, clientHeight: height } = container.current!;
+    const padding =
+      width >= 768
+        ? { top: 100, right: 380, bottom: 60, left: 60 }
+        : { top: Math.min(70, height / 5), right: 30, bottom: 30, left: 30 };
+    map.fitBounds(bounds, { padding, maxZoom: 5, duration: 700 });
+  }, [map, routes, selected]);
+
+  return (
+    // MapLibre makes its container relative, so the size comes from the wrapper.
+    // Phones: the map ends above the sheet, so that it can zoom out far enough.
+    <div className="absolute inset-x-0 bottom-[40%] top-0 md:bottom-0">
+      <div ref={container} role="region" aria-label="Route map" className="tracker-map h-full w-full" />
+    </div>
+  );
 }

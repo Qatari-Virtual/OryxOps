@@ -8,6 +8,7 @@ import { Heatmap } from "@/components/charts/Heatmap";
 import { oryxOpsApi } from "@/store/api/oryxOpsApi";
 import AircraftAnalytics from "../staff/AircraftAnalytics";
 import PilotAnalytics from "../staff/PilotAnalytics";
+import RouteMapPage from "../staff/RouteMapPage";
 import RouteAnalytics from "../staff/RouteAnalytics";
 
 const envelope = (items: unknown[], extra: object = {}) => ({
@@ -21,6 +22,9 @@ const envelope = (items: unknown[], extra: object = {}) => ({
   items,
   ...extra,
 });
+
+// jsdom cannot draw a map.
+vi.mock("@/components/staff/RouteMap", () => ({ RouteMap: () => null }));
 
 function mockBackend(answers: Record<string, unknown>) {
   const urls: string[] = [];
@@ -61,16 +65,35 @@ beforeAll(() => {
 });
 afterEach(() => vi.unstubAllGlobals());
 
-describe("Route Analytics", () => {
+describe("Route Map", () => {
+  it("lists the routes and opens one with a planner link", async () => {
+    mockBackend({
+      "routes/map": {
+        items: [{ departure: "OTHH", arrival: "EGLL", flights: 5, from: [51.6, 25.3], to: [-0.5, 51.5] }],
+        total: 1,
+        complete: true,
+        expires_at: null,
+      },
+    });
+    renderPage(<RouteMapPage />);
+    fireEvent.click(await screen.findByRole("button", { name: /OTHH-EGLL/ }));
+    expect(screen.getByRole("link", { name: "Schedule this route" })).toHaveAttribute(
+      "href",
+      "/staff/planner?dep=OTHH&to=EGLL",
+    );
+  });
+
   it("asks the flight log only once a departure time is picked", async () => {
     const urls = mockBackend({ "routes/map": { items: [], total: 0, complete: true, expires_at: null } });
-    renderPage(<RouteAnalytics />);
+    renderPage(<RouteMapPage />);
     expect(await screen.findByText(/Pick a time to use the flight log/)).toBeInTheDocument();
     const asked = urls.filter((url) => url.includes("routes/map"));
     expect(asked.length).toBeGreaterThan(0);
     expect(asked.some((url) => url.includes("if_flight_log"))).toBe(false);
   });
+});
 
+describe("Route Analytics", () => {
   it("ranks routes and links each one to the planner", async () => {
     mockBackend({
       "routes/ranking": envelope([

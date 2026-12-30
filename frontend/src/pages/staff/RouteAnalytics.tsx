@@ -5,7 +5,6 @@ import { RiDownload2Line } from "@remixicon/react";
 import { Heatmap } from "@/components/charts/Heatmap";
 import { TrendChart } from "@/components/charts/TrendChart";
 import { Page, Section } from "@/components/layout/Page";
-import { RouteMapSection } from "@/components/staff/RouteMapSection";
 import { Change, Loaded, useStatsFilters } from "@/components/staff/stats";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { downloadCsv } from "@/lib/csv";
@@ -83,8 +82,6 @@ function Figures({ query }: { query: StatsQuery }) {
 
   return (
     <>
-      <RouteMapSection query={query} />
-
       <Section title="Top routes" note={<Export path="routes/ranking" query={query} />}>
         <Loaded query={top} empty={(data) => data.items.length === 0}>
           {(data) => (
@@ -186,6 +183,9 @@ export default function RouteAnalytics() {
   const { query, controls } = useStatsFilters();
   return (
     <Page title="Route Analytics" className="max-w-6xl space-y-4">
+      <Link to="/staff/route-map" className={buttonVariants({ variant: "outline", size: "sm" })}>
+        Open route map
+      </Link>
       {controls}
       {query ? <Figures query={query} /> : <p className="text-sm text-muted-foreground">Pick both dates.</p>}
     </Page>
