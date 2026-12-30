@@ -413,15 +413,17 @@ Recent flights of one aircraft, whoever flew them. **Not live yet** (OryxGate#85
 | `POST /api/v1/monitors/{schedule_id}/ack` | `warning_sent_at`, `warning_attempts`, `alert_channel_id`, `alert_message_id` (only those set) | monitor |
 | `GET /api/v1/alerts` | `needs_route_alert` (optional) | `count`, `alerts[]` |
 
-- **Monitor:** `schedule_id`, `monitor_type`, `aircraft_id`, `registration`, `lifecycle` (`monitoring`, `warned`, `claimed`, `unassigned`, `resolved`), `timer_started_at`, `parked_icao`, `limit_hours`, `warning_sent_at`, `warning_attempts`, `claim_user_id`, `alert_channel_id`, `alert_message_id`, `updated_at`.
+- **Monitor:** `schedule_id`, `monitor_type`, `aircraft_id`, `registration`, `lifecycle` (`monitoring`, `warned`, `claimed`, `unassigned`, `resolved`), `timer_started_at`, `parked_icao`, `limit_hours`, `warning_sent_at`, `warning_attempts`, `claim_user_id`, `alert_channel_id`, `alert_message_id`, `snapshot`, `updated_at`. `snapshot` is the flight as it was when the monitor started: `callsign`, `origin_icao`, `destination_icao`, `crew_user_ids[]`.
 - **Alert:** `aircraft_id`, `registration`, `status_text`, `has_active_routes`, `route_alert_sent`, `updated_at`.
 - **Errors:** `404` for an unknown schedule, `409` when a claim conflicts.
 
 What OryxOps relies on (OPS-2, OPS-3):
-- `POST /fleet/aircraft/{id}/claim` starts, or restarts, the `takeoff` monitor of that schedule as `monitoring`. `POST /fleet/aircraft/{id}/release` and an expired deadline set it to `unassigned`.
-- `monitoring` and `warned` are the open monitors. They feed the countdowns on Dashboard, Live Fleet and Available Fleet, and the Guard Console (`GET /api/v1/guards/alerts`).
+- `POST /fleet/aircraft/{id}/claim` starts, or restarts, the `takeoff` monitor of that schedule as `monitoring`, but only when `MONITOR_ENABLED` is on, the aircraft is not hangared or in maintenance, and no earlier flight has crew. After an earlier flight, OryxGate's worker starts it once that one is flown. The claim succeeds either way, so an old monitor can still say `unassigned` while the schedule has crew.
+- `POST /fleet/aircraft/{id}/release` sets the monitor to `unassigned` only when no crew is left. An expired deadline takes the whole crew off, then sets it.
+- The takeoff limit (`limit_hours`) is 6 hours at a hub and 12 elsewhere.
+- `monitoring` and `warned` are the open monitors. Only takeoff timers move to `warned`. The open ones feed the countdowns on Dashboard, Live Fleet and Available Fleet, and the Guard Console (`GET /api/v1/guards/alerts`).
 - A Guard Console reminder is acknowledged with `warning_sent_at`, which starts its 10-minute cooldown. Force release calls `/monitors/{schedule_id}/release`.
-- Monitors have no crew or callsign, so OryxOps takes those from `/fleet/schedules`.
+- The crew and callsign in `snapshot` are those of the start and can be out of date, so OryxOps takes the current ones from `/fleet/schedules`.
 
 ### 3.3. Flights & Routes
 
