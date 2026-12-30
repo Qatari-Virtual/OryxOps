@@ -101,6 +101,8 @@ def _gate() -> AsyncMock:
     gate = AsyncMock()
     gate.monitors = []
 
+    gate.get_fleet_schedules.return_value = FleetSchedulesData()
+
     async def get_monitors(lifecycle=None, **_):
         return MonitorsData(monitors=[m for m in gate.monitors if m.lifecycle == lifecycle])
 
@@ -139,6 +141,9 @@ class FakeOryxGate:
 
     async def get_monitor(self, schedule_id):
         raise OryxGateNotFoundError("No such monitor")
+
+    async def get_monitors(self, **_):
+        return MonitorsData()
 
     def _start(self, action, schedule_id):
         self.calls.append((action, schedule_id))
@@ -373,10 +378,11 @@ class BookingsApiTests(BookingsTestCase):
             self.gate.monitors = [takeoff_monitor(lifecycle, started=started, hours=9)]
             self.assertEqual(self.listed_deadlines(), ["2027-01-15T17:00:00Z", None])
 
-    def test_list_has_no_deadline_for_one_leg(self):
+    def test_list_returns_the_deadline_of_one_leg_too(self):
         self.book([11])
-        self.gate.monitors = [takeoff_monitor()]
-        self.assertEqual(self.listed_deadlines(), [None])
+        started = datetime(2027, 1, 15, 8, tzinfo=timezone.utc)
+        self.gate.monitors = [takeoff_monitor(started=started, hours=12)]
+        self.assertEqual(self.listed_deadlines(), ["2027-01-15T20:00:00Z"])
 
     def test_list_has_no_deadline_once_dispatched_or_closed(self):
         self.book([11, 12])
@@ -397,7 +403,7 @@ class BookingsApiTests(BookingsTestCase):
 
     # -- success -------------------------------------------------------
 
-    def test_one_leg_booking_has_no_deadline(self):
+    def test_one_leg_booking(self):
         before = self.schedules()
         res = self.book([11])
 
@@ -431,17 +437,38 @@ class BookingsApiTests(BookingsTestCase):
             destination_icao="EGLL",
         )
 
-    def test_two_leg_booking_returns_configured_deadline(self):
+    def test_briefing_has_the_deadline_that_oryxgate_enforces(self):
+        started = datetime(2027, 1, 15, 8, tzinfo=timezone.utc)
+        for schedule_ids in ([11], [11, 12]):
+            with self.subTest(schedule_ids=schedule_ids):
+                self.tearDown()
+                self.setUp()
+                self.gate.monitors = [takeoff_monitor(started=started, hours=12)]
+                self.assertEqual(
+                    self.book(schedule_ids).json()["takeoff_deadline_at"], "2027-01-15T20:00:00Z"
+                )
+
+    def test_briefing_has_no_deadline_when_nothing_enforces_one(self):
+        for monitors in ([], [takeoff_monitor("resolved")]):
+            with self.subTest(monitors=monitors):
+                self.tearDown()
+                self.setUp()
+                self.gate.monitors = monitors
+                res = self.book([11, 12])
+                self.assertEqual(res.status_code, 201, res.text)
+                self.assertIsNone(res.json()["takeoff_deadline_at"])
+
+    def test_a_booking_succeeds_when_its_deadline_cannot_be_read(self):
+        self.gate.get_monitor.side_effect = OryxGateServerError("down")
+        res = self.book([11])
+        self.assertEqual((res.status_code, res.json()["takeoff_deadline_at"]), (201, None))
+
+    def test_two_leg_booking(self):
         before = self.schedules()
-        with patch.object(settings, "takeoff_deadline_hours", 9):
-            res = self.book([11, 12])
+        res = self.book([11, 12])
 
         self.assertEqual(res.status_code, 201, res.text)
         body = res.json()
-        booked_at = datetime.fromisoformat(body["booked_at"])
-        deadline = datetime.fromisoformat(body["takeoff_deadline_at"])
-        self.assertIsNotNone(deadline.tzinfo)
-        self.assertEqual(deadline, booked_at + timedelta(hours=9))
         self.assertEqual(body["route"], "OTHH-EGLL-OTHH")
         self.assertEqual([leg["callsign"] for leg in body["legs"]], ["QR1", "QR2"])
         self.assertEqual([leg["ete_minutes"] for leg in body["legs"]], [420, 360])
@@ -692,17 +719,6 @@ class BookClaimedAircraftTests(BookingsTestCase):
                 (crewed,) = self.crewed()
                 linked = [s.id for s in self.rows(LiveFlightSchedule) if s.if_schedule_id == crewed]
                 self.assertEqual(linked, [active[0].schedule_id])
-
-    def test_deadline_counts_from_the_booking(self):
-        self.claim()
-        self.update(LiveFlightBooking, 1, booked_at=datetime.utcnow() - timedelta(hours=5))
-        body = self.book([11, 12]).json()
-        booked_at = datetime.fromisoformat(body["booked_at"])
-        self.assertLess(datetime.utcnow() - booked_at.replace(tzinfo=None), timedelta(minutes=1))
-        self.assertEqual(
-            datetime.fromisoformat(body["takeoff_deadline_at"]),
-            booked_at + timedelta(hours=settings.takeoff_deadline_hours),
-        )
 
     def test_books_when_oryxgate_no_longer_has_the_claim(self):
         self.claim()

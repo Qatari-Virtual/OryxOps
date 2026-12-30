@@ -245,13 +245,16 @@ describe("Dashboard (My Scheduled Flights)", () => {
   });
 
   const in90 = () => new Date(Date.now() + 90 * 60_000 - 1000).toISOString();
-  const withDeadline = (deadline: string) => ({
+  const withDeadline = (deadline: string, legs = [outbound, inbound]) => ({
     linked: true,
-    assignments: [{ ...assigned(outbound, inbound).assignments[0], takeoff_deadline_at: deadline }],
+    assignments: [{ ...assigned(...legs).assignments[0], takeoff_deadline_at: deadline }],
   });
 
-  it("counts down to the takeoff deadline of two legs", async () => {
-    mockBackend({ mine: withDeadline(in90()) });
+  it.each([
+    ["one leg", [outbound]],
+    ["two legs", [outbound, inbound]],
+  ])("counts down to the takeoff deadline of %s", async (_, legs) => {
+    mockBackend({ mine: withDeadline(in90(), legs) });
     renderDashboard();
 
     const timer = await screen.findByRole("timer");

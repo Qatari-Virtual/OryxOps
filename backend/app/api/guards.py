@@ -119,18 +119,16 @@ async def _load_aircraft_maps(
     return by_if_id, by_reg
 
 
-def _resolve_pilot_for_crew(
+def _assigned_pilot(
     ac: LiveAircraft | None,
-    crew_ids: list[str],
+    leg: OrganizationScheduleData | None,
     pilots_by_id: dict[int, Pilot],
     pilots_by_if_id: dict[str, Pilot],
 ) -> Pilot | None:
-    if ac and getattr(ac, "current_pilot_id", None) in pilots_by_id:
-        return pilots_by_id[ac.current_pilot_id]
-    for if_id in crew_ids:
-        if if_id in pilots_by_if_id:
-            return pilots_by_if_id[if_id]
-    return None
+    """OryxGate's crew. Our own claim may be an ended one, so it only counts without a schedule."""
+    if leg is None:
+        return pilots_by_id.get(ac.current_pilot_id) if ac else None
+    return next((pilots_by_if_id[i] for i in _crew_ids(leg) if i in pilots_by_if_id), None)
 
 
 def _gateway_error(exc: OryxGateError) -> HTTPException:
@@ -152,8 +150,8 @@ async def _legs_by_id(oryxgate: OryxGateClient) -> dict[str, OrganizationSchedul
     return {leg.id: leg for leg in data.schedules if leg.id}
 
 
-def _crew_ids(leg: OrganizationScheduleData | None) -> list[str]:
-    return [m.user_id.strip().lower() for m in leg.crew if m.user_id] if leg else []
+def _crew_ids(leg: OrganizationScheduleData) -> list[str]:
+    return [m.user_id.strip().lower() for m in leg.crew if m.user_id]
 
 
 def _registration(monitor: MonitorData) -> str:
@@ -212,8 +210,7 @@ async def list_guard_alerts(
         prefix, alert_type, alert_status = _ALERT_KINDS[monitor.monitor_type]
         reg = _registration(monitor)
         ac = ac_by_if_id.get(monitor.aircraft_id) or ac_by_reg.get(reg)
-        crew_ids = _crew_ids(legs.get(monitor.schedule_id))
-        pilot = _resolve_pilot_for_crew(ac, crew_ids, pilots_by_id, pilots_by_if_id)
+        pilot = _assigned_pilot(ac, legs.get(monitor.schedule_id), pilots_by_id, pilots_by_if_id)
         escalates_at = _as_utc(deadline_of(monitor))
         alerts.append(
             GuardAlertOut(
@@ -258,7 +255,7 @@ async def remind_guard_pilot(
         ac_by_if_id, ac_by_reg = await _load_aircraft_maps(db)
         reg = _registration(monitor)
         ac = ac_by_if_id.get(monitor.aircraft_id) or ac_by_reg.get(reg)
-        target = _resolve_pilot_for_crew(ac, _crew_ids(leg), pilots_by_id, pilots_by_if_id)
+        target = _assigned_pilot(ac, leg, pilots_by_id, pilots_by_if_id)
         mention = format_pilot_mention(target)
 
         flight = f"{reg} ({leg.callsign})" if leg and leg.callsign else reg
@@ -302,12 +299,12 @@ async def force_release_guard_alert(
     ac_by_if_id, ac_by_reg = await _load_aircraft_maps(db)
     reg = _registration(monitor)
     ac = ac_by_if_id.get(monitor.aircraft_id) or ac_by_reg.get(reg)
-    crew_ids = _crew_ids((await _legs_by_id(oryxgate)).get(monitor.schedule_id))
+    leg = (await _legs_by_id(oryxgate)).get(monitor.schedule_id)
 
-    is_owner = (
-        (ac is not None and ac.current_pilot_id == pilot.id)
-        or (bool(getattr(pilot, "ifuserid", None)) and pilot.ifuserid.strip().lower() in crew_ids)
-    )
+    if leg is not None:
+        is_owner = (getattr(pilot, "ifuserid", None) or "").strip().lower() in _crew_ids(leg)
+    else:
+        is_owner = ac is not None and ac.current_pilot_id == pilot.id
     if not is_owner and not await _is_staff_or_admin(db, pilot):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,

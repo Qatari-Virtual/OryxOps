@@ -265,7 +265,7 @@ async def claim_airframe(
         )
 
     ac = await _resolve_aircraft(db, aircraft_id)
-    await release_expired_claims(db, oryxgate, pilot.id, ac.id)
+    await release_expired_claims(db, oryxgate, pilot_id=pilot.id, aircraft_id=ac.id)
 
     schedules_res = await db.execute(
         select(LiveFlightSchedule)

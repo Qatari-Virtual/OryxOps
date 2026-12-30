@@ -26,7 +26,7 @@ from app.models.live_models import (
 from app.schemas.telemetry import ClaimAircraftData
 from app.services.booking_service import AIRCRAFT_JSON_MAPPING
 from app.services.efb_service import calculate_flight_direction
-from app.services.guards import _is_active_booking, release_expired_claims
+from app.services.guards import _is_active_booking, release_expired_claims, takeoff_deadline
 from app.services.oryxgate import (
     OryxGateClient,
     OryxGateConflictError,
@@ -213,8 +213,9 @@ async def _load_schedules(
 def _check_booking_window(first: LiveFlightSchedule, now: datetime) -> None:
     """Refuse a flight too far ahead: it would be released before it departs.
 
-    The deadline counts from the booking, here and in Oryxie's takeoff window monitor, which
-    also covers 1-leg bookings. The aircraft would also stay locked for every flight before it.
+    OryxGate's timer starts with the booking and has two limits, 6 hours at a hub and 12
+    elsewhere. The setting is the shorter one, so the window is safe at both. The aircraft would
+    also stay locked for every flight before it.
     """
     window_hours = settings.takeoff_deadline_hours - TAKEOFF_MARGIN_HOURS
     if first.scheduled_departure > now + timedelta(hours=window_hours):
@@ -430,15 +431,15 @@ async def create_schedule_booking(
 
     aircraft_ref = ""
     previous_schedule_id: str | None = None
-    # DATETIME columns have no fractional seconds, so drop them before deriving the deadline.
+    # DATETIME columns have no fractional seconds.
     now = datetime.now(timezone.utc).replace(tzinfo=None, microsecond=0)
-    takeoff_limit = timedelta(hours=settings.takeoff_deadline_hours)
-    deadline = now + takeoff_limit if len(schedule_ids) == 2 else None
 
     wanted = await db.execute(
         select(LiveFlightSchedule.aircraft_id).where(LiveFlightSchedule.id == schedule_ids[0])
     )
-    await release_expired_claims(db, oryxgate, pilot.id, wanted.scalar_one_or_none())
+    await release_expired_claims(
+        db, oryxgate, pilot_id=pilot.id, aircraft_id=wanted.scalar_one_or_none()
+    )
 
     # Authentication already read from this session. End that transaction so the checks below
     # take their MySQL REPEATABLE READ snapshot after the locks, not before them.
@@ -532,6 +533,7 @@ async def create_schedule_booking(
         )
         raise
 
+    deadline = await takeoff_deadline(oryxgate, claim.schedule_id)
     logger.info(
         "AUDIT booking_created aircraft_id=%s pilot_id=%s booking_ids=%s takeoff_deadline_at=%s",
         ac.id,
