@@ -788,7 +788,6 @@ class OryxGateMonitorTests(unittest.IsolatedAsyncioTestCase):
             "release_monitor": lambda: self.client.release_monitor("sched-1"),
             "ack_monitor": lambda: self.client.ack_monitor("sched-1", MonitorAck(warning_attempts=1)),
             "get_alerts": lambda: self.client.get_alerts(),
-            "get_aircraft_flights": lambda: self.client.get_aircraft_flights("A7-APA"),
         }
 
     async def test_get_monitors(self):
@@ -873,17 +872,6 @@ class OryxGateMonitorTests(unittest.IsolatedAsyncioTestCase):
         self.data = {"count": 0, "alerts": []}
         await self.client.get_alerts(needs_route_alert=True)
         self.assert_sent("GET", "/alerts", params={"needs_route_alert": "true"})
-
-    async def test_get_aircraft_flights(self):
-        self.data = {
-            "aircraft_id": "ac-1",
-            "registration": "A7-APA",
-            "count": 1,
-            "flights": [{"id": "fl-1", "originAirport": "OTHH"}],
-        }
-        result = await self.client.get_aircraft_flights("A7 APA")
-        self.assert_sent("GET", "/fleet/aircraft/A7%20APA/flights")
-        self.assertEqual(result.flights, [{"id": "fl-1", "originAirport": "OTHH"}])
 
     async def test_error_envelopes(self):
         cases = (

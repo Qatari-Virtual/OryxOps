@@ -16,7 +16,6 @@ from app.core.config import settings
 from app.schemas.flight_log import AircraftFlightLogData, FleetFlightsData
 from app.schemas.monitors import (
     AircraftAlertsData,
-    AircraftFlightsData,
     MonitorAck,
     MonitorData,
     MonitorLifecycle,
@@ -626,12 +625,6 @@ class OryxGateClient:
         result = ReleaseAircraftData.model_validate(payload.data)
         self._fleet_cache.clear()
         return result
-
-    async def get_aircraft_flights(self, registration_or_id: str) -> AircraftFlightsData:
-        """Recent flights of one aircraft, whoever flew them."""
-        path = f"/fleet/aircraft/{quote(registration_or_id, safe='')}/flights"
-        payload = await self._request_envelope("GET", path)
-        return AircraftFlightsData.model_validate(payload.data)
 
     # ------------------------------------------------------------------
     # Monitors and alerts, owned by OryxGate (OryxGate issue 89, not live yet)
