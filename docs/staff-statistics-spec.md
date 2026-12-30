@@ -60,17 +60,25 @@ Every hour figure is therefore named `credited_hours` and labelled:
 ### 1.4 A two-pilot flight counts once per route, once per pilot
 
 PIREP rows do not carry a flight id (the `if_flight_id` column of #189 is not in the database
-yet). A **flight** is therefore identified as a distinct `(flightnum, departure, arrival, date)`
-combination among accepted PIREPs:
+yet). A **flight** is therefore an identity group `(flightnum, departure, arrival, date)` among
+accepted PIREPs, counted as follows:
 
-- A dual-pilot filing writes two rows with the same flight number (fleet registration or cargo
-  callsign), route and date — they merge into **one** flight for route, aircraft and per-day
-  figures, and each pilot keeps their own row in the pilot leaderboard.
+- **Generic flight numbers never merge.** `CM` (the manual EFB placeholder), `FLEET`
+  (Oryxie's unknown-frame placeholder) and blank/`NULL` flight numbers identify no specific
+  flight: each such row is its own flight, even on the same route and date. Two pilots filing
+  `FLEET` on the same day and route flew two flights, not one.
+- **Specific identities merge a shared flight, not repeat filings.** An identity group counts
+  the **maximum rows filed by a single pilot** in it: a dual-pilot filing (one row per pilot,
+  same flight number, route and date) is **one** flight for route, aircraft and per-day
+  figures, while a pilot who files the same flight number on the same route and date twice
+  flew **two** flights.
+- **The pilot leaderboard counts filed rows**: every accepted row a pilot filed is one of
+  their flights (one row each for the two pilots of a shared flight, one row per repeat
+  filing).
 - Credited hours sum **all rows** of a flight (the two halves of a dual-pilot flight add back to
   the full credited duration).
-- Known limitation, accepted: two genuine solo flights of the same frame on the same city pair
-  on the same UTC date are indistinguishable and merge. `#189`'s `if_flight_id` removes this
-  limitation later.
+- `#189`'s `if_flight_id` will remove the remaining ambiguity later (two pilots filing the same
+  *specific* flight number for two different actual flights on one date cannot be told apart).
 
 ### 1.5 Cargo vs passenger
 
@@ -127,6 +135,12 @@ All dates are UTC. Weeks start Monday. The API resolves the period from the curr
 
 Default: `last_30_days`.
 
+**Custom range guard rails** (both answered with `400`): `from` must not be before
+`VA_FIRST_YEAR` (2019, the VA's first recorded flying year — one constant in
+`backend/app/services/statistics.py` to adjust if the archive goes back further; without this
+guard year-1 dates overflow the previous-period arithmetic), and the range must not exceed
+`MAX_CUSTOM_RANGE_DAYS` (731 days — two years, leap-inclusive) so per-day figures stay bounded.
+
 **Previous period (comparison):** every response also carries the figures of the previous
 period, defined uniformly as **the equal-length window immediately before the current one**:
 `length = end − start + 1` days, `prev_start = start − length`, `prev_end = end − length`.
@@ -153,7 +167,7 @@ Shared query parameters:
 | `airport` | ICAO | — | Departure **or** arrival equals the airport. |
 | `operation` | `all` \| `passenger` \| `cargo` | `all` | §1.5. |
 | `codeshare` | `all` \| `own` \| `codeshare` | `all` | §1.6. On route figures it filters the `routes` rows themselves. |
-| `format` | `json` \| `csv` | `json` | `csv` streams the full filtered result (all rows, not one page, capped at 10 000 rows) as `text/csv; charset=utf-8` with a BOM for Excel, `Content-Disposition: attachment`. |
+| `format` | `json` \| `csv` | `json` | `csv` streams the full filtered result (all rows, not one page, capped at 10 000 rows) as `text/csv; charset=utf-8` with a BOM for Excel, `Content-Disposition: attachment`. Any string cell that could start a spreadsheet formula (beginning with `=`, `+`, `-`, `@`, tab or CR) is prefixed with a leading apostrophe so Excel can never execute user data (CSV injection). |
 | `page` | int ≥ 1 | `1` | Page number. |
 | `page_size` | int 1–100 | `20` | Rows per page. |
 
@@ -196,9 +210,10 @@ Paged and CSV.
 
 ### 3.2 `GET /api/v1/staff/stats/routes/gaps`
 
-Never or least flown routes, taken from the `routes` table (every route row appears, even with
-no PIREP at all). `codeshare` filters the route rows themselves; the other filters apply to the
-PIREP aggregates.
+Never or least flown routes, taken from the `routes` table (every matching route row appears,
+even with no PIREP at all). `codeshare` filters the route rows themselves; `airport` limits the
+**route rows listed** to routes departing or arriving at that airport (not just their PIREP
+aggregates); the other filters apply to the PIREP aggregates.
 
 Item fields: `route_id`, `fltnum`, `departure`, `arrival`, `codeshare` (route row flag),
 `flights`, `credited_hours`, `pilots`, `prev_flights`, `prev_credited_hours`,
@@ -259,8 +274,11 @@ live-fleet views of routes and pilots. The source interface below is their landi
 
 ## 4. Performance
 
-- All figures are aggregated in SQL (GROUP BY / COUNT DISTINCT / SUM) — no row loading into
-  Python except the small `routes` and `live_aircraft` tables used for labels and joins.
+- All figures are aggregated in SQL — one statement per figure over a small window-function
+  derived table (`_flight_rows`) that annotates each accepted PIREP with its flight
+  contribution (§1.4), so no rows are loaded into Python except the small `routes` and
+  `live_aircraft` tables used for labels and joins. Window functions need MySQL 8+ / MariaDB
+  10.2+ / SQLite 3.25+.
 - In-memory cache, 5-minute TTL (issue #190), keyed by figure, format, resolved period and
   previous-period dates, filters, order and page. A new UTC day naturally changes the resolved
   dates and therefore the key. `clear_statistics_cache()` is exposed for tests and operational
@@ -313,8 +331,11 @@ source internals.
 
 - [x] Period boundaries are tested, including week and month edges.
 - [x] Rejected and pending PIREPs are not counted.
-- [x] A two-pilot flight counts once for the route and once for each pilot.
+- [x] A two-pilot flight counts once for the route and once for each pilot; generic flight
+      numbers (`CM`, `FLEET`, blank) never merge, and a pilot's repeat filings each count.
 - [x] Hours are labelled credited hours (semantics confirmed against `booking_service.py`,
       Oryxie's PIREP model/validation service and `hours_service.py`).
-- [x] Filters, paging and CSV export work on every figure.
+- [x] Filters, paging and CSV export work on every figure; CSV cells cannot start spreadsheet
+      formulas; custom ranges are bounded (400 before the VA's first year or beyond two years);
+      the airport filter limits the route rows listed in the gaps figure.
 - [x] `pytest` passes (pre-existing failures on `origin/dev` are reported, not fixed here).

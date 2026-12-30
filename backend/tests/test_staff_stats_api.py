@@ -679,6 +679,106 @@ class StaffStatsTestCase(unittest.TestCase):
         self.assertEqual(by_date["2026-12-15"]["flights"], 0)
 
     # ------------------------------------------------------------------
+    # Review fixes (PR #198)
+    # ------------------------------------------------------------------
+
+    def test_generic_flightnums_never_merge_separate_flights(self):
+        # CM (manual EFB) and FLEET (unknown frame) identify no specific
+        # flight: rows filed under them on the same route and date are
+        # separate flights, never merged into one.
+        self._add_rows(
+            [
+                Pirep(id=101, pilotid=2, flightnum="FLEET", departure="OTHH", arrival="OMDB", flighttime=3000, date=date(2026, 12, 18), aircraftid=11, fuelused=0, multi="1.5", status=1),
+                Pirep(id=102, pilotid=4, flightnum="FLEET", departure="OTHH", arrival="OMDB", flighttime=3600, date=date(2026, 12, 18), aircraftid=11, fuelused=0, multi="1.5", status=1),
+                Pirep(id=103, pilotid=2, flightnum="CM", departure="OTHH", arrival="OTBD", flighttime=3000, date=date(2026, 12, 19), aircraftid=10, fuelused=0, multi="1.5", status=1),
+                Pirep(id=104, pilotid=3, flightnum="CM", departure="OTHH", arrival="OTBD", flighttime=3600, date=date(2026, 12, 19), aircraftid=10, fuelused=0, multi="1.5", status=1),
+            ]
+        )
+        ranking = {(i["departure"], i["arrival"]): i for i in self.stats("/routes/ranking").json()["items"]}
+        # p6 plus the two new FLEET rows: three flights on 2026-12-18.
+        self.assertEqual(ranking[("OTHH", "OMDB")]["flights"], 3)
+        # p7 (QTR8012, a specific cargo callsign) plus the two CM rows.
+        self.assertEqual(ranking[("OTHH", "OTBD")]["flights"], 3)
+        per_day = {i["date"]: i for i in self.stats("/flights-per-day", page_size=100).json()["items"]}
+        self.assertEqual(per_day["2026-12-18"]["flights"], 3)
+        self.assertEqual(per_day["2026-12-19"]["flights"], 2)
+        # Generic rows match no live registration, so unmatched grows too.
+        utilisation = self.stats("/aircraft/utilisation").json()
+        self.assertEqual(utilisation["unmatched"]["flights"], 6)
+
+    def test_repeat_filings_count_two_pilot_filings_merge(self):
+        # A specific flight number filed twice by the same pilot on the same
+        # route and date is two flights; a two-pilot filing of one specific
+        # flight is still one flight.
+        self._add_rows(
+            [
+                Pirep(id=105, pilotid=2, flightnum="A7-APA", departure="OTHH", arrival="EGLL", flighttime=3000, date=date(2026, 12, 26), aircraftid=10, fuelused=0, multi="1.5", status=1),
+                Pirep(id=106, pilotid=2, flightnum="A7-APA", departure="OTHH", arrival="EGLL", flighttime=3600, date=date(2026, 12, 26), aircraftid=10, fuelused=0, multi="1.5", status=1),
+                Pirep(id=107, pilotid=3, flightnum="QC009 A7-BFA", departure="OTHH", arrival="EBLG", flighttime=4000, date=date(2026, 12, 16), aircraftid=11, fuelused=0, multi="1.5", status=1),
+                Pirep(id=108, pilotid=4, flightnum="QC009 A7-BFA", departure="OTHH", arrival="EBLG", flighttime=4000, date=date(2026, 12, 16), aircraftid=11, fuelused=0, multi="1.5", status=1),
+            ]
+        )
+        ranking = {(i["departure"], i["arrival"]): i for i in self.stats("/routes/ranking").json()["items"]}
+        # Base 2 plus the same pilot's double filing, which counts twice.
+        self.assertEqual(ranking[("OTHH", "EGLL")]["flights"], 4)
+        # p5 (QC002) plus the dual-pilot QC009 filing: two flights, not three.
+        self.assertEqual(ranking[("OTHH", "EBLG")]["flights"], 2)
+        utilisation = {i["registration"]: i for i in self.stats("/aircraft/utilisation").json()["items"]}
+        self.assertEqual(utilisation["A7-APA"]["flights"], 5)
+        self.assertEqual(utilisation["A7-BFA"]["flights"], 2)
+        # Each filed row is one pilot flight, so pilot 2 flew four times.
+        pilots = {i["pilot_id"]: i for i in self.stats("/pilots/leaderboard").json()["items"]}
+        self.assertEqual(pilots[2]["flights"], 4)
+        self.assertAlmostEqual(pilots[2]["credited_hours"], 5.3)
+
+    def test_custom_range_year_one_is_400_not_500(self):
+        resp = self.stats("/flights-per-day", **{"from": "0001-01-01", "to": "0001-12-31"})
+        self.assertEqual(resp.status_code, 400)
+
+    def test_custom_range_before_first_year_is_400(self):
+        resp = self.stats("/routes/ranking", **{"from": "1000-01-01", "to": "1000-12-31"})
+        self.assertEqual(resp.status_code, 400)
+
+    def test_custom_range_over_two_years_is_400(self):
+        # 2024-01-01..2026-12-31 is 1096 days: too long for per-day figures.
+        resp = self.stats("/flights-per-day", **{"from": "2024-01-01", "to": "2026-12-31"})
+        self.assertEqual(resp.status_code, 400)
+
+    def test_custom_range_two_leap_years_allowed(self):
+        # 2024-01-01..2025-12-31 is 731 days (leap-inclusive) and stays allowed.
+        resp = self.stats("/routes/ranking", **{"from": "2024-01-01", "to": "2025-12-31"})
+        self.assertEqual(resp.status_code, 200)
+
+    def test_route_gaps_airport_filter_limits_route_rows(self):
+        # With an airport filter, only routes touching that airport are listed.
+        body = self.stats("/routes/gaps", airport="EGLL").json()
+        self.assertEqual(body["total"], 3)
+        self.assertEqual({i["route_id"] for i in body["items"]}, {101, 102, 105})
+
+    def test_csv_export_prefixes_formula_cells(self):
+        self._add_rows(
+            [
+                Route(id=106, fltnum="=QR100", dep="OMAA", arr="OTHH", codeshare=0),
+                Route(id=107, fltnum="\tQR200", dep="OMAA", arr="EGLL", codeshare=0),
+                Pilot(id=6, callsign="QRV906", name="+Risky Name"),
+                Pirep(id=110, pilotid=6, flightnum="=QR100", departure="OMAA", arrival="OTHH", flighttime=3600, date=date(2026, 12, 27), aircraftid=10, fuelused=0, multi="1.5", status=1),
+            ]
+        )
+        # Every string cell that could start a spreadsheet formula is prefixed
+        # with an apostrophe, in every export.
+        gaps = self.stats("/routes/gaps", format="csv").text.lstrip("﻿").strip().splitlines()
+        route_106 = next(line for line in gaps if line.startswith("106,"))
+        self.assertIn("'=QR100", route_106)
+        self.assertNotIn(",=QR100", route_106)
+        route_107 = next(line for line in gaps if line.startswith("107,"))
+        self.assertIn("'\tQR200", route_107)
+        leaderboard = self.stats("/pilots/leaderboard", format="csv").text.lstrip("﻿").strip().splitlines()
+        pilot_row = next(line for line in leaderboard if line.startswith("6,"))
+        self.assertIn("'+Risky Name", pilot_row)
+        # Normal cells stay untouched.
+        self.assertIn("OMAA,OTHH", route_106.replace("'=QR100", ""))
+
+    # ------------------------------------------------------------------
     # Counting rules locked end-to-end
     # ------------------------------------------------------------------
 

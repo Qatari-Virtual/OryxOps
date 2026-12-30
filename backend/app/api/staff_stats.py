@@ -13,6 +13,7 @@ from __future__ import annotations
 import csv
 import io
 from datetime import date, datetime, timezone
+from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import StreamingResponse
@@ -50,6 +51,11 @@ router = APIRouter(prefix="/v1/staff/stats", tags=["staff-stats"])
 FORMATS = ("json", "csv")
 #: CSV exports the full filtered result, not one page; bounded for safety.
 CSV_MAX_ROWS = 10_000
+
+#: Characters that can start a spreadsheet formula. Any string cell beginning
+#: with one of these is prefixed with an apostrophe so Excel and friends can
+#: never execute user data (OWASP CSV injection guidance).
+_CSV_FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
 
 CSV_COLUMNS: dict[str, list[str]] = {
     "routes-ranking": [
@@ -219,6 +225,14 @@ def _envelope(
     return envelope
 
 
+def _csv_safe_cell(value: Any) -> Any:
+    """Neutralise spreadsheet formula injection: prefix a leading apostrophe
+    onto any string cell that could otherwise start a formula."""
+    if isinstance(value, str) and value[:1] in _CSV_FORMULA_PREFIXES:
+        return f"'{value}"
+    return value
+
+
 def _csv_response(items: list[dict], columns: list[str], figure_slug: str) -> StreamingResponse:
     buffer = io.StringIO()
     buffer.write("﻿")  # BOM so Excel opens UTF-8 correctly
@@ -227,7 +241,9 @@ def _csv_response(items: list[dict], columns: list[str], figure_slug: str) -> St
     )
     writer.writeheader()
     for item in items:
-        writer.writerow({column: item.get(column, "") for column in columns})
+        writer.writerow(
+            {column: _csv_safe_cell(item.get(column, "")) for column in columns}
+        )
     return StreamingResponse(
         iter([buffer.getvalue()]),
         media_type="text/csv; charset=utf-8",

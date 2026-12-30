@@ -26,7 +26,7 @@ from dataclasses import dataclass, field
 from datetime import date, timedelta
 from typing import Any
 
-from sqlalchemy import String, distinct, func, literal, or_, select
+from sqlalchemy import case, distinct, func, literal, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.live_models import Aircraft, LiveAircraft, Pilot, Pirep, Route
@@ -56,6 +56,19 @@ PENDING_STATUS = 0
 
 #: Source that is designed for (OryxGate #108) but not implemented yet.
 DEFERRED_SOURCE = "if_flight_log"
+
+#: Flight numbers that identify no specific flight: the manual EFB placeholder
+#: "CM" and Oryxie's unknown-frame "FLEET". Rows filed under them never merge;
+#: each row is its own flight (docs/staff-statistics-spec.md §1.4).
+GENERIC_FLIGHTNUMS = ("CM", "FLEET")
+
+#: Guard rails for custom ranges (docs/staff-statistics-spec.md §2). Dates
+#: before the VA's first year are rejected outright (and used to overflow the
+#: previous-period arithmetic), and ranges are capped at about two years so
+#: per-day figures stay bounded. Adjust VA_FIRST_YEAR if the archive goes
+#: back further.
+VA_FIRST_YEAR = 2019
+MAX_CUSTOM_RANGE_DAYS = 731
 
 CREDITED_HOUR_LABEL = "credited_hour"
 
@@ -120,6 +133,12 @@ def resolve_period(
             raise ValueError("period=custom requires from and to dates")
         if date_from > date_to:
             raise ValueError("from must not be after to")
+        if date_from.year < VA_FIRST_YEAR:
+            raise ValueError(f"from must not be before {VA_FIRST_YEAR}, the VA's first year")
+        if (date_to - date_from).days + 1 > MAX_CUSTOM_RANGE_DAYS:
+            raise ValueError(
+                f"custom range must not exceed {MAX_CUSTOM_RANGE_DAYS} days (about two years)"
+            )
         start, end = date_from, date_to
     elif label == "this_week":
         start, end = today - timedelta(days=today.weekday()), today
@@ -348,21 +367,132 @@ def _pirep_clauses(
     return clauses
 
 
-def _flight_identity() -> Any:
-    """A flight = distinct (flightnum, departure, arrival, date) among accepted PIREPs."""
-    flightnum = func.coalesce(func.trim(Pirep.flightnum), "")
-    return (
-        flightnum.concat("|")
-        .concat(Pirep.departure)
-        .concat("|")
-        .concat(Pirep.arrival)
-        .concat("|")
-        .concat(func.cast(Pirep.date, String))
+def _norm_flightnum() -> Any:
+    """Trimmed, upper-cased flight number; '' for NULL."""
+    return func.coalesce(func.upper(func.trim(Pirep.flightnum)), "")
+
+
+def _generic_flightnum_cond() -> Any:
+    """CM, FLEET and blank flight numbers identify no specific flight."""
+    norm = _norm_flightnum()
+    return or_(norm == "", norm.in_(GENERIC_FLIGHTNUMS))
+
+
+def _flight_rows(
+    clauses: list[Any],
+    *,
+    join_live_aircraft: bool = False,
+    extra_clauses: list[Any] | None = None,
+) -> Any:
+    """Derived table: one row per accepted PIREP plus its flight contribution.
+
+    A flight is an identity group (flight number, departure, arrival, UTC
+    date). Generic flight numbers (CM, FLEET, NULL/blank) never merge: each
+    row is its own flight. A specific identity merges the rows of one shared
+    flight (a dual-pilot filing is one flight) but not one pilot's repeat
+    filings: the identity counts the maximum rows filed by a single pilot in
+    it. Aggregates therefore sum ``flight_contribution`` per group; the pilot
+    leaderboard instead counts rows, since every row a pilot filed is one of
+    their flights.
+    """
+    where = [*clauses, *(extra_clauses or [])]
+    norm = _norm_flightnum()
+    generic = _generic_flightnum_cond()
+    # Generic rows partition by their own id so nothing ever merges with them;
+    # specific rows carry NULL, which partitions as one value per identity.
+    generic_row = case((generic, Pirep.id), else_=None)
+
+    inner_cols = [
+        Pirep.id.label("pid"),
+        norm.label("fnum"),
+        Pirep.departure.label("fdep"),
+        Pirep.arrival.label("farr"),
+        Pirep.date.label("fdate"),
+        Pirep.pilotid.label("fpilotid"),
+        Pirep.aircraftid.label("facid"),
+        Pirep.flighttime.label("ftime"),
+        generic_row.label("generic_row"),
+        func.count()
+        .over(
+            partition_by=[
+                norm,
+                Pirep.departure,
+                Pirep.arrival,
+                Pirep.date,
+                Pirep.pilotid,
+                generic_row,
+            ]
+        )
+        .label("rows_per_pilot"),
+    ]
+    if join_live_aircraft:
+        inner_cols.append(LiveAircraft.id.label("faid"))
+
+    inner = select(*inner_cols).where(*where).select_from(Pirep)
+    if join_live_aircraft:
+        inner = inner.join(LiveAircraft, _registration_match())
+    level1 = inner.subquery("flight_pilot_rows")
+
+    identity_partition = [
+        level1.c.fnum,
+        level1.c.fdep,
+        level1.c.farr,
+        level1.c.fdate,
+        level1.c.generic_row,
+    ]
+    level2_cols = [
+        level1.c.pid,
+        level1.c.fnum,
+        level1.c.fdep,
+        level1.c.farr,
+        level1.c.fdate,
+        level1.c.fpilotid,
+        level1.c.facid,
+        level1.c.ftime,
+        level1.c.generic_row,
+        func.max(level1.c.rows_per_pilot)
+        .over(partition_by=identity_partition)
+        .label("identity_flights"),
+        func.row_number()
+        .over(partition_by=identity_partition, order_by=level1.c.pid)
+        .label("identity_row"),
+    ]
+    if join_live_aircraft:
+        level2_cols.append(level1.c.faid)
+    level2 = select(*level2_cols).subquery("flight_identity_rows")
+
+    level3_cols = [
+        level2.c.pid,
+        level2.c.fnum,
+        level2.c.fdep,
+        level2.c.farr,
+        level2.c.fdate,
+        level2.c.fpilotid,
+        level2.c.facid,
+        level2.c.ftime,
+        case((level2.c.identity_row == 1, level2.c.identity_flights), else_=0).label(
+            "flight_contribution"
+        ),
+    ]
+    if join_live_aircraft:
+        level3_cols.append(level2.c.faid)
+    return select(*level3_cols).subquery("flight_rows")
+
+
+def _fr_pair_key(fr: Any) -> Any:
+    return fr.c.fdep.concat("|").concat(fr.c.farr)
+
+
+def _registration_match() -> Any:
+    """A PIREP belongs to a live aircraft when its trimmed, upper-cased
+    flight number equals the registration or ends with " <registration>"
+    (the cargo callsign form ``QC<digits> <registration>``)."""
+    flightnum = func.upper(func.trim(Pirep.flightnum))
+    registration = func.upper(LiveAircraft.registration)
+    return or_(
+        flightnum == registration,
+        flightnum.like(literal("% ").concat(registration)),
     )
-
-
-def _pair_key() -> Any:
-    return Pirep.departure.concat("|").concat(Pirep.arrival)
 
 
 def _credited_hours(seconds: Any) -> float:
@@ -435,21 +565,19 @@ class PirepStatisticsSource(StatisticsSource):
         page_size: int,
     ) -> FigurePage:
         clauses = _pirep_clauses(period.start, period.end, filters)
-        flights = func.count(distinct(_flight_identity()))
-        seconds = func.sum(Pirep.flighttime)
-        pilots = func.count(distinct(Pirep.pilotid))
+        fr = _flight_rows(clauses)
+        flights = func.sum(fr.c.flight_contribution)
+        seconds = func.sum(fr.c.ftime)
+        pilots = func.count(distinct(fr.c.fpilotid))
 
         rows = await db.execute(
-            select(Pirep.departure, Pirep.arrival, flights, seconds, pilots)
-            .where(*clauses)
-            .group_by(Pirep.departure, Pirep.arrival)
-            .order_by(flights.desc(), seconds.desc(), Pirep.departure.asc(), Pirep.arrival.asc())
+            select(fr.c.fdep, fr.c.farr, flights, seconds, pilots)
+            .group_by(fr.c.fdep, fr.c.farr)
+            .order_by(flights.desc(), seconds.desc(), fr.c.fdep.asc(), fr.c.farr.asc())
             .limit(page_size)
             .offset((page - 1) * page_size)
         )
-        total_res = await db.execute(
-            select(func.count(distinct(_pair_key()))).where(*clauses)
-        )
+        total_res = await db.execute(select(func.count(distinct(_fr_pair_key(fr)))))
         total = total_res.scalar_one()
 
         route_meta = await self._route_metadata(db)
@@ -510,6 +638,11 @@ class PirepStatisticsSource(StatisticsSource):
             route_stmt = route_stmt.where(Route.codeshare == 0)
         elif filters.codeshare == "codeshare":
             route_stmt = route_stmt.where(Route.codeshare != 0)
+        if filters.airport:
+            # The airport filter limits which route rows are listed at all.
+            route_stmt = route_stmt.where(
+                or_(Route.dep == filters.airport, Route.arr == filters.airport)
+            )
         routes_res = await db.execute(route_stmt)
         routes = routes_res.scalars().all()
 
@@ -591,16 +724,15 @@ class PirepStatisticsSource(StatisticsSource):
         page_size: int,
     ) -> FigurePage:
         def day_query(start: date, end: date) -> Any:
-            clauses = _pirep_clauses(start, end, filters)
+            fr = _flight_rows(_pirep_clauses(start, end, filters))
             return (
                 select(
-                    Pirep.date,
-                    func.count(distinct(_flight_identity())),
-                    func.sum(Pirep.flighttime),
-                    func.count(distinct(Pirep.pilotid)),
+                    fr.c.fdate,
+                    func.sum(fr.c.flight_contribution),
+                    func.sum(fr.c.ftime),
+                    func.count(distinct(fr.c.fpilotid)),
                 )
-                .where(*clauses)
-                .group_by(Pirep.date)
+                .group_by(fr.c.fdate)
             )
 
         current_rows = await db.execute(day_query(period.start, period.end))
@@ -670,10 +802,13 @@ class PirepStatisticsSource(StatisticsSource):
         page_size: int,
     ) -> FigurePage:
         clauses = _pirep_clauses(period.start, period.end, filters)
-        flights = func.count(distinct(_flight_identity()))
-        seconds = func.sum(Pirep.flighttime)
-        routes = func.count(distinct(_pair_key()))
-        types = func.count(distinct(Pirep.aircraftid))
+        fr = _flight_rows(clauses)
+        # Every row a pilot filed is one of their flights (a dual-pilot flight
+        # files one row per pilot; repeat filings file one row each).
+        flights = func.count()
+        seconds = func.sum(fr.c.ftime)
+        routes = func.count(distinct(_fr_pair_key(fr)))
+        types = func.count(distinct(fr.c.facid))
 
         order_column = {
             "hours": seconds,
@@ -683,28 +818,25 @@ class PirepStatisticsSource(StatisticsSource):
         }[order_by]
 
         rows = await db.execute(
-            select(Pirep.pilotid, Pilot.callsign, Pilot.name, flights, seconds, routes, types)
-            .join(Pilot, Pilot.id == Pirep.pilotid)
-            .where(*clauses)
-            .group_by(Pirep.pilotid, Pilot.callsign, Pilot.name)
-            .order_by(order_column.desc(), Pirep.pilotid.asc())
+            select(fr.c.fpilotid, Pilot.callsign, Pilot.name, flights, seconds, routes, types)
+            .join(Pilot, Pilot.id == fr.c.fpilotid)
+            .group_by(fr.c.fpilotid, Pilot.callsign, Pilot.name)
+            .order_by(order_column.desc(), fr.c.fpilotid.asc())
             .limit(page_size)
             .offset((page - 1) * page_size)
         )
-        total_res = await db.execute(
-            select(func.count(distinct(Pirep.pilotid))).where(*clauses)
-        )
+        total_res = await db.execute(select(func.count(distinct(fr.c.fpilotid))))
         total = total_res.scalar_one()
 
         prev_clauses = _pirep_clauses(period.prev_start, period.prev_end, filters)
+        prev_fr = _flight_rows(prev_clauses)
         prev_rows = await db.execute(
             select(
-                Pirep.pilotid,
-                func.count(distinct(_flight_identity())),
-                func.sum(Pirep.flighttime),
+                prev_fr.c.fpilotid,
+                func.count(),
+                func.sum(prev_fr.c.ftime),
             )
-            .where(*prev_clauses)
-            .group_by(Pirep.pilotid)
+            .group_by(prev_fr.c.fpilotid)
         )
         prev_map = {row[0]: (row[1], row[2]) for row in prev_rows.all()}
 
@@ -779,19 +911,18 @@ class PirepStatisticsSource(StatisticsSource):
         fleet = fleet_rows.all()
 
         def matched_query(start: date, end: date) -> Any:
-            clauses = _pirep_clauses(start, end, filters)
+            fr = _flight_rows(
+                _pirep_clauses(start, end, filters), join_live_aircraft=True
+            )
             return (
                 select(
-                    LiveAircraft.id,
-                    func.count(distinct(_flight_identity())),
-                    func.sum(Pirep.flighttime),
-                    func.count(distinct(Pirep.pilotid)),
-                    func.count(distinct(Pirep.date)),
+                    fr.c.faid,
+                    func.sum(fr.c.flight_contribution),
+                    func.sum(fr.c.ftime),
+                    func.count(distinct(fr.c.fpilotid)),
+                    func.count(distinct(fr.c.fdate)),
                 )
-                .select_from(Pirep)
-                .join(LiveAircraft, self._registration_match())
-                .where(*clauses)
-                .group_by(LiveAircraft.id)
+                .group_by(fr.c.faid)
             )
 
         current_rows = await db.execute(matched_query(period.start, period.end))
@@ -799,12 +930,12 @@ class PirepStatisticsSource(StatisticsSource):
         prev_rows = await db.execute(matched_query(period.prev_start, period.prev_end))
         prev = {row[0]: (row[1], row[2]) for row in prev_rows.all()}
 
+        unmatched_fr = _flight_rows(
+            _pirep_clauses(period.start, period.end, filters),
+            extra_clauses=[~select(LiveAircraft.id).where(_registration_match()).exists()],
+        )
         unmatched_rows = await db.execute(
-            select(func.count(distinct(_flight_identity())), func.sum(Pirep.flighttime))
-            .where(
-                *_pirep_clauses(period.start, period.end, filters),
-                ~select(LiveAircraft.id).where(self._registration_match()).exists(),
-            )
+            select(func.sum(unmatched_fr.c.flight_contribution), func.sum(unmatched_fr.c.ftime))
         )
         unmatched_flights, unmatched_seconds = unmatched_rows.one()
 
@@ -847,18 +978,6 @@ class PirepStatisticsSource(StatisticsSource):
 
     # -- helpers -------------------------------------------------------
 
-    @staticmethod
-    def _registration_match() -> Any:
-        """A PIREP belongs to a live aircraft when its trimmed, upper-cased
-        flight number equals the registration or ends with " <registration>"
-        (the cargo callsign form ``QC<digits> <registration>``)."""
-        flightnum = _flightnum_upper()
-        registration = func.upper(LiveAircraft.registration)
-        return or_(
-            flightnum == registration,
-            flightnum.like(literal("% ").concat(registration)),
-        )
-
     async def _pair_aggregates(
         self,
         db: AsyncSession,
@@ -887,16 +1006,16 @@ class PirepStatisticsSource(StatisticsSource):
         elif include_codeshare and filters.codeshare == "own":
             clauses.append(~_codeshare_exists())
 
+        fr = _flight_rows(clauses)
         rows = await db.execute(
             select(
-                Pirep.departure,
-                Pirep.arrival,
-                func.count(distinct(_flight_identity())),
-                func.sum(Pirep.flighttime),
-                func.count(distinct(Pirep.pilotid)),
+                fr.c.fdep,
+                fr.c.farr,
+                func.sum(fr.c.flight_contribution),
+                func.sum(fr.c.ftime),
+                func.count(distinct(fr.c.fpilotid)),
             )
-            .where(*clauses)
-            .group_by(Pirep.departure, Pirep.arrival)
+            .group_by(fr.c.fdep, fr.c.farr)
         )
         return {
             (row[0], row[1]): (row[2], row[3], row[4]) for row in rows.all()

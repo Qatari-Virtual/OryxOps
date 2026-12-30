@@ -133,6 +133,44 @@ class ResolvePeriodTests(unittest.TestCase):
                 date_to=date(2026, 12, 1),
             )
 
+    def test_custom_range_rejects_dates_before_the_first_year(self):
+        # Year 1 used to overflow the previous-period arithmetic (a 500).
+        with self.assertRaises(ValueError):
+            resolve_period(
+                "custom",
+                date(2026, 12, 30),
+                date_from=date(1, 1, 1),
+                date_to=date(1, 12, 31),
+            )
+        with self.assertRaises(ValueError):
+            resolve_period(
+                "custom",
+                date(2026, 12, 30),
+                date_from=date(1000, 1, 1),
+                date_to=date(1000, 12, 31),
+            )
+
+    def test_custom_range_rejects_ranges_over_two_years(self):
+        with self.assertRaises(ValueError):
+            resolve_period(
+                "custom",
+                date(2026, 12, 30),
+                date_from=date(2024, 1, 1),
+                date_to=date(2026, 12, 31),
+            )
+
+    def test_custom_range_allows_two_leap_years(self):
+        # 731 days is the leap-inclusive two-year cap and stays allowed.
+        rp = resolve_period(
+            "custom",
+            date(2026, 12, 30),
+            date_from=date(2024, 1, 1),
+            date_to=date(2025, 12, 31),
+        )
+        self.assertEqual(rp.length_days, 731)
+        self.assertEqual(rp.prev_start, date(2021, 12, 31))
+        self.assertEqual(rp.prev_end, date(2023, 12, 31))
+
     def test_unknown_period_label_rejected(self):
         with self.assertRaises(ValueError):
             resolve_period("last_year", date(2026, 12, 30))
