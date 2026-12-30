@@ -179,16 +179,13 @@ async def get_airport_class_and_fee(db: AsyncSession, icao_code: str) -> tuple[s
 async def get_takeoff_deadlines(
     oryxgate: OryxGateClient, bookings: list[LiveFlightBooking]
 ) -> dict[int, datetime]:
-    """Map booking id to its naive UTC takeoff deadline, for the 2-leg bookings among these."""
-    # Both legs are stored with the same booked_at; the timer runs on the claimed first leg.
-    booked_together = [(b.departure_pilot_id, b.booked_at) for b in bookings]
+    """Map booking id to its naive UTC takeoff deadline. The timer runs on the claimed leg."""
     waiting = {
         booking.schedule.if_schedule_id: booking
         for booking in bookings
         if booking.status == "booked"
         and booking.schedule
         and booking.schedule.if_schedule_id
-        and booked_together.count((booking.departure_pilot_id, booking.booked_at)) == 2
     }
     if not waiting:
         return {}

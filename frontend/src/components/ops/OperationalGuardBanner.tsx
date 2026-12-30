@@ -20,7 +20,8 @@ export interface OperationalGuardBannerProps {
   pilotCallsign?: string | null;
   /** Pass null when the duration is not known. */
   stoppedMinutes?: number | null;
-  escalationSecondsRemaining?: number;
+  /** Pass null when nothing happens by itself; then there is no countdown. */
+  escalationSecondsRemaining?: number | null;
   /** While above zero the reminder button is disabled and counts down. */
   reminderCooldownSeconds?: number;
   /**
@@ -79,7 +80,9 @@ export function OperationalGuardBanner({
   const [error, setError] = React.useState("");
   const [pending, setPending] = React.useState(false);
   const [released, setReleased] = React.useState(false);
-  const secondsRemaining = useCountdown(escalationSecondsRemaining, released);
+  const secondsRemaining = useCountdown(escalationSecondsRemaining ?? 0, released);
+  const hasTimer = escalationSecondsRemaining !== null;
+  const expired = hasTimer && secondsRemaining === 0;
   const cooldown = useCountdown(reminderCooldownSeconds);
 
   const run = (handler: (() => void | Promise<unknown>) | undefined, onSuccess: () => void) => {
@@ -112,7 +115,7 @@ export function OperationalGuardBanner({
       variant="accent-stripe"
       className={cn(
         "border-l-4 p-5 sm:p-6",
-        isTakeoffAlert && secondsRemaining > 0 ? "border-l-amber-500!" : "border-l-rose-500!",
+        isTakeoffAlert && !expired ? "border-l-amber-500!" : "border-l-rose-500!",
         className,
       )}
     >
@@ -148,9 +151,9 @@ export function OperationalGuardBanner({
                 {released ? (
                   "Released from the pilot."
                 ) : isTakeoffAlert ? (
-                  secondsRemaining > 0
-                    ? "Must take off before the timer ends, or its flights are released."
-                    : "Did not take off in time. Its flights are about to be released."
+                  expired
+                    ? "Did not take off in time. Its flights are about to be released."
+                    : "Must take off before the timer ends, or its flights are released."
                 ) : stoppedMinutes === null ? (
                   "Stopped in flight."
                 ) : (
@@ -171,7 +174,7 @@ export function OperationalGuardBanner({
           </Badge>
         </div>
 
-        {!released && (
+        {!released && hasTimer && (
           <div className="flex flex-col gap-3 rounded-lg border border-border bg-muted/40 p-4 sm:flex-row sm:items-center sm:justify-between">
             <div className="flex items-center gap-3">
               <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-background text-muted-foreground">

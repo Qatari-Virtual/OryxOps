@@ -426,6 +426,8 @@ class AwardGranted(Base):
 
 
 class LiveIFOAuthToken(Base):
+    """Written by OryxGate only; OryxOps reads it (TASK-7.18)."""
+
     __tablename__ = "live_if_oauth_tokens"
 
     id = Column(Integer, primary_key=True, autoincrement=True)
@@ -435,6 +437,7 @@ class LiveIFOAuthToken(Base):
     expires_at = Column(DateTime, nullable=False)
     scope = Column(String(500), nullable=True)
     if_user_id = Column(String(36), nullable=True)
+    is_valid = Column(Boolean, nullable=False, default=True)
     created_at = Column(DateTime, nullable=False, default=datetime.utcnow)
     updated_at = Column(DateTime, nullable=False, default=datetime.utcnow, onupdate=datetime.utcnow)
 

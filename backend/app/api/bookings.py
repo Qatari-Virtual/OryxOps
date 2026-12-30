@@ -22,5 +22,5 @@ async def create_booking(
     db: AsyncSession = Depends(get_db),
     oryxgate: OryxGateClient = Depends(get_oryxgate_client),
 ) -> DispatchBriefing:
-    """Book 1 or 2 consecutive staff schedules; 2 legs start the takeoff deadline."""
+    """Book 1 or 2 consecutive staff schedules; the claim starts the takeoff timer."""
     return await create_schedule_booking(db, oryxgate, pilot, body.schedule_ids)

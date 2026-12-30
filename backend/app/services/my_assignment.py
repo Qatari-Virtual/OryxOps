@@ -128,9 +128,7 @@ async def _route_duration(db: AsyncSession, leg: OrganizationScheduleData) -> in
 def _takeoff_deadline(
     monitors: dict[str, MonitorData], legs: list[OrganizationScheduleData]
 ) -> str | None:
-    """The deadline OryxGate enforces on a multi-leg assignment."""
-    if len(legs) < 2:
-        return None
+    """The deadline OryxGate enforces on these legs."""
     deadlines = [deadline_of(monitors[leg.id]) for leg in legs if leg.id in monitors]
     return min((f"{deadline.isoformat()}Z" for deadline in deadlines if deadline), default=None)
 
@@ -221,11 +219,7 @@ async def get_my_assignment(
     flight = await _active_takeoff(oryxgate, (pilot.ifuserid or "").strip())
 
     stopped = await _stopped_flights(oryxgate)
-    monitors = (
-        await open_takeoff_monitors(oryxgate)
-        if any(len(schedules) > 1 for schedules in by_registration.values())
-        else {}
-    )
+    monitors = await open_takeoff_monitors(oryxgate)
 
     assignments = []
     for registration, schedules in by_registration.items():

@@ -588,12 +588,12 @@ Durations tick in the browser (every 30 s) from the server's timestamps: `45m`, 
 The `/admin/track` route, staff only: every active guard alert, with a reminder and a release for each. It replaces the single-flight Leaflet map; the Fleet Tracker map shows live positions.
 
 1. **Header:** `Guard Console` title.
-2. **Filter:** underline `Tabs` with counts: `All Alerts`, `Stopped at TOD`, `2-Leg Takeoff Expiry`.
-3. **One `OperationalGuardBanner` per alert**, soonest first: registration and pilot callsign, what happened, a countdown to `escalates_at` in tabular figures, and two actions:
+2. **Filter:** underline `Tabs` with counts: `All Alerts`, `Stopped at TOD`, `Takeoff Expiry` (1 or 2 legs).
+3. **One `OperationalGuardBanner` per alert**, stopped flights first, then the soonest deadline: registration and pilot callsign, what happened, a countdown to `escalates_at` in tabular figures (none when it is null, as for stopped flights), and two actions:
    - `Send Discord Reminder` (`RiDiscordLine`). For 10 minutes after `last_reminded_at`, whoever sent it, the button is disabled and shows `Remind again in 09:41`. A `429` says a reminder was already sent; other failures show the server's reason.
    - `Hold to Force Release` (`RiLockUnlockLine`): a 1.5 s hold.
 4. **The banner waits for the server.** A handler may return a promise: success is shown when it resolves, and the error's message when it rejects. An alert is never shown as released before the server confirms it.
-5. **No promise of automatic unassignment for stopped flights.** Only takeoff deadlines are released automatically, so a stopped alert says `Escalates in`, then `Escalation time has passed`.
+5. **No promise of automatic unassignment for stopped flights.** Only takeoff deadlines are released automatically, so a stopped alert has no countdown.
 
 **States:** `Skeleton` while loading; an error with `Retry`; `No active alerts` when empty.
 

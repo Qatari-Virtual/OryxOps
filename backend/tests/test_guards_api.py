@@ -153,6 +153,24 @@ class GuardsApiTests(unittest.TestCase):
         self.assertEqual(alerts["stopped_at_tod"]["pilot_callsign"], "QRV007")
         self.assertIsNone(alerts["takeoff_deadline_expired"]["pilot_callsign"])
 
+    def test_the_pilot_of_an_ended_claim_has_no_say_in_the_next_flight(self):
+        # Pilot 7 still holds our claim, but OryxGate gave the flight to pilot 9.
+        self.gate.get_fleet_schedules.return_value.schedules[0].crew[0].user_id = "if-user-9"
+        self.assertEqual(self.alerts()["stopped_at_tod"]["pilot_callsign"], "QRV009")
+        with patch(WEBHOOK, AsyncMock(return_value=True)) as webhook:
+            self.assertEqual(self.client().post(REMIND).status_code, 200)
+        self.assertIn("222", webhook.await_args.args[1])
+        self.db.tables.update(StaffRole=[], Permission=[])
+        self.assertEqual(self.client().post(RELEASE).status_code, 403)
+        self.gate.release_monitor.assert_not_awaited()
+
+        self.gate.get_fleet_schedules.return_value.schedules[0].crew = []
+        self.assertIsNone(self.alerts()["stopped_at_tod"]["pilot_callsign"])
+
+    def test_our_claim_counts_when_oryxgate_cannot_name_the_crew(self):
+        self.gate.get_fleet_schedules.side_effect = OryxGateError("down")
+        self.assertEqual(self.client().post(RELEASE).status_code, 200)
+
     def test_gateway_failures(self):
         for error, code in ((OryxGateError("down"), 502), (OryxGateTimeoutError("slow"), 504)):
             self.gate.get_monitors = AsyncMock(side_effect=error)

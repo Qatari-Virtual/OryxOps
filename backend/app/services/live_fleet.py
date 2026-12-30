@@ -34,7 +34,7 @@ from app.services.availability import (
     _types_by_livery,
     classify_aircraft_category,
 )
-from app.services.guards import open_takeoff_monitors, time_limit, timer_start
+from app.services.guards import deadline_of, open_takeoff_monitors, timer_start
 from app.services.my_assignment import AIRPORTS_CSV
 from app.services.oryxgate import OryxGateClient, OryxGateError, calculate_great_circle_progress
 from app.services.pilot_utils import ifc_avatar_url
@@ -207,16 +207,6 @@ def _manufacturer(icao: str | None, name: str | None) -> str | None:
     return words[0] if words else None
 
 
-def _naive_utc(value: str | None) -> datetime | None:
-    if not value:
-        return None
-    try:
-        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
-    except ValueError:
-        return None
-    return parsed.astimezone(timezone.utc).replace(tzinfo=None) if parsed.tzinfo else parsed
-
-
 def _position(
     state: str, registration: str, airport: AirportOut | None, current: OrganizationScheduleData | None
 ) -> str:
@@ -380,11 +370,8 @@ async def get_live_fleet_overview(
             started = timer_start(monitor) if monitor else None
             if started is not None:
                 claimed_since = f"{started.isoformat()}Z"
-                limit = time_limit(monitor)
-                if limit is not None:
-                    # The window does not start before the aircraft parked.
-                    start = max(started, _naive_utc(ground_since) or started)
-                    deadline = f"{(start + limit).isoformat()}Z"
+                if limit := deadline_of(monitor):
+                    deadline = f"{limit.isoformat()}Z"
 
         trips: list[TripOut] = []
         if state == "stopped":

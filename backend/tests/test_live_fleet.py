@@ -345,8 +345,8 @@ class LiveFleetTests(unittest.TestCase):
         )["A7-ALA"]
 
         self.assertEqual(item["claimed_since"], f"{claimed.isoformat()}Z")
-        # As Oryxie counts it: the window cannot start before the aircraft parked.
-        self.assertEqual(item["takeoff_deadline_at"], f"{(parked + timedelta(hours=6)).isoformat()}Z")
+        # As OryxGate enforces it, whenever the aircraft parked.
+        self.assertEqual(item["takeoff_deadline_at"], f"{(claimed + timedelta(hours=6)).isoformat()}Z")
 
     def test_no_claim_time_without_a_crew_or_in_the_air(self):
         monitors = [monitor("QR183", "A7-ALA", NOW), monitor("QR1", "A7-OUT", NOW)]

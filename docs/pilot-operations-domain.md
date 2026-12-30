@@ -167,23 +167,24 @@ stateDiagram-v2
 **Effects (one transaction, committed only after OryxGate accepts the claim):**
 1. The airframe is locked to the pilot and claimed in OryxGate for the first leg.
 2. Each schedule gets one `live_flight_bookings` row. Schedule times set by staff are never changed.
-3. The claim starts the takeoff timer in OryxGate (OPS-2). OryxOps stores no deadline. The response gives `takeoff_deadline_at = booked_at + X hours` for 2 legs; afterwards every page shows the deadline of OryxGate's timer. A 1-leg booking shows no deadline.
+3. The claim starts the takeoff timer in OryxGate (OPS-2). OryxOps stores no deadline. The response and every page show the deadline of that timer (`timer_started_at + limit_hours`), for 1 leg as well as 2. Without a timer, `takeoff_deadline_at` is `null` and nothing is shown.
 
 **Booking an aircraft the pilot already claimed (`TASK-7.13`):**
 - Claiming an aircraft that has an upcoming schedule also creates a 1-leg booking for the pilot (departure pilot only). A new booking on the same aircraft replaces it: the old one becomes `released`. It is not replaced once dispatched.
 - OryxGate accepts one crew per schedule, so the pilot's old schedule is released there right before the new one is claimed. The local lock stays with the pilot the whole time, so no other OryxOps pilot can take the aircraft in between.
 - If a later step fails, the local claim and booking are left as they were and the old schedule is claimed again in OryxGate.
-- The takeoff deadline counts from the booking, not from the claim.
 
-**Booking window:** the takeoff deadline counts from the booking, so a flight booked further ahead would be released before it departs. A flight therefore opens for booking `X - 1` hours before its departure; the last hour is for a late takeoff. This also keeps a flight weeks ahead from locking the aircraft for everyone flying it sooner.
+**Booking window:** OryxGate's timer starts with the booking, so a flight booked further ahead would be released before it departs. A flight therefore opens for booking `X - 1` hours before its departure; the last hour is for a late takeoff. This also keeps a flight weeks ahead from locking the aircraft for everyone flying it sooner.
 
 **Enforcement:** OryxGate runs the only worker. It checks for a takeoff and releases the crew when the time is up; releasing an airframe closes its timer. OryxOps has no worker and reads or writes no `if_*` table.
 
-**After an automatic release:** OryxGate cannot change our tables, so the local claim and bookings stay until someone needs them. Before a claim or booking, OryxOps asks OryxGate (`GET /monitors/{schedule_id}`) about the bookings of that pilot and of that aircraft. Those whose monitor is `unassigned` become `released`. If OryxGate cannot answer, the booking stays and the aircraft counts as claimed.
+**After an automatic release:** OryxGate cannot change our tables, so the local claim and bookings stay until someone needs them. Before bookings are listed or dispatched, and before a claim or booking, OryxOps asks OryxGate which monitors are `unassigned` (`GET /monitors`). Those bookings become `released`, unless their pilot is still crew of the schedule in `GET /fleet/schedules`: the monitor is then an old one and the booking is new. If OryxGate cannot answer, the booking stays and the aircraft counts as claimed.
 
-**Configuration:** `TAKEOFF_DEADLINE_HOURS` (whole hours, minimum 2, default 6) sets the booking window and the deadline in the response. It must equal OryxGate's own limit.
+**Who holds a flight:** guard alerts, reminders and force release go by OryxGate's crew. The local claim only counts when OryxGate cannot name the schedule.
 
-**Response (`201`), the dispatch briefing:** `aircraft_id`, `registration`, `aircraft_icao`, `booked_at`, `takeoff_deadline_at` (null for 1 leg), `route` (whole booking, e.g. `OTHH-EGLL-OTHH`) and `legs[]`. The top-level `callsign`, `cruise_flight_level`, `ete_minutes`, `ete` and `block_fuel_kg` describe the first leg, the next flight to dispatch; `legs[]` repeats them for every leg.
+**Configuration:** `TAKEOFF_DEADLINE_HOURS` (whole hours, minimum 2, default 6) only sets the booking window. OryxGate has two limits, 6 hours at a hub and 12 elsewhere; this must equal the shorter one.
+
+**Response (`201`), the dispatch briefing:** `aircraft_id`, `registration`, `aircraft_icao`, `booked_at`, `takeoff_deadline_at` (null without a timer), `route` (whole booking, e.g. `OTHH-EGLL-OTHH`) and `legs[]`. The top-level `callsign`, `cruise_flight_level`, `ete_minutes`, `ete` and `block_fuel_kg` describe the first leg, the next flight to dispatch; `legs[]` repeats them for every leg.
 
 Cruise level comes from `aircrafts.json` for the flight direction at 80% load (null for types without a profile). Block fuel is a planning estimate: hourly burn for the type x ETE, plus 5% contingency and a 30-minute reserve, rounded up to 100 kg. It does not replace a SimBrief OFP.
 
@@ -263,7 +264,7 @@ A detail that cannot be found is `null`; it never fails the request. Flight hour
 
 **Takeoff time:** `legs[].takeoff_at` (ISO 8601 UTC) comes from OryxGate `GET /pilots/{if_user_id}/flights`: the pilot's active flight that has taken off, matched to the leg by origin and destination. It is `null` otherwise, and a failed lookup never fails the request.
 
-**Takeoff deadline (`TASK-7.2`):** with two legs, `takeoff_deadline_at` (ISO 8601 UTC) is `timer_started_at + limit_hours` of the open takeoff monitor in OryxGate for one of the legs' schedule IDs, the earliest if both have one. It is `null` for one leg, without such a monitor, or when OryxGate cannot answer.
+**Takeoff deadline (`TASK-7.2`):** `takeoff_deadline_at` (ISO 8601 UTC) is `timer_started_at + limit_hours` of the open takeoff monitor in OryxGate for one of the legs' schedule IDs, the earliest if two have one. It is `null` without such a monitor or when OryxGate cannot answer.
 
 ```json
 {
@@ -311,7 +312,7 @@ When the UI component design system and showcase page are fully established and 
 - **Live state and schedules** come from OryxGate (`/fleet/live`, `/fleet/stopped`, `/fleet/schedules`). The airport of a parked aircraft is the nearest airport (within 10 km) to its last position. A hangared aircraft (`is_hangared`) may have no position (`telemetry: null`); it is then at OryxGate's `next_departure_icao`, where its next flight leaves from, so waiting aircraft stay on the Fleet Tracker. With neither, pages say `Virtual hangar` and it is not on the map.
 - **Position:** on the ground it is `hub` or `away`; in the air `inbound` when the current flight ends at its hub, `outbound` when it starts there, else `enroute`. Hubs are per registration, as in Oryxie.
 - **Time on the ground:** OryxGate `on_ground_since`.
-- **Claim not yet flown:** OryxGate's open takeoff monitors (`GET /monitors`). The window starts at the later of `timer_started_at` and `on_ground_since`. Without a monitor no time is shown.
+- **Claim not yet flown:** OryxGate's open takeoff monitors (`GET /monitors`). The deadline is `timer_started_at + limit_hours`, as OryxGate enforces it. Without a monitor no time is shown.
 - **Who booked:** schedule crew from OryxGate, shown as the Crew Center callsign and name matched on the Infinite Flight user id.
 - **Departure times:** Infinite Flight schedules have none, so the takeoff deadline is the only "when".
 

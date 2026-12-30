@@ -153,7 +153,7 @@ class MyAssignmentTests(unittest.TestCase):
         self.assertIsNone(body["legs"][0]["duration_seconds"])
         self.assertIsNone(body["legs"][0]["destination_city"])
 
-    def test_two_legs_carry_the_takeoff_deadline(self):
+    def test_assignments_carry_the_takeoff_deadline(self):
         def timer(schedule_id, hour, **extra):
             started = datetime(2027, 1, 15, hour, tzinfo=timezone.utc)
             values = {"monitor_type": "takeoff", "lifecycle": "monitoring", "limit_hours": 6}
@@ -166,7 +166,7 @@ class MyAssignmentTests(unittest.TestCase):
 
         timers = [timer("2", 9), timer("1", 8, lifecycle="warned"), timer("other", 1)]
         self.assertEqual(deadline(two, monitors=timers), "2027-01-15T14:00:00Z")
-        self.assertIsNone(deadline(two[:1], monitors=timers))
+        self.assertEqual(deadline(two[:1], monitors=timers), "2027-01-15T14:00:00Z")
         self.assertIsNone(deadline(two))
         self.assertIsNone(deadline(two, monitors=[timer("1", 8, monitor_type="stopped")]))
         self.assertIsNone(deadline(two, monitors=[timer("1", 8, limit_hours=None)]))

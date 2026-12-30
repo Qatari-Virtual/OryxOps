@@ -117,6 +117,17 @@ describe("Guard Console", () => {
     expect(within(takeoff).getByRole("timer")).toHaveTextContent(/^01:(29|30):\d\d$/);
   });
 
+  it("lists stopped flights first and without a countdown that is not there", async () => {
+    alerts = [TAKEOFF(), { ...STOPPED(), escalates_at: null, seconds_remaining: 0 }];
+    renderPage();
+    const stopped = await card("A7-BAB");
+    expect(shown()).toEqual(["A7-BAB", "A7-ANG"]);
+    expect(within(stopped).queryByRole("timer")).not.toBeInTheDocument();
+    expect(within(stopped).queryByText(/escalation time/i)).not.toBeInTheDocument();
+    expect(within(stopped).getByRole("button", { name: /hold to force release/i })).toBeEnabled();
+    expect(within(await card("A7-ANG")).getByRole("timer")).toBeInTheDocument();
+  });
+
   it("filters by kind of alert", async () => {
     renderPage();
     await card("A7-BAB");
@@ -124,7 +135,7 @@ describe("Guard Console", () => {
 
     pick(/Stopped at TOD/);
     expect(shown()).toEqual(["A7-BAB"]);
-    pick(/2-Leg Takeoff Expiry/);
+    pick(/^Takeoff Expiry/);
     expect(shown()).toEqual(["A7-ANG"]);
     pick(/All Alerts/);
     expect(shown()).toEqual(["A7-BAB", "A7-ANG"]);

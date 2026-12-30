@@ -30,6 +30,7 @@ from app.services.booking_service import (
     reconcile_all_payouts,
     rebook_delayed,
 )
+from app.services.guards import release_expired_claims
 from app.services.if_tracking_service import get_flight_progress
 from app.services.oryxgate import OryxGateClient
 from app.services.pilot_utils import get_pilot_avatar
@@ -124,6 +125,7 @@ async def list_bookings(
 ):
     # Reconcile payouts globally for all pilots
     await reconcile_all_payouts(db)
+    await release_expired_claims(db, oryxgate)
 
     bookings = await get_bookings(db, pilot_id, schedule_id, status, group_id)
 
@@ -198,7 +200,9 @@ async def dispatch_booking_route(
     booking_id: int,
     db: AsyncSession = Depends(get_db),
     pilot: Pilot = Depends(get_current_pilot),
+    oryxgate: OryxGateClient = Depends(get_oryxgate_client),
 ):
+    await release_expired_claims(db, oryxgate, booking_id=booking_id)
     booking = await dispatch_booking(db, booking_id, pilot.id)
     if not booking:
         raise HTTPException(status_code=400, detail="Cannot dispatch flight or not authorized")

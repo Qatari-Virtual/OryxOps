@@ -6,13 +6,14 @@ import asyncio
 import re
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 from app.models.live_models import LiveAircraft, LiveFlightBooking
+from app.schemas.telemetry import FleetSchedulesData
 from app.services.oryxgate import OryxGateServerError
 
 import test_bookings_api
-from test_bookings_api import takeoff_monitor
+from test_bookings_api import GATE_SCHEDULE_ID, takeoff_monitor
 
 APP = Path(__file__).resolve().parents[1] / "app"
 
@@ -56,9 +57,51 @@ class ExpiredClaimTests(test_bookings_api.BookingsTestCase):
     def test_a_running_or_unreadable_timer_keeps_the_booking(self):
         self.gate.monitors = [takeoff_monitor("warned")]
         self.assertEqual(self.book([11, 12], pilot_id=2).status_code, 409)
-        self.gate.get_monitor.side_effect = OryxGateServerError("down")
+        self.gate.get_monitors.side_effect = OryxGateServerError("down")
         self.assertEqual(self.book([11, 12], pilot_id=2).status_code, 409)
         self.assertEqual(self.statuses(), ["booked", "booked"])
+
+    def crew(self, *user_ids):
+        self.gate.get_fleet_schedules.return_value = FleetSchedulesData.model_validate(
+            {"schedules": [{"id": GATE_SCHEDULE_ID, "crew": [{"user_id": u} for u in user_ids]}]}
+        )
+
+    def test_an_old_ended_timer_does_not_release_a_new_booking(self):
+        # The pilot booked the released flight again and OryxGate did not restart its timer.
+        self.gate.monitors = [takeoff_monitor("unassigned")]
+        self.crew("IF-USER-1")
+        self.assertEqual(self.book([11, 12], pilot_id=2).status_code, 409)
+        self.assertEqual(self.list().status_code, 200)
+        self.assertEqual(self.statuses(), ["booked", "booked"])
+
+        # Someone else has the flight now, so the booking is over.
+        self.crew("if-user-2")
+        self.list()
+        self.assertEqual(self.statuses(), ["released", "released"])
+
+    def test_unreadable_crew_keeps_the_booking(self):
+        self.gate.monitors = [takeoff_monitor("unassigned")]
+        self.gate.get_fleet_schedules.side_effect = OryxGateServerError("down")
+        self.assertEqual(self.list().status_code, 200)
+        self.assertEqual(self.statuses(), ["booked", "booked"])
+
+    def list(self):
+        with patch("app.api.endpoints.bookings.reconcile_all_payouts", AsyncMock()):
+            return self.client().get("/api/bookings", params={"pilot_id": 1, "status": "booked"})
+
+    def test_an_expired_booking_leaves_the_list(self):
+        self.assertEqual(len(self.list().json()), 2)
+        self.gate.monitors = [takeoff_monitor("unassigned")]
+        self.assertEqual(self.list().json(), [])
+        self.assertEqual(self.statuses(), ["released", "released"])
+        self.assertIsNone(self.rows(LiveAircraft)[0].current_pilot_id)
+
+    def test_an_expired_booking_cannot_be_dispatched(self):
+        self.gate.monitors = [takeoff_monitor("unassigned")]
+        booking_id = self.rows(LiveFlightBooking)[0].id
+        res = self.client().post(f"/api/bookings/{booking_id}/dispatch")
+        self.assertEqual(res.status_code, 400, res.text)
+        self.assertEqual(self.statuses(), ["released", "released"])
 
 
 class OryxGateOwnsTheMonitorsTests(unittest.IsolatedAsyncioTestCase):
