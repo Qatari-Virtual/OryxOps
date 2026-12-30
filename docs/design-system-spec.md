@@ -21,7 +21,7 @@ OryxOps is an executive-tier aviation operations console. Its visual language me
 
 The design system is powered by semantic CSS variables defined in `frontend/src/style.css` (or `globals.css`). Components use semantic CSS tokens rather than hardcoded hex colors, enabling automatic light and dark mode adaptation.
 
-Dark mode is the `.dark` class on `<html>`, set by the header toggle. Tailwind `dark:` utilities follow that class, not the operating system (`@custom-variant dark` in `style.css`).
+Dark mode is the `.dark` class on `<html>`, set by the header toggle. The top bar has no currency switch: amounts are in QAR only. Tailwind `dark:` utilities follow that class, not the operating system (`@custom-variant dark` in `style.css`).
 
 ### 2.1 Brand Tokens (Al-Annabi & Champagne Gold)
 

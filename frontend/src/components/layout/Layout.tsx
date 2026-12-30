@@ -23,7 +23,6 @@ import { cn } from "@/lib/utils";
 import { useAppSelector } from "../../store/hooks";
 import { hasPilotAccess as checkPilotAccess, isAdmin as checkIsAdmin, isExecutive as checkIsExecutive, isStaff as checkIsStaff } from "../../lib/access";
 import { signOut } from "../../lib/sso";
-import { useCurrency } from "../../hooks/useCurrency";
 import { useOnline } from "../../hooks/useOnline";
 import { api } from "../../api/client";
 
@@ -176,7 +175,6 @@ function SidebarContent({ user, theme, navLabel, collapsed = false }: SidebarCon
 
 export default function Layout() {
   const location = useLocation();
-  const { currency, setCurrency } = useCurrency();
   const online = useOnline();
   const { user } = useAppSelector((s) => s.auth);
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -340,13 +338,6 @@ export default function Layout() {
               </p>
             )}
 
-            <button
-              onClick={() => setCurrency(currency === "QAR" ? "USD" : "QAR")}
-              className="text-gray-500 hover:text-brand transition-colors px-2.5 py-1.5 rounded-xl hover:bg-brand-hover-bg flex items-center justify-center cursor-pointer font-mono text-xs font-bold border border-brand-border gap-1"
-              title="Switch Currency"
-            >
-              {currency === "QAR" ? "﷼ QAR" : "$ USD"}
-            </button>
             <button
               onClick={toggleTheme}
               className="text-muted-foreground hover:text-primary transition-colors p-2 rounded-xl hover:bg-accent flex items-center justify-center cursor-pointer"

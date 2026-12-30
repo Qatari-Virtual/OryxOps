@@ -5,7 +5,6 @@ import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { configureStore } from "@reduxjs/toolkit";
 import authReducer from "../../../store/slices/authSlice";
 import type { AuthUser } from "../../../types/auth";
-import { CurrencyProvider } from "../../../hooks/useCurrency";
 import Layout from "../Layout";
 
 vi.mock("../../../api/client", () => ({
@@ -39,15 +38,13 @@ function renderLayout({ user = pilot, path = "/" }: { user?: AuthUser; path?: st
   });
   return render(
     <Provider store={store}>
-      <CurrencyProvider>
-        <MemoryRouter initialEntries={[path]}>
-          <Routes>
-            <Route element={<Layout />}>
-              <Route path="*" element={<p>page content</p>} />
-            </Route>
-          </Routes>
-        </MemoryRouter>
-      </CurrencyProvider>
+      <MemoryRouter initialEntries={[path]}>
+        <Routes>
+          <Route element={<Layout />}>
+            <Route path="*" element={<p>page content</p>} />
+          </Route>
+        </Routes>
+      </MemoryRouter>
     </Provider>,
   );
 }
@@ -77,6 +74,14 @@ describe("Layout scrolling", () => {
     renderLayout();
     // Without `relative`, hidden screen-reader text scrolls the whole page as well.
     expect(screen.getByRole("main").parentElement).toHaveClass("relative", "overflow-y-auto");
+  });
+});
+
+describe("Layout top bar", () => {
+  it("has no currency switch", () => {
+    renderLayout();
+    expect(screen.queryByTitle("Switch Currency")).not.toBeInTheDocument();
+    expect(screen.queryByText(/QAR$|USD/)).not.toBeInTheDocument();
   });
 });
 

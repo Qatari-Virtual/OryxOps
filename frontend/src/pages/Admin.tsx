@@ -1,7 +1,6 @@
 import { useEffect, useState, useMemo } from "react";
 import { useAppDispatch, useAppSelector } from "../store/hooks";
 import { canManageRates } from "../lib/access";
-import { useCurrency } from "../hooks/useCurrency";
 import { api } from "../api/client";
 import { AdminBiddingPage } from "./admin/AdminBiddingPage";
 import PaxBoardingModal from "../components/efb/briefing/PaxBoardingModal";
@@ -1154,8 +1153,9 @@ export function RatesTab() {
 }
 
 
+const formatAmount = (qar: number) => `${Math.round(qar).toLocaleString()} QAR`;
+
 export function LegSimulatorPanel() {
-  const { currency, formatAmount } = useCurrency();
   const { settings } = useAppSelector((s) => s.admin);
   const specs = useAppSelector((s) => s.aircraft.specs) || {};
 
