@@ -29,7 +29,7 @@ from app.services.schedule_service import (
     generate_auto_schedules,
 )
 from app.services.if_sync_service import IFScheduleSync, try_auto_sync_to_if
-from app.services.if_live_client import IFTokenManager
+from app.services.if_live_client import get_if_client
 
 router = APIRouter(prefix="/schedules", tags=["schedules"])
 
@@ -418,8 +418,7 @@ async def delete_schedule_route(
 
     if schedule.if_schedule_id:
         try:
-            manager = IFTokenManager()
-            client = await manager.get_client(db, pilot.id)
+            client = await get_if_client(pilot.id)
             await client.open()
             try:
                 sync = IFScheduleSync(client)
@@ -520,8 +519,7 @@ async def reject_schedule(
 
     if schedule.if_schedule_id:
         try:
-            manager = IFTokenManager()
-            client = await manager.get_client(db, pilot.id)
+            client = await get_if_client(pilot.id)
             await client.open()
             try:
                 sync = IFScheduleSync(client)

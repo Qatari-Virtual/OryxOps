@@ -8,12 +8,13 @@ from sqlalchemy import select, or_
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.models.live_models import LiveAircraft, LiveFlightSchedule, LiveIFOAuthToken, Pilot
+from app.models.live_models import LiveAircraft, LiveFlightSchedule, Pilot
 from app.services.if_live_client import (
     IFLiveClient,
+    IFLiveError,
     IFScheduleRequest,
-    IFTokenManager,
     PersistentFlightType,
+    get_if_client,
 )
 
 
@@ -211,22 +212,7 @@ async def try_auto_sync_to_if(
         if aircraft is None or not aircraft.if_organization_aircraft_id:
             return None
 
-        # Find any staff member with a valid IF token
-        result = await db.execute(
-            select(LiveIFOAuthToken)
-            .where(LiveIFOAuthToken.refresh_token != "")
-            .where(LiveIFOAuthToken.refresh_token.isnot(None))
-        )
-        token_row = result.scalars().first()
-        if token_row is None:
-            return None
-
-        # Build client + sync
-        manager = IFTokenManager()
-        client = await manager.get_client(db, token_row.pilot_id)
-        if not isinstance(client, IFLiveClient):
-            return None
-
+        client = await get_if_client()
         try:
             await client.open()
             sync = IFScheduleSync(client)
@@ -278,18 +264,11 @@ async def sync_aircraft_location(db: AsyncSession, airframe_id: int) -> dict:
     if not aircraft or not aircraft.if_organization_aircraft_id:
         raise ValueError("Aircraft is not linked to Infinite Flight.")
         
-    # 2. Get any available staff token to initialize client
-    token_result = await db.execute(
-        select(LiveIFOAuthToken)
-        .where(LiveIFOAuthToken.refresh_token != "")
-        .where(LiveIFOAuthToken.refresh_token.isnot(None))
-    )
-    token_row = token_result.scalars().first()
-    if not token_row:
-        raise ValueError("No connected Infinite Flight staff token available.")
-        
-    manager = IFTokenManager()
-    client = await manager.get_client(db, token_row.pilot_id)
+    # 2. Use any admin login
+    try:
+        client = await get_if_client()
+    except IFLiveError as exc:
+        raise ValueError(exc.detail) from exc
     await client.open()
     
     try:

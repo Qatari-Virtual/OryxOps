@@ -6,15 +6,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.database import get_db
 from app.core.dependencies import get_current_staff
 from app.models.live_models import LiveAircraft, LiveFlightSchedule, Pilot
-from app.services.if_live_client import IFLiveClient, IFTokenManager
+from app.services.if_live_client import IFLiveAuthError, IFLiveClient, get_if_client
 from app.services.if_sync_service import IFScheduleSync, sync_aircraft_location
 from app.services.oryxgate import OryxGateClient, OryxGateError
 
 router = APIRouter(prefix="/infinite-flight", tags=["infinite-flight"])
 
 logger = logging.getLogger(__name__)
-
-_manager = IFTokenManager()
 
 
 def _normalize_reg(reg: str) -> set[str]:
@@ -23,9 +21,11 @@ def _normalize_reg(reg: str) -> set[str]:
     return {cleaned, cleaned.replace("-", "")}
 
 
-async def _get_if_client(db: AsyncSession, pilot: Pilot) -> IFLiveClient:
+async def _get_if_client(pilot: Pilot) -> IFLiveClient:
     try:
-        client = await _manager.get_client(db, pilot.id)
+        client = await get_if_client(pilot.id)
+    except IFLiveAuthError as exc:
+        raise HTTPException(status_code=401, detail=exc.detail)
     except Exception:
         raise HTTPException(
             status_code=401,
@@ -54,7 +54,7 @@ async def if_auth_status(
     )
     row = result.scalar_one_or_none()
 
-    if row is None or not row.refresh_token:
+    if row is None or not row.refresh_token or not row.is_valid:
         return {"connected": False}
 
     return {
@@ -75,7 +75,7 @@ async def if_list_organizations(
     db: AsyncSession = Depends(get_db),
     pilot: Pilot = Depends(get_current_staff),
 ):
-    client = await _get_if_client(db, pilot)
+    client = await _get_if_client(pilot)
     try:
         orgs = await client.list_organizations()
         return [
@@ -99,7 +99,7 @@ async def if_list_org_aircraft(
     db: AsyncSession = Depends(get_db),
     pilot: Pilot = Depends(get_current_staff),
 ):
-    client = await _get_if_client(db, pilot)
+    client = await _get_if_client(pilot)
     try:
         aircraft = await client.list_organization_aircraft(organization_id)
         return [
@@ -125,7 +125,7 @@ async def if_aircraft_matches(
     """Return IF aircraft alongside local aircraft, with match suggestions."""
     from sqlalchemy import select
 
-    client = await _get_if_client(db, pilot)
+    client = await _get_if_client(pilot)
     try:
         orgs = await client.list_organizations()
     finally:
@@ -133,7 +133,7 @@ async def if_aircraft_matches(
 
     if_aircraft: list[dict] = []
     for org in orgs:
-        client2 = await _get_if_client(db, pilot)
+        client2 = await _get_if_client(pilot)
         try:
             ac_list = await client2.list_organization_aircraft(org.id)
             for a in ac_list:
@@ -192,7 +192,7 @@ async def if_sync_all_aircraft(
     """
     from sqlalchemy import select
 
-    client = await _get_if_client(db, pilot)
+    client = await _get_if_client(pilot)
     try:
         orgs = await client.list_organizations()
     finally:
@@ -200,7 +200,7 @@ async def if_sync_all_aircraft(
 
     if_aircraft: list[dict] = []
     for org in orgs:
-        client2 = await _get_if_client(db, pilot)
+        client2 = await _get_if_client(pilot)
         try:
             ac_list = await client2.list_organization_aircraft(org.id)
             for a in ac_list:
@@ -252,19 +252,10 @@ async def if_fleet_status(
         return {"aircraft": [], "error": None}
 
     try:
-        client = await _get_if_client(db, pilot)
+        client = await _get_if_client(pilot)
     except HTTPException:
-        from app.models.live_models import LiveIFOAuthToken
-        token_result = await db.execute(
-            select(LiveIFOAuthToken)
-            .where(LiveIFOAuthToken.refresh_token != "")
-            .where(LiveIFOAuthToken.refresh_token.isnot(None))
-        )
-        token_row = token_result.scalars().first()
-        if token_row is None:
-            return {"aircraft": [], "error": "Not connected to Infinite Flight"}
         try:
-            client = await _manager.get_client(db, token_row.pilot_id)
+            client = await get_if_client()
             await client.open()
         except Exception:
             return {"aircraft": [], "error": "Not connected to Infinite Flight"}
@@ -330,7 +321,7 @@ async def if_list_aircraft_schedules(
     db: AsyncSession = Depends(get_db),
     pilot: Pilot = Depends(get_current_staff),
 ):
-    client = await _get_if_client(db, pilot)
+    client = await _get_if_client(pilot)
     try:
         schedules = await client.list_aircraft_schedules(aircraft_id)
         return [
@@ -366,7 +357,7 @@ async def if_sync_aircraft(
     pilot: Pilot = Depends(get_current_staff),
 ):
     """Push approved local schedules to IF for the given aircraft."""
-    client = await _get_if_client(db, pilot)
+    client = await _get_if_client(pilot)
     try:
         sync = IFScheduleSync(client)
         result = await sync.sync_aircraft_schedules(
@@ -395,7 +386,7 @@ async def if_push_schedule(
     if schedule is None:
         raise HTTPException(status_code=404, detail="Schedule not found")
 
-    client = await _get_if_client(db, pilot)
+    client = await _get_if_client(pilot)
     try:
         sync = IFScheduleSync(client)
         if_id = await sync.push_schedule(db, schedule, if_aircraft_id)
@@ -421,7 +412,7 @@ async def if_delete_schedule(
     if schedule is None:
         raise HTTPException(status_code=404, detail="Schedule not found")
 
-    client = await _get_if_client(db, pilot)
+    client = await _get_if_client(pilot)
     try:
         sync = IFScheduleSync(client)
         ok = await sync.delete_if_schedule(db, schedule)
