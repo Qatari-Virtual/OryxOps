@@ -384,6 +384,14 @@ Releases an active aircraft claim / unassigns crew from the IF v3 schedule.
 
 ---
 
+#### `GET /api/v1/fleet/flights?since=` and `GET /api/v1/fleet/aircraft/{registration_or_id}/flights`
+Infinite Flight flight log (OryxGate PR #112, which holds the full contract in its `docs/api-spec.md`).
+Client: `get_fleet_flights(since)` and `get_aircraft_flight_log(registration_or_id, page, page_size)`.
+The data may only be held in memory, at most 1 hour from `fetched_at`; see
+`docs/staff-statistics-spec.md` §8.
+
+---
+
 ### 3.3. Flights & Routes
 
 #### `GET /api/v1/flights/{flight_id}/route`

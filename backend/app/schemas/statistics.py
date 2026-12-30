@@ -128,3 +128,134 @@ class UnmatchedPireps(BaseModel):
 class AircraftUtilisationEnvelope(StatsEnvelopeBase):
     items: list[AircraftUtilisationItem]
     unmatched: UnmatchedPireps | None = None
+
+
+# ---------------------------------------------------------------------------
+# Infinite Flight flight-log source: block hours, completeness, expiry
+# ---------------------------------------------------------------------------
+
+
+class MissingAircraft(BaseModel):
+    aircraft_id: str
+    registration: str | None = None
+    reason: str
+
+
+class FlightLogEnvelopeBase(StatsEnvelopeBase):
+    expires_at: datetime | None = None
+    missing_aircraft: list[MissingAircraft]
+
+
+class FlightLogRouteRankingItem(BaseModel):
+    departure: str
+    arrival: str
+    flights: int
+    block_hours: float
+    pilots: int
+    prev_flights: int
+    prev_block_hours: float
+    prev_pilots: int
+    scheduled: bool
+    codeshare: bool
+    route_ids: list[int]
+    route_numbers: list[str]
+
+
+class FlightLogRouteRankingEnvelope(FlightLogEnvelopeBase):
+    items: list[FlightLogRouteRankingItem]
+
+
+class FlightLogDayItem(BaseModel):
+    date: date
+    flights: int
+    block_hours: float
+    pilots: int
+    aircraft: int
+    prev_flights: int
+    prev_block_hours: float
+
+
+class FlightLogFlightsPerDayEnvelope(FlightLogEnvelopeBase):
+    items: list[FlightLogDayItem]
+
+
+class FlightLogLeaderboardItem(BaseModel):
+    pilot_id: int
+    callsign: str | None = None
+    name: str | None = None
+    flights: int
+    block_hours: float
+    routes: int
+    aircraft_types: int
+    prev_flights: int
+    prev_block_hours: float
+    newly_active: bool
+
+
+class FlightLogUnmatched(BaseModel):
+    flights: int
+    block_hours: float
+
+
+class FlightLogUnmatchedPilots(FlightLogUnmatched):
+    pilots: int
+
+
+class FlightLogLeaderboardEnvelope(FlightLogEnvelopeBase):
+    items: list[FlightLogLeaderboardItem]
+    unmatched: FlightLogUnmatchedPilots | None = None
+
+
+class FlightLogAircraftBase(BaseModel):
+    aircraft_id: int
+    registration: str
+    aircraft_type_id: int
+    aircraft_type_icao: str | None = None
+    aircraft_type_name: str | None = None
+    #: False: the log was not read, so figures are null rather than zero.
+    data_read: bool
+    #: True: only the newest flights were read; figures are lower bounds.
+    partial: bool
+
+
+class FlightLogUtilisationItem(FlightLogAircraftBase):
+    flights: int | None = None
+    block_hours: float | None = None
+    pilots: int | None = None
+    days_flown: int | None = None
+    days_idle: int | None = None
+    prev_flights: int | None = None
+    prev_block_hours: float | None = None
+
+
+class FlightLogUtilisationEnvelope(FlightLogEnvelopeBase):
+    items: list[FlightLogUtilisationItem]
+    unmatched: FlightLogUnmatched | None = None
+
+
+class FlightLogAircraftDay(BaseModel):
+    date: date
+    flights: int
+    block_hours: float
+
+
+class FlightLogAircraftByDayItem(FlightLogAircraftBase):
+    days: list[FlightLogAircraftDay] | None = None
+
+
+class FlightLogAircraftByDayEnvelope(FlightLogEnvelopeBase):
+    items: list[FlightLogAircraftByDayItem]
+    unmatched: FlightLogUnmatched | None = None
+
+
+class FlightLogWeekdayHourItem(BaseModel):
+    weekday: int  # 0 = Monday
+    hour: int  # UTC
+    departures: int
+    arrivals: int
+    prev_departures: int
+    prev_arrivals: int
+
+
+class FlightLogWeekdayHoursEnvelope(FlightLogEnvelopeBase):
+    items: list[FlightLogWeekdayHourItem]

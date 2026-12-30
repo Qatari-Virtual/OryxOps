@@ -307,11 +307,6 @@ class StaffStatsTestCase(unittest.TestCase):
         resp = self.stats("/routes/ranking", source="guesswork")
         self.assertEqual(resp.status_code, 400)
 
-    def test_flight_log_source_not_implemented_yet(self):
-        resp = self.stats("/routes/ranking", source="if_flight_log")
-        self.assertEqual(resp.status_code, 501)
-        self.assertIn("OryxGate", resp.json()["detail"])
-
     # ------------------------------------------------------------------
     # Route ranking
     # ------------------------------------------------------------------
