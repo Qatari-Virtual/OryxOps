@@ -86,6 +86,8 @@ export interface AircraftRank extends Hours {
 
 export interface AircraftDays {
   registration: string;
+  aircraft_type_id?: number;
+  aircraft_type_name?: string | null;
   days: (Hours & { date: string; flights: number | null })[] | null;
 }
 

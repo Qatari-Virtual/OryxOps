@@ -157,6 +157,23 @@ Aircraft select; its type, position and hub; the current queue (claimed and flyi
 - Overlaps with timed legs already queued are warned.
 - Timed legs show their departure on Live Fleet, Available Fleet and My Scheduled Flights.
 
+### 6.4 Fleet state split and usage insights (TASK-8.8, #211)
+
+Infinite Flight data, and totals calculated from it, are only cached, never stored (staff-statistics-spec.md §1.8). So there is **no history of fleet states**: stopped, waiting and parked time over past periods is not known.
+
+**Aircraft page**
+
+- **Fleet right now** (either source): the live fleet read when the page opens, one bar split into the Fleet Tracker's five states (`--state-*`), each with its icon, name, count and share. Fleet-wide; the page's filters do not apply.
+- **Flying and on the ground** (flight log only, PIREP hours are not block hours): from the `aircraft/by-day` figures already on the page. Per day, week (from Monday) or month, the share of fleet time flying and on the ground, hours flown per aircraft per day, and a table. A day is 24 hours per aircraft, today only the hours elapsed (UTC). A flight counts on the day it took off; flying is capped at the time available per aircraft and bar. Unknown aircraft-days are left out of both.
+- **Where to improve:** aircraft with no flights in the whole period and, when there are several types, the least used type.
+- The aircraft type filter narrows the aircraft counted. With an airport, operation or codeshare filter the last two are replaced by one sentence, because filtered-out flying would read as ground time.
+
+**Pilot page** (from the 100 pilots with most hours, said on the page when there are more)
+
+- **To reward:** three with most hours, three with the biggest increase in flights, and the newly active.
+- **To encourage:** pilots with at least two flights the period before who now have half as many or fewer. Those with none stay under `Stopped flying`.
+- A line says when pending PIREPs may still change the figures.
+
 ## 7. Extension points
 
 Later TASK-8 pages reuse, without changing them: the `Staff Operations` sidebar group, `StaffOpsApi` (`store/api/staffOpsApi.ts`, `injectEndpoints` per domain), the flag vocabulary of 2.2, and this document's API conventions (snake_case, ISO 8601 UTC, `502`/`504` gateway errors). TASK-8.2 adds `Plan routes` to the row; the statistics pages add their own endpoints under `/api/v1/staff/`.

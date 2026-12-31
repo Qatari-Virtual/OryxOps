@@ -4,6 +4,7 @@ import { Heatmap } from "@/components/charts/Heatmap";
 import { Page, Section } from "@/components/layout/Page";
 import { Change, Choice, Loaded, useStatsFilters } from "@/components/staff/stats";
 import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
 import {
   hoursOf,
   useGetInactivePilotsQuery,
@@ -65,6 +66,72 @@ function Detail({ query, pilotId }: { query: StatsQuery; pilotId: number }) {
   );
 }
 
+/** Who to reward and who to encourage, against the period before. */
+function Picks({ query }: { query: StatsQuery }) {
+  const board = useGetPilotLeaderboardQuery({ ...query, order_by: "hours", page_size: 100 });
+  const data = board.currentData;
+  if (!data) return null;
+  const top = [...data.items].sort((a, b) => (hoursOf(b) ?? 0) - (hoursOf(a) ?? 0)).slice(0, 3);
+  const gain = (pilot: (typeof data.items)[number]) => pilot.flights - (pilot.prev_flights ?? pilot.flights);
+  const improved = data.items
+    .filter((pilot) => pilot.prev_flights && gain(pilot) > 0)
+    .sort((a, b) => gain(b) - gain(a))
+    .slice(0, 3);
+  const fresh = data.items.filter((pilot) => pilot.newly_active);
+  const slowing = data.items.filter(
+    (pilot) => pilot.prev_flights !== null && pilot.prev_flights >= 2 && pilot.flights * 2 <= pilot.prev_flights,
+  );
+  const reward: [string, string[]][] = [
+    ["Most hours", top.map((pilot) => `${who(pilot)} (${hoursOf(pilot)} h)`)],
+    ["Most improved", improved.map((pilot) => `${who(pilot)} (+${gain(pilot)} flights)`)],
+    ["Newly active", fresh.map(who)],
+  ];
+  return (
+    <>
+      {(!data.complete || data.total > data.items.length) && (
+        <p className="text-sm text-muted-foreground">
+          {!data.complete && "These figures can still change: there are pending PIREPs. "}
+          {data.total > data.items.length && `Picks come from the ${data.items.length} pilots with most hours.`}
+        </p>
+      )}
+      <Section title="To reward">
+        {data.items.length === 0 ? (
+          <p className="text-sm text-muted-foreground">Nothing in this period.</p>
+        ) : (
+          <Card className="divide-y divide-border px-4 text-sm">
+            {reward
+              .filter(([, names]) => names.length > 0)
+              .map(([label, names]) => (
+                <p key={label} className="py-2">
+                  <span className="font-bold">{label}: </span>
+                  {names.join(", ")}
+                </p>
+              ))}
+          </Card>
+        )}
+      </Section>
+      <Section title="To encourage">
+        {slowing.length === 0 ? (
+          <p className="text-sm text-muted-foreground">Nobody who flew has slowed down by half or more.</p>
+        ) : (
+          <Card className="px-4">
+            <ul className="divide-y divide-border text-sm">
+              {slowing.map((pilot) => (
+                <li key={pilot.pilot_id} className="flex flex-wrap gap-x-3 py-2">
+                  <span className="font-bold">{who(pilot)}</span>
+                  <span className="tabular-nums text-muted-foreground">
+                    {pilot.flights} flights, {pilot.prev_flights} the period before
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </Card>
+        )}
+      </Section>
+    </>
+  );
+}
+
 function Figures({ query }: { query: StatsQuery }) {
   const [order, setOrder] = React.useState("flights");
   const [open, setOpen] = React.useState<number | null>(null);
@@ -73,6 +140,7 @@ function Figures({ query }: { query: StatsQuery }) {
 
   return (
     <>
+      <Picks query={query} />
       <Section title="Leaderboard" note={<Choice label="Ranking" value={order} options={ORDERS} onChange={setOrder} />}>
         <Loaded query={board} empty={(data) => data.items.length === 0}>
           {(data) => (
