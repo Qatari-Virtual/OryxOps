@@ -26,6 +26,7 @@ import Transfers from "./pages/Transfers";
 import Admin from "./pages/Admin";
 import OperationsBoard from "./pages/staff/OperationsBoard";
 import SchedulePlanner from "./pages/staff/SchedulePlanner";
+const RouteMapPage = lazy(() => import("./pages/staff/RouteMapPage"));
 const RouteAnalytics = lazy(() => import("./pages/staff/RouteAnalytics"));
 const PilotAnalytics = lazy(() => import("./pages/staff/PilotAnalytics"));
 const AircraftAnalytics = lazy(() => import("./pages/staff/AircraftAnalytics"));
@@ -218,6 +219,7 @@ export default function App() {
           <Route path="/admin/track" element={<StaffRoute><LiveTracker /></StaffRoute>} />
           <Route path="/staff/ops" element={<StaffRoute><OperationsBoard /></StaffRoute>} />
           <Route path="/staff/planner" element={<StaffRoute><SchedulePlanner /></StaffRoute>} />
+          <Route path="/staff/route-map" element={<StaffRoute><Suspense fallback={null}><RouteMapPage /></Suspense></StaffRoute>} />
           <Route path="/staff/analytics/routes" element={<StaffRoute><Suspense fallback={null}><RouteAnalytics /></Suspense></StaffRoute>} />
           <Route path="/staff/analytics/pilots" element={<StaffRoute><Suspense fallback={null}><PilotAnalytics /></Suspense></StaffRoute>} />
           <Route path="/staff/analytics/aircraft" element={<StaffRoute><Suspense fallback={null}><AircraftAnalytics /></Suspense></StaffRoute>} />

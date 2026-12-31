@@ -47,7 +47,7 @@ export function Choice({
 }
 
 /** Period and filters. `query` is null while custom dates or the airport code are incomplete. */
-export function useStatsFilters() {
+export function useStatsFilters(grid = "grid grid-cols-2 gap-2 sm:grid-cols-4") {
   const [period, setPeriod] = React.useState("last_30_days");
   const [from, setFrom] = React.useState("");
   const [to, setTo] = React.useState("");
@@ -70,7 +70,7 @@ export function useStatsFilters() {
         };
 
   const controls = (
-    <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+    <div className={grid}>
       <Choice label="Period" value={period} options={PERIODS} onChange={setPeriod} />
       <Choice
         label="Operation"

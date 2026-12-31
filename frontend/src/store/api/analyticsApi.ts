@@ -96,6 +96,22 @@ export interface WeekdayHour {
   arrivals: number;
 }
 
+export interface MapRoute {
+  departure: string;
+  arrival: string;
+  flights: number;
+  /** `[longitude, latitude]` */
+  from: [number, number];
+  to: [number, number];
+}
+
+export interface RouteMapData {
+  items: MapRoute[];
+  total: number;
+  complete: boolean;
+  expires_at: string | null;
+}
+
 export interface RouteDetail {
   history: { date: string; flights: number }[];
   aircraft_types: { name: string; flights: number }[];
@@ -158,6 +174,10 @@ export const analyticsApi = oryxOpsApi.injectEndpoints({
       getAirportWeekday: builder.query<{ items: { airport: string; weekdays: number[] }[] }, StatsQuery>({
         query: (query) => stats("routes/airport-weekday", query),
       }),
+      getRouteMap: builder.query<RouteMapData, StatsQuery & { hour_from?: string; hour_to?: string }>({
+        query: (query) => stats("routes/map", query),
+        keepUnusedDataFor: 0,
+      }),
       getRouteDetail: builder.query<RouteDetail, StatsQuery & { departure: string; arrival: string }>({
         query: (query) => stats("routes/detail", query),
       }),
@@ -192,6 +212,7 @@ export const {
   useGetAircraftTypesQuery,
   useGetAirportWeekdayQuery,
   useGetRouteDetailQuery,
+  useGetRouteMapQuery,
   useGetInactivePilotsQuery,
   useGetPilotDetailQuery,
   useGetPirepAircraftDaysQuery,

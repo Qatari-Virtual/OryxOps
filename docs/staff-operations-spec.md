@@ -143,6 +143,7 @@ Aircraft select; its type, position and hub; the current queue (claimed and flyi
 
 ### 6.2 Pages
 
+- **Route map** (`/staff/route-map`, full screen like the Fleet Tracker: a side panel on desktop, a bottom sheet with foldable filters on phones): city pairs as great-circle lines, thicker when flown more, filtered by the page's period and filters. With a UTC departure window (may cross midnight) it reads the flight log (`GET /routes/map?source=if_flight_log&hour_from&hour_to`), 180 days at most; without one it reads PIREPs, which record no time. At most 300 routes; click a line or a row of the list to pick one, which shows its flights, distance and a planner link.
 - **Routes:** top and least flown (10 each, CSV), flights per day against the previous period (periods up to a year), departures by airport and weekday, route detail.
 - **Pilots:** top 100 by flights, hours, routes or aircraft types, newly active, stopped flying, and a pilot's activity by day.
 - **Aircraft:** source is the flight log, or PIREPs (needed beyond 180 days). Aircraft by day coloured by hours, departures by weekday and UTC hour (flight log only), leaderboard, comparison by type, recent flights (flight log only). Source, data start, fetch time and missing aircraft are shown. Unknown figures are blank, never zero.

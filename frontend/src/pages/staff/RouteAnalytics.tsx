@@ -183,6 +183,9 @@ export default function RouteAnalytics() {
   const { query, controls } = useStatsFilters();
   return (
     <Page title="Route Analytics" className="max-w-6xl space-y-4">
+      <Link to="/staff/route-map" className={buttonVariants({ variant: "outline", size: "sm" })}>
+        Open route map
+      </Link>
       {controls}
       {query ? <Figures query={query} /> : <p className="text-sm text-muted-foreground">Pick both dates.</p>}
     </Page>

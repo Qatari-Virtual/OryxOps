@@ -27,6 +27,7 @@ const STAFF_NAV = [
   ["Cargo Admin", "/cargo/admin"],
   ["Operations Board", "/staff/ops"],
   ["Schedule Planner", "/staff/planner"],
+  ["Route Map", "/staff/route-map"],
   ["Route Analytics", "/staff/analytics/routes"],
   ["Pilot Activity", "/staff/analytics/pilots"],
   ["Aircraft Utilisation", "/staff/analytics/aircraft"],
