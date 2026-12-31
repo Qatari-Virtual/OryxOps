@@ -87,6 +87,32 @@ async def get_current_cargo_admin(
     )
 
 
+async def get_current_vip_admin(
+    pilot=Depends(get_current_pilot),
+    db: AsyncSession = Depends(get_db),
+):
+    if is_global_admin_pilot(pilot):
+        return pilot
+
+    from app.models.live_models import StaffRole
+
+    role_res = await db.execute(
+        select(StaffRole.id)
+        .where(
+            StaffRole.user_id == pilot.id,
+            StaffRole.level.in_(("Executive", "Manager")),
+        )
+        .limit(1)
+    )
+    if role_res.scalar_one_or_none() is not None:
+        return pilot
+
+    raise HTTPException(
+        status_code=status.HTTP_403_FORBIDDEN,
+        detail="VIP admin access required (Executive or Manager)",
+    )
+
+
 async def get_current_staff(
     pilot=Depends(get_current_pilot),
     db: AsyncSession = Depends(get_db),

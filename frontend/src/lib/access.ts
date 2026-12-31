@@ -47,6 +47,12 @@ export function canManageCargoAdmin(user: AccessLikeUser): boolean {
   );
 }
 
+/** Access to `/vip/admin` route (Executive, Manager, or global admins only). */
+export function canManageVipAdmin(user: AccessLikeUser): boolean {
+  if (!user) return false;
+  return isAdmin(user) || hasStaffLevel(user, "Manager");
+}
+
 /** Access to `/cargo/admin` route (full cargo admins see 7 tabs; other staff see Airports & Tiers). */
 export function canAccessCargoAdmin(user: AccessLikeUser): boolean {
   return canManageCargoAdmin(user) || isStaff(user);

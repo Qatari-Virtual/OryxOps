@@ -90,6 +90,10 @@ export const oryxOpsApi = createApi({
     "StaffOperations",
     "StaffPlanner",
     "Pirep",
+    "VipBoard",
+    "VipFleet",
+    "VipAssignment",
+    "VipAdmin",
   ],
   endpoints: () => ({}),
 });
