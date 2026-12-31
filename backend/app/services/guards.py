@@ -28,7 +28,10 @@ _INACTIVE_BOOKING_STATUSES = frozenset(
 async def open_monitors(oryxgate: OryxGateClient) -> list[MonitorData]:
     """Every running takeoff timer and stopped flight that nobody has taken over."""
     found = await asyncio.gather(
-        *(oryxgate.get_monitors(lifecycle=lifecycle) for lifecycle in OPEN_LIFECYCLES)
+        *(
+            oryxgate.get_monitors(lifecycle=lifecycle, limit=_MAX_MONITORS)
+            for lifecycle in OPEN_LIFECYCLES
+        )
     )
     return [monitor for data in found for monitor in data.monitors if monitor.schedule_id]
 
@@ -102,16 +105,20 @@ async def release_local_claim(db: AsyncSession, ac: LiveAircraft, now: datetime)
             booking.released_by = None
 
 
-async def _ended_schedules(oryxgate: OryxGateClient) -> dict[str, set[str]]:
-    """Schedules whose crew OryxGate took off, with the crew they have now (lowercase IDs)."""
+async def _ended_schedules(oryxgate: OryxGateClient) -> set[str]:
+    """Schedules whose crew OryxGate took off."""
     ended = await oryxgate.get_monitors(lifecycle="unassigned", limit=_MAX_MONITORS)
-    crews = {monitor.schedule_id: set() for monitor in ended.monitors if monitor.schedule_id}
-    if crews:
-        # A claim does not always restart the timer, so an ended one may have crew again.
-        for leg in (await oryxgate.get_fleet_schedules()).schedules:
-            if leg.id in crews:
-                crews[leg.id] = {m.user_id.strip().lower() for m in leg.crew if m.user_id}
-    return crews
+    return {monitor.schedule_id for monitor in ended.monitors if monitor.schedule_id}
+
+
+async def _crews(oryxgate: OryxGateClient) -> dict[str, set[str]]:
+    """Infinite Flight user IDs (lowercase) of the crew of every schedule, flown ones too."""
+    data = await oryxgate.get_fleet_schedules(include_inactive=True)
+    return {
+        leg.id: {member.user_id.strip().lower() for member in leg.crew if member.user_id}
+        for leg in data.schedules
+        if leg.id
+    }
 
 
 async def release_expired_claims(
@@ -126,8 +133,11 @@ async def release_expired_claims(
 
     OryxGate cannot change our tables, so this runs before bookings are listed, made or
     dispatched and before a claim. It looks at the bookings of this pilot, on this aircraft or
-    with this ID, or at all of them. A booking stays while its pilot is still crew in OryxGate,
-    or when OryxGate cannot say. Commits.
+    with this ID, or at all of them. Commits.
+
+    Legs booked together are one claim, and OryxGate only knows the pilot as crew of the first.
+    So they all stay while the pilot is crew of any of them, or when OryxGate does not know one
+    of them. An ended timer alone proves nothing: it may be older than the booking.
     """
     wanted = []
     if pilot_id is not None:
@@ -139,54 +149,92 @@ async def release_expired_claims(
         wanted.append(LiveFlightSchedule.aircraft_id == aircraft_id)
     if booking_id is not None:
         wanted.append(LiveFlightBooking.id == booking_id)
-    query = (
+    booked = [LiveFlightBooking.status == "booked", LiveFlightBooking.released_at.is_(None)]
+    aircraft = (
+        select(LiveFlightSchedule.aircraft_id)
+        .join(LiveFlightBooking, LiveFlightBooking.schedule_id == LiveFlightSchedule.id)
+        .where(*booked, *([or_(*wanted)] if wanted else []))
+    )
+    # Every leg of those bookings, also one that is dispatched or flown.
+    rows = await db.execute(
         select(
             LiveFlightBooking.id,
+            LiveFlightBooking.status,
             LiveFlightBooking.departure_pilot_id,
             LiveFlightBooking.arrival_pilot_id,
+            LiveFlightBooking.booked_at,
             LiveFlightSchedule.aircraft_id,
             LiveFlightSchedule.if_schedule_id,
         )
         .join(LiveFlightSchedule, LiveFlightSchedule.id == LiveFlightBooking.schedule_id)
         .where(
-            LiveFlightBooking.status == "booked",
+            LiveFlightSchedule.aircraft_id.in_(aircraft),
             LiveFlightBooking.released_at.is_(None),
-            LiveFlightSchedule.if_schedule_id.is_not(None),
+            LiveFlightBooking.status.not_in(_INACTIVE_BOOKING_STATUSES - {"completed"}),
         )
     )
-    booked = (await db.execute(query.where(or_(*wanted)) if wanted else query)).all()
-    if not booked:
+    claims: dict[tuple, list] = {}
+    for row in rows.all():
+        key = (row.aircraft_id, row.departure_pilot_id, row.arrival_pilot_id, row.booked_at)
+        claims.setdefault(key, []).append(row)
+    if not claims:
         return
     try:
         ended = await _ended_schedules(oryxgate)
+        expired = [
+            legs
+            for legs in claims.values()
+            if any(leg.status == "booked" and leg.if_schedule_id in ended for leg in legs)
+        ]
+        if not expired:
+            return
+        crews = await _crews(oryxgate)
     except OryxGateError as exc:
         logger.warning("Expired claims are unknown: %s", exc)
         return
-    booked = [row for row in booked if row.if_schedule_id in ended]
-    if not booked:
-        return
 
-    pilot_ids = {p for row in booked for p in (row.departure_pilot_id, row.arrival_pilot_id) if p}
+    pilot_ids = {
+        p for (leg, *_) in expired for p in (leg.departure_pilot_id, leg.arrival_pilot_id) if p
+    }
     pilots = await db.execute(select(Pilot.id, Pilot.ifuserid).where(Pilot.id.in_(pilot_ids)))
     if_ids = {pilot.id: (pilot.ifuserid or "").strip().lower() for pilot in pilots.all()}
-    for row in booked:
-        holders = {if_ids.get(row.departure_pilot_id), if_ids.get(row.arrival_pilot_id)}
-        if holders & ended[row.if_schedule_id]:
+    for legs in expired:
+        holders = {legs[0].departure_pilot_id, legs[0].arrival_pilot_id} - {None}
+        holder_ids = {if_ids.get(pilot) for pilot in holders}
+        on_legs = [crews.get(leg.if_schedule_id) for leg in legs if leg.if_schedule_id]
+        if any(crew is None or crew & holder_ids for crew in on_legs):
             continue
-        # End the snapshot, then lock: the aircraft may have been claimed again meanwhile.
-        await db.commit()
-        locked = await db.execute(
-            select(LiveAircraft)
-            .where(LiveAircraft.id == row.aircraft_id)
-            .with_for_update()
-            .execution_options(populate_existing=True)
-        )
-        ac = locked.scalar_one_or_none()
-        status = await db.execute(
-            select(LiveFlightBooking.status).where(LiveFlightBooking.id == row.id)
-        )
-        if ac is not None and status.scalar_one_or_none() == "booked":
-            now = datetime.now(timezone.utc).replace(tzinfo=None, microsecond=0)
-            await release_local_claim(db, ac, now)
-            logger.info("AUDIT expired_claim_cleared registration=%s", ac.registration)
+        await _release_claim(db, legs[0].aircraft_id, {leg.id for leg in legs}, holders)
     await db.commit()
+
+
+async def _release_claim(
+    db: AsyncSession, aircraft_id: int, booking_ids: set[int], holders: set[int]
+) -> None:
+    """Free these bookings, and the aircraft unless another pilot has it by now."""
+    # End the snapshot, then lock: the aircraft may have been claimed again meanwhile.
+    await db.commit()
+    locked = await db.execute(
+        select(LiveAircraft)
+        .where(LiveAircraft.id == aircraft_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    ac = locked.scalar_one_or_none()
+    found = await db.execute(
+        select(LiveFlightBooking)
+        .where(LiveFlightBooking.id.in_(booking_ids))
+        .execution_options(populate_existing=True)
+    )
+    bookings = list(found.scalars().all())
+    if ac is None or not any(booking.status == "booked" for booking in bookings):
+        return
+    now = datetime.now(timezone.utc).replace(tzinfo=None, microsecond=0)
+    for booking in bookings:
+        if _is_active_booking(booking):
+            booking.status = "released"
+            booking.released_at = now
+            booking.released_by = None
+    if ac.current_pilot_id in holders:
+        ac.current_pilot_id = None
+    logger.info("AUDIT expired_claim_cleared registration=%s", ac.registration)

@@ -4,6 +4,11 @@ import {
   RiArrowLeftDoubleLine,
   RiArrowRightDoubleLine,
   RiBox3Line,
+  RiDashboard3Line,
+  RiRouteLine,
+  RiGridLine,
+  RiTrophyLine,
+  RiBarChart2Line,
   RiFlightTakeoffLine,
   RiGlobalLine,
   RiMap2Line,
@@ -42,6 +47,16 @@ const pilotNavItems: NavItem[] = [
 const cargoNavItems: NavItem[] = [
   { path: "/cargo", label: "Cargo", icon: RiBox3Line },
   { path: "/cargo/map", label: "Cargo Map", icon: RiEarthLine },
+];
+
+// The TASK-8 staff operations pages (board, planner, analytics) join this group.
+const staffOpsNavItems: NavItem[] = [
+  { path: "/staff/ops", label: "Operations Board", icon: RiDashboard3Line },
+  { path: "/staff/planner", label: "Schedule Planner", icon: RiRouteLine },
+  { path: "/staff/route-map", label: "Route Map", icon: RiEarthLine },
+  { path: "/staff/analytics/routes", label: "Route Analytics", icon: RiBarChart2Line },
+  { path: "/staff/analytics/pilots", label: "Pilot Activity", icon: RiTrophyLine },
+  { path: "/staff/analytics/aircraft", label: "Aircraft Utilisation", icon: RiGridLine },
 ];
 
 const staffNavItems: NavItem[] = [
@@ -128,6 +143,16 @@ function SidebarContent({ user, theme, navLabel, collapsed = false }: SidebarCon
             )}
             <NavLinks items={cargoNavItems} collapsed={collapsed} />
             {isStaff && <NavLinks items={cargoAdminNavItems} collapsed={collapsed} />}
+          </div>
+        )}
+        {isStaff && (
+          <div className="pt-3 mt-3 border-t border-border space-y-1">
+            {!collapsed && (
+              <p className="px-3 pb-1 text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+                Staff Operations
+              </p>
+            )}
+            <NavLinks items={staffOpsNavItems} collapsed={collapsed} />
           </div>
         )}
         {isStaff && (

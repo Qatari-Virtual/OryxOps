@@ -2,8 +2,8 @@
 
 Period resolution, the shared filter model, the statistics source abstraction
 and the PIREP-backed source, aggregated in SQL with a 5-minute in-memory cache.
-The Infinite Flight flight-log source (OryxGate #108, GATE-12) will implement
-the same source interface later. See docs/staff-statistics-spec.md.
+The Infinite Flight flight-log source implements the same source interface in
+``flight_log_statistics.py`` (in memory only). See docs/staff-statistics-spec.md.
 
 Counting rules (short form, long form in the spec):
 - Only accepted PIREPs count (``pireps.status = 1``).
@@ -12,7 +12,7 @@ Counting rules (short form, long form in the spec):
   per each pilot.
 - ``pireps.flighttime`` is seconds with the VA multiplier already applied:
   every hour figure is a *credited hour*, never a block hour.
-- No ``if_aircraft_id`` / ``if_flight_id`` columns exist yet (#189) and none are
+- No ``if_aircraft_id`` / ``if_flight_id`` columns exist and none are
   queried here; aircraft utilisation matches fleet registrations in
   ``pireps.flightnum``.
 """
@@ -54,9 +54,6 @@ UTILISATION_ORDERS = ("hours", "flights", "registration")
 ACCEPTED_STATUS = 1
 PENDING_STATUS = 0
 
-#: Source that is designed for (OryxGate #108) but not implemented yet.
-DEFERRED_SOURCE = "if_flight_log"
-
 #: Flight numbers that identify no specific flight: the manual EFB placeholder
 #: "CM" and Oryxie's unknown-frame "FLEET". Rows filed under them never merge;
 #: each row is its own flight (docs/staff-statistics-spec.md §1.4).
@@ -84,7 +81,11 @@ class UnknownStatisticsSource(ValueError):
 
 
 class StatisticsSourceUnavailable(LookupError):
-    """Raised when a designed source has not landed yet (OryxGate #108)."""
+    """Raised when a source cannot be read right now (Infinite Flight, OryxGate)."""
+
+
+class StatisticsRangeRefused(ValueError):
+    """Raised when a source refuses a period it does not serve (answers 400)."""
 
 
 # ---------------------------------------------------------------------------
@@ -238,14 +239,32 @@ def _cache_put(key: tuple[Any, ...], value: FigurePage) -> None:
 class StatisticsSource(ABC):
     """One statistics data source. Figures are shapes, not SQL.
 
-    The PIREP source is implemented here; the Infinite Flight flight-log source
-    (OryxGate #108) implements the same methods later, fetching on demand and
-    filling ``fetched_at`` / ``complete`` / ``data_starts_on`` from the
-    gateway's metadata while obeying the Infinite Flight data rules.
+    The router reads the capability attributes below and never branches on a
+    source's name.
     """
 
     name: str
     label: str
+    hours_unit: str
+    hours_note: str
+    #: Figure method names this source can calculate.
+    figures: frozenset[str]
+    csv_export: bool = False
+    response_headers: dict[str, str] = {}
+    #: Figure name -> response model, where the items differ from the PIREP ones.
+    envelope_models: dict[str, Any] = {}
+
+    async def aircraft_by_day(
+        self, db: AsyncSession, period: ResolvedPeriod, filters: StatsFilters, *, page: int, page_size: int
+    ) -> FigurePage:
+        """Flights of each fleet aircraft on each date of the period."""
+        raise NotImplementedError
+
+    async def weekday_hours(
+        self, db: AsyncSession, period: ResolvedPeriod, filters: StatsFilters
+    ) -> FigurePage:
+        """Takeoffs and landings by weekday and UTC hour."""
+        raise NotImplementedError
 
     @abstractmethod
     async def response_metadata(self, db: AsyncSession, period: ResolvedPeriod) -> dict[str, Any]:
@@ -509,6 +528,12 @@ class PirepStatisticsSource(StatisticsSource):
 
     name = "pireps"
     label = "Accepted PIREPs"
+    hours_unit = CREDITED_HOUR_LABEL
+    hours_note = CREDITED_HOURS_NOTE
+    figures = frozenset(
+        {"route_ranking", "route_gaps", "flights_per_day", "pilot_leaderboard", "aircraft_utilisation"}
+    )
+    csv_export = True
 
     # -- envelope ------------------------------------------------------
 
@@ -1051,16 +1076,10 @@ register_statistics_source(PirepStatisticsSource())
 
 
 def get_statistics_source(name: str) -> StatisticsSource:
-    """Look a source up by name, with clear errors for unknown/deferred ones."""
+    """Look a source up by name, with a clear error for unknown ones."""
     try:
         return _SOURCES[name]
     except KeyError as exc:
-        if name == DEFERRED_SOURCE:
-            raise StatisticsSourceUnavailable(
-                "Source 'if_flight_log' (Infinite Flight flight log) is not "
-                "available yet; it arrives with Qatari-Virtual/OryxGate#108 "
-                "(GATE-12). Use source=pireps."
-            ) from exc
         raise UnknownStatisticsSource(
             f"unknown statistics source '{name}'; available: {sorted(_SOURCES)}"
         ) from exc

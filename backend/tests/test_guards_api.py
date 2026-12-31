@@ -60,7 +60,7 @@ class FakeGate:
             )
         )
 
-    async def get_monitors(self, lifecycle):
+    async def get_monitors(self, lifecycle, limit):
         return MonitorsData(monitors=[m for m in self.monitors.values() if m.lifecycle == lifecycle])
 
     async def get_monitor(self, schedule_id):

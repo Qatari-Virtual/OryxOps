@@ -627,6 +627,46 @@ class BookingsApiTests(BookingsTestCase):
         self.assertEqual(self.book([11, 12], pilot_id=2).status_code, 201)
 
 
+class BookingLimitTests(BookingsTestCase):
+    """The limit on aircraft held at once also covers this endpoint (TASK-7.22)."""
+
+    def hold(self, *registrations):
+        self.gate.get_fleet_schedules.return_value = FleetSchedulesData.model_validate(
+            {
+                "schedules": [
+                    {
+                        "id": registration,
+                        "registration": registration,
+                        "origin_icao": "OTHH",
+                        "destination_icao": "LOWW",
+                        "status": "Scheduled",
+                        "crew": [{"user_id": "if-user-1"}],
+                    }
+                    for registration in registrations
+                ]
+            }
+        )
+
+    def test_a_fourth_aircraft_is_refused(self):
+        self.hold("A7-X", "A7-Y", "A7-Z")
+        res = self.book([11, 12])
+        self.assertEqual(res.status_code, 409)
+        self.assertIn("Booking limit reached", res.json()["detail"])
+        self.assertEqual(self.rows(LiveFlightBooking), [])
+        self.assertEqual([a.current_pilot_id for a in self.rows(LiveAircraft)], [None, None])
+        self.gate.claim_aircraft.assert_not_awaited()
+
+    def test_a_held_aircraft_can_still_be_booked(self):
+        self.hold("A7-X", "A7-Y", "A7-APA")
+        self.assertEqual(self.book([11, 12]).status_code, 201)
+
+    def test_nothing_is_booked_when_the_schedules_cannot_be_read(self):
+        self.gate.get_fleet_schedules.side_effect = OryxGateServerError("down", status_code=502)
+        self.assertEqual(self.book([11, 12]).status_code, 502)
+        self.assertEqual(self.rows(LiveFlightBooking), [])
+        self.gate.claim_aircraft.assert_not_awaited()
+
+
 class BookClaimedAircraftTests(BookingsTestCase):
     """Booking an aircraft the pilot has already claimed (TASK-7.13)."""
 

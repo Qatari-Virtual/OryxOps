@@ -307,11 +307,6 @@ class StaffStatsTestCase(unittest.TestCase):
         resp = self.stats("/routes/ranking", source="guesswork")
         self.assertEqual(resp.status_code, 400)
 
-    def test_flight_log_source_not_implemented_yet(self):
-        resp = self.stats("/routes/ranking", source="if_flight_log")
-        self.assertEqual(resp.status_code, 501)
-        self.assertIn("OryxGate", resp.json()["detail"])
-
     # ------------------------------------------------------------------
     # Route ranking
     # ------------------------------------------------------------------
@@ -804,8 +799,7 @@ class StaffStatsTestCase(unittest.TestCase):
         self.assertEqual(pilots[3]["flights"], 3)
 
     def test_no_if_columns_are_queried(self):
-        # Guard for #189: the PIREP model must not gain if_aircraft_id /
-        # if_flight_id in this part.
+        # Guard: the PIREP model must not gain if_aircraft_id / if_flight_id.
         self.assertFalse(hasattr(Pirep, "if_aircraft_id"))
         self.assertFalse(hasattr(Pirep, "if_flight_id"))
 

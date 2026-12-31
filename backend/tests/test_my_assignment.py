@@ -45,7 +45,7 @@ class MyAssignmentTests(unittest.TestCase):
     def get(self, schedules=(), *, ifuserid=ME, error=None, fleet=(), rows=None, flights=(), flights_error=None, stopped=(), stopped_error=None, monitors=(), monitors_error=None):
         self.client = AsyncMock()
         self.client.get_monitors.side_effect = monitors_error or (
-            lambda lifecycle: MonitorsData(monitors=[m for m in monitors if m.lifecycle == lifecycle])
+            lambda lifecycle, limit: MonitorsData(monitors=[m for m in monitors if m.lifecycle == lifecycle])
         )
         if error:
             self.client.get_fleet_schedules.side_effect = error

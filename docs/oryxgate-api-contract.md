@@ -210,7 +210,7 @@ Returns the consolidated live snapshot of the entire organization fleet, includi
 
 Also in each `aircraft[]` entry: `on_ground_since`, `is_hangared` and `next_departure_icao` (where a hangared aircraft's next flight leaves from).
 
-**Not live yet** (OryxGate#85, commit `e1274bf`); OryxOps does not read these:
+Since OryxGate PR #113; OryxOps does not read these:
 - `is_parked`: on the ground and not hangared, in maintenance or stopped.
 - `v3_state`: `Unknown`, `OnGround`, `InFlight`, `Cancelled`, `Stopped` or `Maintenance`.
 - `nearest_airport_icao`: within 25 NM, only on the ground.
@@ -288,14 +288,14 @@ Returns organization schedules with their assigned crew. OryxOps uses it to find
 }
 ```
 
-Each schedule also has its `sequence` on the aircraft. **Not live yet** (OryxGate#85): `is_timeless`, `scheduled_departure_utc`, `actual_departure_utc`, `actual_arrival_utc` and `updated_at`.
+Each schedule also has its `sequence` on the aircraft. Since OryxGate PR #113 also `is_timeless`, `scheduled_departure_utc`, `actual_departure_utc`, `actual_arrival_utc` and `updated_at`.
 
 #### `GET /api/v1/fleet/events`
 Returns recent state-transition and ACARS events detected across fusion polling cycles (`TAKEOFF`, `LANDING`, `STOPPED_TOD`, `RESUMED`).
 - **Auth Required:** Yes (`read` scope)
 - **Query Parameters:**
   - `since` (string, optional): ISO-8601 UTC timestamp; returns events strictly after this timestamp.
-  - `event_type` (string, optional): Filter by `TAKEOFF`, `LANDING`, `STOPPED_TOD`, or `RESUMED`. **Not live yet** (OryxGate#85): `STOPPED`, for a stopped aircraft whose track could not be read. Until then such a stop sends no event.
+  - `event_type` (string, optional): Filter by `TAKEOFF`, `LANDING`, `STOPPED`, `STOPPED_TOD`, or `RESUMED`. `STOPPED` is a stopped aircraft whose track could not be read.
   - `limit` (integer, optional, default `100`, max `500`): Maximum number of events returned (ordered newest-first).
 - **Response (200 OK):**
 ```json
@@ -396,13 +396,24 @@ Releases an active aircraft claim / unassigns crew from the IF v3 schedule.
 
 ---
 
-#### `GET /api/v1/fleet/aircraft/{registration_or_id}/flights`
-Recent flights of one aircraft, whoever flew them. **Not live yet** (OryxGate#85).
-- **Query Parameters:** `page`, `page_size` (optional). Cached for 60 seconds.
-- `data`: `aircraft_id`, `registration`, `count`, `flights[]` (Infinite Flight v3 objects, unchanged). `404` for an unknown aircraft.
+#### `GET /api/v1/fleet/flights?since=` and `GET /api/v1/fleet/aircraft/{registration_or_id}/flights`
+Infinite Flight flight log (OryxGate PR #112, which holds the full contract in its `docs/api-spec.md`).
+Client: `get_fleet_flights(since)` and `get_aircraft_flight_log(registration_or_id, page, page_size)`.
+The data may only be held in memory, at most 1 hour from `fetched_at`; see
+`docs/staff-statistics-spec.md` §8.
+
+---
+
+#### `GET /api/v1/pireps/fleet/flights?if_user_id=` and `POST /api/v1/pireps/fleet`
+Live Fleet PIREPs (OryxGate #115; its `docs/api-spec.md` holds the rules and the full contract).
+OryxGate decides pilots, time split, multiplier and whether a PIREP already exists.
+Client: `get_fleet_pirep_flights(if_user_id)` and `file_fleet_pirep(if_user_id, aircraft_id, flight_id)`.
+Flight log data: not cached, stored or logged by OryxOps.
+
+---
 
 #### Monitors and alerts
-**Not live yet** (OryxGate#89). OryxGate owns the takeoff timers, stopped flights and route availability. This is what `OryxGateClient` sends and expects; compare it with OryxGate's specification before the first use.
+OryxGate owns the takeoff timers, stopped flights and route availability (OryxGate PR #114). Its worker is off until `MONITOR_ENABLED=true`: without it no timer starts or expires. OryxGate's `docs/api-spec.md` holds the full contract.
 
 | Endpoint | Sent | `data` |
 | :--- | :--- | :--- |
@@ -418,12 +429,23 @@ Recent flights of one aircraft, whoever flew them. **Not live yet** (OryxGate#85
 - **Errors:** `404` for an unknown schedule, `409` when a claim conflicts.
 
 What OryxOps relies on (OPS-2, OPS-3):
-- `POST /fleet/aircraft/{id}/claim` starts, or restarts, the `takeoff` monitor of that schedule as `monitoring`, but only when `MONITOR_ENABLED` is on, the aircraft is not hangared or in maintenance, and no earlier flight has crew. After an earlier flight, OryxGate's worker starts it once that one is flown. The claim succeeds either way, so an old monitor can still say `unassigned` while the schedule has crew.
+- `POST /fleet/aircraft/{id}/claim` starts, or restarts, the `takeoff` monitor of that schedule as `monitoring`, but only when `MONITOR_ENABLED` is on, the aircraft is not hangared or in maintenance, and no earlier flight has crew. After an earlier flight, OryxGate's worker starts it once that one is flown. The claim succeeds either way, so an old monitor can still say `unassigned` while the schedule has crew. OryxOps claims only the first of 2 legs, so it keeps both while the pilot is crew of either.
 - `POST /fleet/aircraft/{id}/release` sets the monitor to `unassigned` only when no crew is left. An expired deadline takes the whole crew off, then sets it.
 - The takeoff limit (`limit_hours`) is 6 hours at a hub and 12 elsewhere.
 - `monitoring` and `warned` are the open monitors. Only takeoff timers move to `warned`. The open ones feed the countdowns on Dashboard, Live Fleet and Available Fleet, and the Guard Console (`GET /api/v1/guards/alerts`).
 - A Guard Console reminder is acknowledged with `warning_sent_at`, which starts its 10-minute cooldown. Force release calls `/monitors/{schedule_id}/release`.
 - The crew and callsign in `snapshot` are those of the start and can be out of date, so OryxOps takes the current ones from `/fleet/schedules`.
+
+#### Schedule management (OryxGate #111)
+The staff planner uses `POST /api/v1/fleet/aircraft/{registration_or_id}/schedules` (`legs` form), `PUT /api/v1/fleet/schedules/{schedule_id}` and `DELETE /api/v1/fleet/schedules/{schedule_id}` (never `force`). Client: `create_aircraft_schedules`, `update_schedule`, `delete_schedule`. OryxGate's `docs/api-spec.md` holds the full contract.
+
+---
+
+
+---
+
+---
+
 
 ### 3.3. Flights & Routes
 

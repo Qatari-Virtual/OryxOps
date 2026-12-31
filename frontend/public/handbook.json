@@ -49,18 +49,18 @@
       "admin_only": false
     },
     {
-      "id": "schedule-calendar",
+      "id": "booking-a-flight",
       "chapter": 4,
-      "title": "Schedule Calendar — Find & Book Flights",
+      "title": "Booking a Flight",
       "category": "Operations",
       "icon": "M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z",
       "badge": "Core Feature",
-      "summary": "The heart of OryxOps. Staff add the flights here, and pilots pick and book the approved ones.",
-      "content": "The **Schedule Calendar** is the core of OryxOps. Staff add the flights and pilots pick them. It shows one week at a time.\n\n### Calendar Views\n- **Calendar View** — a 7-day × 24-hour UTC grid.\n- **List View** — a sorted list of all flights for the week.\n\n### Flight Status Colours\n- **Draft** (blue) — Being prepared by staff.\n- **Proposed** (yellow) — Waiting for final approval by staff.\n- **Approved** (green) — Available to book and fly.\n- **Cancelled** (red) — Flight cancelled.\n\n### Book a Flight\n1. Click an approved (green) flight card.\n2. Choose your booking type:\n- **Departure Only** — fly takeoff through top of cruise.\n- **Arrival Only** — join ~30 mins before ETA and fly approach & landing.\n- **Both Parts (Full Flight)** — fly the entire leg.\n3. Click **Book** — confirmed!\n\n### For Staff — Add a Flight\n1. Click **Add Flight** on a day in List View, or an empty time cell in Calendar View.\n2. Select the **aircraft** and a **route** (loaded from the airport where the aircraft will be parked).\n3. Set the **departure time** (UTC) and **ground time** (turnaround minutes), then save. The flight is now a draft.\n4. Open the draft and click **Propose**, then **Approve**. Pilots can now book it.\n\n### Warnings\n- **Position Mismatch Warning** — Red warning if a flight departs from a different airport than where the aircraft will actually be based on prior scheduled arrivals.\n- **Ground Time Warning** — Orange warning if the gap between consecutive flights is shorter than the required turnaround time.",
+      "summary": "Staff schedule the legs, and pilots claim them on Live Fleet.",
+      "content": "Staff add legs to each aircraft's **Infinite Flight** schedule. Pilots claim them on the **Live Fleet** page.\n\n### Book a Flight\n1. Open **Live Fleet**.\n2. Find an aircraft with an open route.\n3. Claim it, then dispatch, fly and file your PIREP.\n\n### Timed and Timeless Legs\nA timeless leg is flown when you want. A timed leg shows its departure in UTC.\n\n### For Staff\nUse the **Schedule Planner** to add, reorder, time or delete open legs.",
       "image_url": "",
       "image_caption": "",
-      "app_route": "/calendar",
-      "app_route_label": "Open Schedule Calendar",
+      "app_route": "/live-fleet",
+      "app_route_label": "Open Live Fleet",
       "admin_only": false
     },
     {

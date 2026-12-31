@@ -2,10 +2,12 @@ import { configureStore } from "@reduxjs/toolkit";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { Provider } from "react-redux";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
+import { MotionGlobalConfig } from "framer-motion";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import FleetTracker from "../FleetTracker";
 import { oryxOpsApi } from "@/store/api/oryxOpsApi";
+import authReducer from "@/store/slices/authSlice";
 
 const camera = vi.hoisted(() => ({ fits: [] as unknown[], moves: [] as { center: number[] }[] }));
 const paint = vi.hoisted(() => ({ set: {} as Record<string, unknown> }));
@@ -135,14 +137,43 @@ const FLEET = [
   plane("A7-UNK", { airport: null, latitude: null, longitude: null }),
 ];
 
-function mockBackend({ fleet = FLEET as unknown[], status = 200 } = {}) {
+const pirepPilot = (callsign: string, extra: object = {}) => ({
+  is_you: false,
+  callsign,
+  name: null,
+  flight_time: "02:35",
+  multiplier: "150000",
+  status: "ready",
+  ...extra,
+});
+const COMPLETED = {
+  aircraft_id: "ac-1",
+  flight_id: "flt-1",
+  registration: "A7-BED",
+  departure: "OTHH",
+  arrival: "EGLL",
+  date: "2026-12-30",
+  total_time: "05:09",
+  pilots: [pirepPilot("QRV001", { is_you: true, multiplier: "200000" }), pirepPilot("QRV002", { flight_time: "02:34" })],
+};
+
+function mockBackend({ fleet = FLEET as unknown[], status = 200, pireps = [] as unknown[] } = {}) {
+  const filed: unknown[] = [];
   vi.stubGlobal(
     "fetch",
     vi.fn(async (request: Request) => {
-      const body = request.url.includes("/fleet/paths") ? { paths: [] } : { count: fleet.length, aircraft: fleet };
+      let body: object = request.url.includes("/fleet/paths") ? { paths: [] } : { count: fleet.length, aircraft: fleet };
+      if (request.url.includes("/fleet/pireps")) {
+        body = { linked: true, flights: pireps };
+        if (request.method === "POST") {
+          filed.push(await request.json());
+          body = { results: ["QRV001", "QRV002"].map((callsign) => ({ callsign, status: "filed", flight_time: "02:35" })) };
+        }
+      }
       return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
     }),
   );
+  return filed;
 }
 
 function Location() {
@@ -152,8 +183,9 @@ function Location() {
 
 function renderPage(url = "/tracker") {
   const store = configureStore({
-    reducer: { [oryxOpsApi.reducerPath]: oryxOpsApi.reducer },
+    reducer: { auth: authReducer, [oryxOpsApi.reducerPath]: oryxOpsApi.reducer },
     middleware: (getDefault) => getDefault().concat(oryxOpsApi.middleware),
+    preloadedState: { auth: { user: { id: 123, callsign: "QRV001", name: "Test Pilot", grade: 4 }, token: "t", loading: false, error: null } },
   });
   render(
     <Provider store={store}>
@@ -173,6 +205,8 @@ const location = () => screen.getByLabelText("location").textContent;
 const marker = (name: RegExp) => screen.findByRole("button", { name });
 const view = (name: RegExp) => within(screen.getByRole("group", { name: "View" })).getByRole("button", { name });
 const legend = (name: RegExp) => within(screen.getByRole("group", { name: "States" })).getByRole("button", { name });
+
+MotionGlobalConfig.skipAnimations = true;
 
 describe("Fleet Tracker", () => {
   beforeEach(() => {
@@ -210,6 +244,65 @@ describe("Fleet Tracker", () => {
     expect(paint.set["background.background-color"]).toBe("#262c36");
     expect(paint.set["landcover.fill-color"]).toBe("#262c36");
     document.documentElement.classList.remove("dark");
+  });
+
+  it("files a completed flight without anything to pick", async () => {
+    const filed = mockBackend({ fleet: [], pireps: [COMPLETED] });
+    renderPage();
+
+    // No booking left, so the completed flight is what opens My Flights.
+    const card = await screen.findByRole("article", { name: /Completed flight A7-BED/ });
+    expect(card).toHaveTextContent("Completed");
+    expect(card).toHaveTextContent("With QRV002");
+    await waitFor(() => expect(location()).toBe("/tracker?view=mine"));
+    expect(view(/My Flights/)).toHaveTextContent("1");
+
+    fireEvent.click(within(card).getByRole("button", { name: /^PIREP A7-BED/ }));
+    const dialog = screen.getByRole("dialog", { name: "PIREP A7-BED" });
+    const [mine, partner] = within(within(dialog).getByRole("list", { name: "Pilots" })).getAllByRole("listitem");
+    expect(mine).toHaveTextContent("QRV001 (you)02:35 at 2x");
+    expect(partner).toHaveTextContent("QRV00202:34 at 1.5x");
+    expect(within(dialog).queryByRole("combobox")).toBeNull();
+    expect(within(dialog).queryByRole("textbox")).toBeNull();
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "File 2 PIREPs" }));
+    expect(await within(dialog).findByRole("status")).toHaveTextContent("QRV002: Filed");
+    expect(filed).toEqual([{ aircraft_id: "ac-1", flight_id: "flt-1" }]);
+  });
+
+  it("offers no button once the flight is filed", async () => {
+    const pilots = COMPLETED.pilots.map((pilot) => ({ ...pilot, status: "filed" }));
+    mockBackend({ pireps: [{ ...COMPLETED, pilots }] });
+    renderPage("/tracker?view=mine");
+
+    const card = await screen.findByRole("article", { name: /Completed flight A7-BED/ });
+    expect(card).toHaveTextContent("Filed");
+    expect(within(card).queryByRole("button", { name: /PIREP/ })).toBeNull();
+  });
+
+  it("leaves out a flight hidden on My Scheduled Flights, and hides for both", async () => {
+    // What the other page saved for this pilot.
+    localStorage.setItem("hidden_flights_123", JSON.stringify(["flt-0"]));
+    mockBackend({ pireps: [{ ...COMPLETED, flight_id: "flt-0", registration: "A7-ALZ" }, COMPLETED] });
+    renderPage("/tracker?view=mine");
+
+    const card = await screen.findByRole("article", { name: /Completed flight A7-BED/ });
+    expect(screen.queryByRole("article", { name: /A7-ALZ/ })).toBeNull();
+
+    fireEvent.click(within(card).getByRole("button", { name: "Hide A7-BED" }));
+    await waitFor(() => expect(screen.queryByRole("article", { name: /Completed flight/ })).toBeNull());
+    expect(JSON.parse(localStorage.getItem("hidden_flights_123")!)).toEqual(["flt-0", "flt-1"]);
+    localStorage.clear();
+  });
+
+  it("groups a flown aircraft that is no longer booked, until it has nothing left", async () => {
+    mockBackend({ fleet: [], pireps: [COMPLETED] });
+    renderPage("/tracker?view=mine");
+
+    const group = await screen.findByRole("region", { name: "Completed flights, A7-BED" });
+    fireEvent.click(within(group).getByRole("button", { name: "Hide A7-BED" }));
+    await waitFor(() => expect(screen.queryByRole("region", { name: "Completed flights, A7-BED" })).toBeNull());
+    expect(screen.getByRole("button", { name: "Undo" })).toBeInTheDocument();
   });
 
   it("opens My Flights when the pilot has a flight, with the flights ahead of theirs", async () => {

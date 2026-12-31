@@ -1,7 +1,7 @@
 """OryxGate monitor, alert and aircraft flight models (OryxGate issues 84 and 89).
 
-Response fields are optional: the endpoints are not live yet, and an action that succeeded in
-OryxGate must not fail here because a field is missing.
+Response fields are optional: an action that succeeded in OryxGate must not fail here because a
+field is missing.
 """
 
 from __future__ import annotations
@@ -67,12 +67,3 @@ class AircraftAlertsData(OryxGateModel):
     meta: OryxGateMeta | None = None
     count: int = 0
     alerts: list[AircraftAlertData] = Field(default_factory=list)
-
-
-class AircraftFlightsData(OryxGateModel):
-    """Recent flights of one aircraft, as Infinite Flight v3 returns them."""
-
-    aircraft_id: str | None = None
-    registration: str | None = None
-    count: int = 0
-    flights: list[dict[str, object]] = Field(default_factory=list)

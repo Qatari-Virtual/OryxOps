@@ -107,7 +107,7 @@ flowchart LR
 
 OryxGate watches every claimed aircraft and is the only service that enforces a time limit (OPS-2). It keeps one monitor per schedule, `takeoff` or `stopped`. OryxOps only reads them (`GET /monitors`) and passes on what staff do in the Guard Console.
 
-**Not live yet:** the monitors come with OryxGate#88 and OryxGate#89.
+The monitors run only while OryxGate has `MONITOR_ENABLED=true`.
 
 ```mermaid
 stateDiagram-v2
@@ -142,6 +142,20 @@ stateDiagram-v2
 2. **AP+ / TOD Stopped-Flight Takeover:** Pilots using Autopilot+ (AP+) often leave the simulator during cruise; if they do not return by Top of Descent (TOD), **OryxGate** explicitly flags the flight as `stopped`. Flagged aircraft trigger Discord alerts and become eligible for release/takeover so other pilots are not blocked.
 3. **Takeoff Enforcement:** a pilot who books 1 or 2 legs must take off within OryxGate's limit, 6 hours at a hub and 12 elsewhere. Without a takeoff by then, OryxGate takes the crew off and OryxOps releases the whole booking.
 
+4. **At Most 3 Aircraft per Pilot (`TASK-7.22`):** as in Oryxie, see section 3.0.
+
+### 3.0 Limit on Aircraft Held at Once (`TASK-7.22`)
+
+A pilot can hold at most `MAX_BOOKED_AIRCRAFT` aircraft (default 3, keep it the same as Oryxie). It applies to `POST /api/v1/fleet/{aircraft_id}/claim` and `POST /api/v1/bookings`, for staff too. Cargo claims and the takeover of a stopped flight are not limited.
+
+- **What counts:** aircraft, not flights. An aircraft counts once if the pilot is crew of at least one of its flights still to be flown. The crew lists in Infinite Flight are the only record, read from OryxGate `GET /fleet/schedules?include_inactive=true`.
+- **What does not count:** flights that are `InFlight`, `Diverted`, `Cancelled`, `Arrived` or `Completed`, and return legs. A return leg flies the leg before it (by `sequence`) the other way round. That leg may already be flown, which is why closed flights are read too.
+- **The aircraft being claimed is left out,** so more legs can be added to one the pilot already holds.
+- **Over the limit:** `409`, starting with `Booking limit reached` and naming the aircraft held. Nothing is claimed.
+- **Schedules cannot be read:** refused with a message to try again (`429`, `502` or `504`). Oryxie lets the claim through when its schedule data is incomplete.
+- **Two claims at once:** the pilot's `pilots` row is locked until OryxGate has the new crew. A second claim waits, or gets `503` if it waits too long. A claim made in Discord does not take this lock, and OryxGate can take up to 60 s to show it.
+- `GET /api/v1/fleet/booking-limit` returns `{"limit": 3, "held": ["A7-ALA"]}` for the signed-in pilot. Available Fleet shows it.
+
 ### 3.1 Booking Creation Contract (`POST /api/v1/bookings`)
 
 **Request:** `{ "schedule_ids": [11, 12] }`. These are `live_flight_schedule.id` values in flying order. The aircraft comes from the schedule.
@@ -157,6 +171,7 @@ stateDiagram-v2
 | The first schedule departs more than `X - 1` hours from now (5 by default), for 1 leg as well as 2 | `409` |
 | A schedule is already booked | `409` |
 | Pilot already has an active booking, other than the one created by claiming this aircraft | `409` |
+| The pilot already holds the most aircraft allowed (section 3.0) | `409` |
 | The aircraft is claimed by another pilot, not parked, or not at the departure airport | `409` |
 | OryxGate rejects the claim / fails / times out | `404` or `409` / `502` / `504` |
 
@@ -320,3 +335,21 @@ When the UI component design system and showcase page are fully established and 
 - One state per aircraft, first match: stopped, flying, waiting (on the ground with a crewed next flight), available (open trip), parked.
 - Clicking an aircraft on the tracker opens its card there; Live Fleet (`?aircraft=`) opens from the registration on the card. This replaces issue #150's click-through and touch behavior.
 - Aircraft with no known position are not drawn and have no list on the tracker; they are on Live Fleet.
+
+## PIREP from My Flights (TASK-7.25)
+
+- A flight completed in the last 72 hours is a card on **My Scheduled Flights** (above the bookings) and under the Fleet Tracker's **My Flights**, those still to file first: registration, departure and arrival, `Completed`, and a **PIREP** button between the two airports. Once the pilot's PIREP is in (pending or accepted) the card says `Filed`.
+- The button opens a summary of what will be filed: flight number, date, total time, and per pilot the share and multiplier. There is nothing to select or edit; one action files it.
+- A flight started by one pilot and landed by another is on both pilots' lists, and one filing covers both.
+- The rules are OryxGate's (#115). `GET /api/v1/fleet/pireps` and `POST /api/v1/fleet/pireps` take the pilot from the session, so a pilot only sees and files their own flights.
+- A flight with no route or time in the log has no button; staff add it in Crew Center. A diversion is filed with the airport the log names.
+
+## Hiding completed flights (TASK-7.26)
+
+- A completed flight can be hidden before its 72 hours are up: **swipe** the card sideways on a touch screen, or press the **X** on it with a mouse. The X stays reachable by keyboard and screen reader on touch screens.
+- While a card is swiped, a soft red card with a delete icon and `Swipe to hide` slides in after it, a small gap between the two. Let go past the threshold and the card flies off; sooner and both slide back.
+- Completed flights sit under their aircraft, with its registration and picture: under the booking while it is held, otherwise in a group of its own above the bookings (on **My Flights**, after what is airborne). On the tracker a folded booking shows only the flights still to file.
+- When a group of its own has no flight left, the aircraft **flies out to the left**, the rest fades, and what is below **slides up**. Reduced-motion settings skip the animation.
+- **Undo** is offered for eight seconds after. Hiding does not file or delete anything.
+- The hidden flight IDs are kept in the browser, per pilot, and apply to both pages. Another device still shows them.
+- A hidden flight does not count towards the number on **My Flights**.

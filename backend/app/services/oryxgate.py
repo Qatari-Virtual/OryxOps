@@ -9,12 +9,14 @@ from typing import Any
 from urllib.parse import quote
 
 import httpx
+from pydantic import ValidationError
 
 from app.core.config import settings
 
+from app.schemas.fleet_pirep import FleetPirepFileData, FleetPirepFlightsData
+from app.schemas.flight_log import AircraftFlightLogData, FleetFlightsData
 from app.schemas.monitors import (
     AircraftAlertsData,
-    AircraftFlightsData,
     MonitorAck,
     MonitorData,
     MonitorLifecycle,
@@ -42,6 +44,8 @@ from app.schemas.telemetry import (
 
 
 DEFAULT_TIMEOUT = 15.0
+#: A fleet-wide flight-log sweep reads every aircraft from Infinite Flight.
+FLEET_LOG_TIMEOUT = 60.0
 DEFAULT_BASE_URL = "https://oryxgate.qatarivirtual.com/api/v1"
 
 
@@ -439,6 +443,56 @@ class OryxGateClient:
         payload = await self._request_envelope("GET", "/fleet/schedules", params=params)
         return FleetSchedulesData.model_validate(payload.data)
 
+    # -- Infinite Flight flight log ------------------------------------
+    # Data rules: no stale fallback, no logging. A validation error would
+    # quote the data, so it is replaced before anything can log it.
+
+    async def get_fleet_flights(self, since: str) -> FleetFlightsData:
+        """Flights of the whole fleet that departed at or after ``since``."""
+        payload = await self._request_envelope(
+            "GET", "/fleet/flights", params={"since": since}, timeout=FLEET_LOG_TIMEOUT
+        )
+        return self._parse_flight_log(FleetFlightsData, payload.data)
+
+    async def get_aircraft_flight_log(
+        self, registration_or_id: str, page: int = 1, page_size: int = 25
+    ) -> AircraftFlightLogData:
+        """One page of an aircraft's flight log, newest first."""
+        path = f"/fleet/aircraft/{quote(registration_or_id, safe='')}/flights"
+        payload = await self._request_envelope(
+            "GET", path, params={"page": page, "page_size": page_size}
+        )
+        return self._parse_flight_log(AircraftFlightLogData, payload.data)
+
+    async def get_fleet_pirep_flights(self, if_user_id: str) -> FleetPirepFlightsData:
+        """A pilot's completed flights, with what would be filed for each."""
+        payload = await self._request_envelope(
+            "GET",
+            "/pireps/fleet/flights",
+            params={"if_user_id": if_user_id},
+            timeout=FLEET_LOG_TIMEOUT,
+        )
+        return self._parse_flight_log(FleetPirepFlightsData, payload.data)
+
+    async def file_fleet_pirep(
+        self, *, if_user_id: str, aircraft_id: str, flight_id: str
+    ) -> FleetPirepFileData:
+        """File a completed flight for every pilot of it who has no PIREP yet."""
+        payload = await self._request_envelope(
+            "POST",
+            "/pireps/fleet",
+            json={"if_user_id": if_user_id, "aircraft_id": aircraft_id, "flight_id": flight_id},
+            timeout=FLEET_LOG_TIMEOUT,
+        )
+        return self._parse_flight_log(FleetPirepFileData, payload.data)
+
+    @staticmethod
+    def _parse_flight_log(model: Any, data: dict[str, Any]) -> Any:
+        try:
+            return model.model_validate(data)
+        except ValidationError:
+            raise OryxGateResponseError("OryxGate returned an unexpected flight log.") from None
+
     async def get_aircraft(self, registration_or_id: str) -> LiveAircraft:
         path = f"/fleet/aircraft/{quote(registration_or_id, safe='')}"
         payload = await self._request_envelope("GET", path)
@@ -499,6 +553,37 @@ class OryxGateClient:
             f"/fleet/aircraft/{quote(registration_or_id, safe='')}/schedules/reorder",
             json={"schedule_ids": schedule_ids},
             timeout=60.0,
+        )
+        self._fleet_cache.clear()
+
+    async def create_aircraft_schedules(
+        self, registration_or_id: str, *, legs: list[dict[str, Any]]
+    ) -> list[dict[str, Any]]:
+        """Append legs to an aircraft's queue; one result per leg the gateway processed."""
+        # One Infinite Flight call per leg, so a long chain takes a while.
+        payload = await self._request_envelope(
+            "POST",
+            f"/fleet/aircraft/{quote(registration_or_id, safe='')}/schedules",
+            json={"legs": legs},
+            timeout=90.0,
+        )
+        self._fleet_cache.clear()
+        results = payload.data.get("legs")
+        if not isinstance(results, list):
+            raise OryxGateResponseError("OryxGate did not report the created legs.")
+        return results
+
+    async def update_schedule(self, schedule_id: str, body: dict[str, Any]) -> None:
+        """Change an open leg. The gateway refuses crewed and flying legs."""
+        await self._request_envelope(
+            "PUT", f"/fleet/schedules/{quote(schedule_id, safe='')}", json=body, timeout=30.0
+        )
+        self._fleet_cache.clear()
+
+    async def delete_schedule(self, schedule_id: str) -> None:
+        """Delete an open leg. Never forced, so a crewed or flying leg stays."""
+        await self._request_envelope(
+            "DELETE", f"/fleet/schedules/{quote(schedule_id, safe='')}", timeout=30.0
         )
         self._fleet_cache.clear()
 
@@ -564,14 +649,8 @@ class OryxGateClient:
         self._fleet_cache.clear()
         return result
 
-    async def get_aircraft_flights(self, registration_or_id: str) -> AircraftFlightsData:
-        """Recent flights of one aircraft, whoever flew them."""
-        path = f"/fleet/aircraft/{quote(registration_or_id, safe='')}/flights"
-        payload = await self._request_envelope("GET", path)
-        return AircraftFlightsData.model_validate(payload.data)
-
     # ------------------------------------------------------------------
-    # Monitors and alerts, owned by OryxGate (OryxGate issue 89, not live yet)
+    # Monitors and alerts, owned by OryxGate (OryxGate PR 114)
     # ------------------------------------------------------------------
 
     async def get_monitors(

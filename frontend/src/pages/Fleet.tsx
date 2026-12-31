@@ -4,6 +4,7 @@ import { RiAlertLine, RiArrowRightLine } from "@remixicon/react";
 
 import { PilotAvatar } from "@/components/ops/PilotAvatar";
 import { ShimmerInput } from "@/components/kokonut/shimmer-input";
+import { Departure } from "@/components/ops/Departure";
 import { Airport } from "@/components/ops/Airport";
 import { LandingTimeline, aircraftPhoto, formatDuration } from "@/components/ops/FlightAssignment";
 import { Page } from "@/components/layout/Page";
@@ -15,6 +16,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   useClaimAirframeMutation,
   openAircraft,
+  useGetBookingLimitQuery,
   useGetLiveFleetQuery,
   useTakeOverFlightMutation,
   type OpenAircraft,
@@ -66,10 +68,14 @@ function tripLabel(trip: OpenTrip, trips: OpenTrip[]): string {
 /** More trips than this do not fit as tabs beside the picture. */
 const MAX_TABS = 3;
 
+/** How the server's refusal starts when the pilot holds too many aircraft (`LIMIT_REACHED`). */
+const LIMIT_REACHED = "Booking limit reached";
+
 function claimError(error: unknown, takeover: boolean): string {
   const { status, data } = error as { status?: unknown; data?: { detail?: unknown } };
-  if (status === 409 && !takeover) return "Another pilot claimed it first.";
   const detail = typeof data?.detail === "string" ? data.detail : "Try again shortly.";
+  if (detail.startsWith(LIMIT_REACHED)) return detail;
+  if (status === 409 && !takeover) return "Another pilot claimed it first.";
   return `It could not be claimed. ${detail}`;
 }
 
@@ -111,7 +117,10 @@ function TripRoute({
             // Phones: flight number and length sit between the airports.
             className={`relative grid grid-cols-[minmax(0,1fr)_5rem_minmax(0,1fr)] items-start gap-x-1.5 py-1.5 sm:items-center tabular-nums sm:grid-cols-[5rem_minmax(0,1fr)_auto_minmax(0,1fr)] sm:gap-x-4 sm:py-1 sm:pr-3 ${spine(index, trip.legs.length)}`}
           >
-            <span className="col-start-2 row-start-1 text-center text-sm font-bold leading-[18px] text-foreground sm:col-start-1 sm:text-left sm:text-lg">{leg.flightNumber}</span>
+            <span className="col-start-2 row-start-1 text-center text-sm font-bold leading-[18px] text-foreground sm:col-start-1 sm:text-left sm:text-lg">
+              {leg.flightNumber}
+              <Departure at={leg.scheduledDeparture} className="block" />
+            </span>
             <div className="col-start-1 row-span-2 row-start-1 min-w-0 sm:col-start-2 sm:row-span-1">
               <Airport size="compact" code={leg.departure} city={leg.departureCity} country={leg.departureCountry} />
             </div>
@@ -268,6 +277,32 @@ function AircraftPanel({ item, target }: { item: OpenAircraft; target: boolean }
   );
 }
 
+/** How many aircraft the pilot holds, and which once no more can be claimed. */
+function BookingLimit() {
+  const { data } = useGetBookingLimitQuery(undefined, {
+    pollingInterval: 60_000,
+    refetchOnMountOrArgChange: true,
+  });
+  // Only information: without it the page still works and the server still checks.
+  if (!data) return null;
+  const { limit, held } = data;
+  if (held.length < limit) {
+    return (
+      <p className="text-sm font-semibold tabular-nums text-muted-foreground">
+        {held.length} of {limit} aircraft booked
+      </p>
+    );
+  }
+  return (
+    <p className="flex items-start gap-1 text-sm font-semibold tabular-nums text-amber-600 dark:text-amber-400">
+      <RiAlertLine className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+      <span>
+        {held.length} of {limit} aircraft booked: {held.join(", ")}. Fly or release one to claim another.
+      </span>
+    </p>
+  );
+}
+
 export default function Fleet() {
   const fleet = useGetLiveFleetQuery(undefined, {
     pollingInterval: 60_000,
@@ -286,6 +321,7 @@ export default function Fleet() {
 
   return (
     <Page title="Available Fleet" className="space-y-4">
+      <BookingLimit />
 
       <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
         <Tabs variant="underline" value={filter} onValueChange={(value) => setFilter(value as Filter)} className="md:w-auto">

@@ -303,6 +303,7 @@ async def get_live_fleet_overview(
             arrival_city=arrival_city,
             arrival_country=arrival_country,
             duration_seconds=_duration(routes, leg),
+            scheduled_departure_utc=getattr(leg, "scheduled_departure_utc", None),
         )
 
     def flight_out(leg: OrganizationScheduleData, current: bool, progress: float | None) -> FlightOut:
