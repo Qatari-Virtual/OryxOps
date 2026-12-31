@@ -2,6 +2,7 @@ import { configureStore } from "@reduxjs/toolkit";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { Provider } from "react-redux";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
+import { MotionGlobalConfig } from "framer-motion";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import FleetTracker from "../FleetTracker";
@@ -205,6 +206,8 @@ const marker = (name: RegExp) => screen.findByRole("button", { name });
 const view = (name: RegExp) => within(screen.getByRole("group", { name: "View" })).getByRole("button", { name });
 const legend = (name: RegExp) => within(screen.getByRole("group", { name: "States" })).getByRole("button", { name });
 
+MotionGlobalConfig.skipAnimations = true;
+
 describe("Fleet Tracker", () => {
   beforeEach(() => {
     // jsdom rejects a capture for the made-up pointers of fireEvent.
@@ -250,7 +253,7 @@ describe("Fleet Tracker", () => {
     // No booking left, so the completed flight is what opens My Flights.
     const card = await screen.findByRole("article", { name: /Completed flight A7-BED/ });
     expect(card).toHaveTextContent("Completed");
-    expect(card).toHaveTextContent("with QRV002");
+    expect(card).toHaveTextContent("With QRV002");
     await waitFor(() => expect(location()).toBe("/tracker?view=mine"));
     expect(view(/My Flights/)).toHaveTextContent("1");
 
@@ -287,9 +290,19 @@ describe("Fleet Tracker", () => {
     expect(screen.queryByRole("article", { name: /A7-ALZ/ })).toBeNull();
 
     fireEvent.click(within(card).getByRole("button", { name: "Hide A7-BED" }));
-    expect(screen.queryByRole("article", { name: /Completed flight/ })).toBeNull();
+    await waitFor(() => expect(screen.queryByRole("article", { name: /Completed flight/ })).toBeNull());
     expect(JSON.parse(localStorage.getItem("hidden_flights_123")!)).toEqual(["flt-0", "flt-1"]);
     localStorage.clear();
+  });
+
+  it("groups a flown aircraft that is no longer booked, until it has nothing left", async () => {
+    mockBackend({ fleet: [], pireps: [COMPLETED] });
+    renderPage("/tracker?view=mine");
+
+    const group = await screen.findByRole("region", { name: "Completed flights, A7-BED" });
+    fireEvent.click(within(group).getByRole("button", { name: "Hide A7-BED" }));
+    await waitFor(() => expect(screen.queryByRole("region", { name: "Completed flights, A7-BED" })).toBeNull());
+    expect(screen.getByRole("button", { name: "Undo" })).toBeInTheDocument();
   });
 
   it("opens My Flights when the pilot has a flight, with the flights ahead of theirs", async () => {

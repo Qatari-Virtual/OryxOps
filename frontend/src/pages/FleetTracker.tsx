@@ -1,4 +1,5 @@
 import * as React from "react";
+import { AnimatePresence } from "framer-motion";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { QA } from "country-flag-icons/react/3x2";
 import {
@@ -19,7 +20,8 @@ import {
 
 import { AircraftGlyph, KIND_SIZE, aircraftKind } from "@/components/ops/AircraftGlyph";
 import { Airport } from "@/components/ops/Airport";
-import { CompletedFlight, CompletedFlightsError, HiddenFlightUndo, useCompletedFlights } from "@/components/ops/CompletedFlight";
+import { byAircraft, CompletedAircraft, CompletedRows } from "@/components/ops/CompletedAircraft";
+import { canFile, CompletedFlightsError, HiddenFlightUndo, useCompletedFlights } from "@/components/ops/CompletedFlight";
 import { aircraftPhoto, formatDuration, timeAhead, useNow } from "@/components/ops/FlightAssignment";
 import { PilotAvatar } from "@/components/ops/PilotAvatar";
 import { TrackerMap, type Focus, type Pin } from "@/components/ops/TrackerMap";
@@ -578,19 +580,27 @@ export default function FleetTracker() {
     });
   }
 
+  const flown = byAircraft(completed.flights);
+  const flownOn = (registration: string) => flown.find((group) => group.registration === registration)?.flights ?? [];
+  const unbooked = flown.filter((group) => !booked.some((booking) => booking.item.registration === group.registration));
+
   const bookingCards = (airborne: boolean) =>
     booked.map((booking, index) => {
       if (booking.airborne !== airborne) return null;
       const { registration } = booking.item;
       const open = expanded[registration] ?? index === 0;
+      // A folded card still shows what has to be filed.
+      const flights = flownOn(registration).filter((flight) => open || canFile(flight));
       return (
-        <BookingCard
-          key={registration}
-          booking={booking}
-          open={open}
-          onToggle={() => setExpanded((current) => ({ ...current, [registration]: !open }))}
-          onFocus={() => setPicked(registration)}
-        />
+        <div key={registration}>
+          <BookingCard
+            booking={booking}
+            open={open}
+            onToggle={() => setExpanded((current) => ({ ...current, [registration]: !open }))}
+            onFocus={() => setPicked(registration)}
+          />
+          <CompletedRows flights={flights} onHide={completed.hide} className="pt-1" rowClassName={SURFACE} />
+        </div>
       );
     });
 
@@ -730,13 +740,29 @@ export default function FleetTracker() {
           aria-label="My flights"
           className="absolute inset-x-2 bottom-2 z-10 max-h-[36%] space-y-2 overflow-y-auto [scrollbar-width:none] md:inset-x-auto md:bottom-10 md:right-7 md:top-24 md:max-h-[calc(100%-8.5rem)] md:w-80"
         >
-          {/* What is in the air comes first, then what is done and waiting for its PIREP. */}
+          {/* What is in the air comes first, then aircraft already flown and handed back. */}
           {bookingCards(true)}
-          {completed.flights.map((flight) => (
-            <CompletedFlight key={flight.flightId} flight={flight} onHide={completed.hide} className={SURFACE} />
-          ))}
+          {/* Its own box: the gap between cards has to close along with the card. */}
+          <div className="!mt-0">
+            <AnimatePresence initial={false}>
+              {unbooked.map(({ registration, flights }) => {
+                const aircraft = data.find((item) => item.registration === registration);
+                return (
+                  <CompletedAircraft
+                    key={registration}
+                    registration={registration}
+                    photo={aircraft && aircraftPhoto(aircraft.aircraftIcao, aircraft.liveryName, aircraft.aircraftName)}
+                    compact
+                    className={cn(SURFACE, "mt-2")}
+                  >
+                    <CompletedRows flights={flights} onHide={completed.hide} />
+                  </CompletedAircraft>
+                );
+              })}
+            </AnimatePresence>
+          </div>
           {bookingCards(false)}
-          {completed.undoable && <HiddenFlightUndo flight={completed.undoable} onUndo={completed.undo} className={SURFACE} />}
+          {completed.undoable && <HiddenFlightUndo flight={completed.undoable} onUndo={completed.undo} onDismiss={completed.dismiss} className={SURFACE} />}
           {completed.isError && <CompletedFlightsError className={SURFACE} onRetry={completed.refetch} />}
           {!booked.length && !completed.flights.length && (
             <div className={cn(SURFACE, "space-y-3 p-4 text-center")}>

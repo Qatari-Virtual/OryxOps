@@ -339,6 +339,8 @@ When the UI component design system and showcase page are fully established and 
 
 - A completed flight can be hidden before its 72 hours are up: **swipe** the card sideways on a touch screen, or press the **X** on it with a mouse. The X stays reachable by keyboard and screen reader on touch screens.
 - While a card is swiped, a soft red card with a delete icon and `Swipe to hide` slides in after it, a small gap between the two. Let go past the threshold and the card flies off; sooner and both slide back.
-- **Undo** is offered straight after. Hiding does not file or delete anything.
+- Completed flights sit under their aircraft, with its registration and picture: under the booking while it is held, otherwise in a group of its own above the bookings (on **My Flights**, after what is airborne). On the tracker a folded booking shows only the flights still to file.
+- When a group of its own has no flight left, the aircraft **flies out to the left**, the rest fades, and what is below **slides up**. Reduced-motion settings skip the animation.
+- **Undo** is offered for eight seconds after. Hiding does not file or delete anything.
 - The hidden flight IDs are kept in the browser, per pilot, and apply to both pages. Another device still shows them.
 - A hidden flight does not count towards the number on **My Flights**.
