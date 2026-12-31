@@ -72,6 +72,10 @@ const cargoAdminNavItems: NavItem[] = [
   { path: "/cargo/admin", label: "Cargo Admin", icon: RiBox3Line },
 ];
 
+const vipNavItems: NavItem[] = [
+  { path: "/vip", label: "VIP Operations", icon: RiVipCrownLine },
+];
+
 const vipAdminNavItems: NavItem[] = [
   { path: "/vip/admin", label: "VIP Admin", icon: RiVipCrownLine },
 ];
@@ -151,14 +155,15 @@ function SidebarContent({ user, theme, navLabel, collapsed = false }: SidebarCon
             {isStaff && <NavLinks items={cargoAdminNavItems} collapsed={collapsed} />}
           </div>
         )}
-        {canManageVipAdmin && (
+        {(hasPilotAccess || canManageVipAdmin) && (
           <div className="pt-3 mt-3 border-t border-border space-y-1">
             {!collapsed && (
               <p className="px-3 pb-1 text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
                 VIP
               </p>
             )}
-            <NavLinks items={vipAdminNavItems} collapsed={collapsed} />
+            {hasPilotAccess && <NavLinks items={vipNavItems} collapsed={collapsed} />}
+            {canManageVipAdmin && <NavLinks items={vipAdminNavItems} collapsed={collapsed} />}
           </div>
         )}
         {isStaff && (

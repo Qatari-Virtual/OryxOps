@@ -32,6 +32,8 @@ const PilotAnalytics = lazy(() => import("./pages/staff/PilotAnalytics"));
 const AircraftAnalytics = lazy(() => import("./pages/staff/AircraftAnalytics"));
 import CargoAdmin from "./pages/cargo/CargoAdmin";
 import VipAdmin from "./pages/vip/VipAdmin";
+import VipBoard from "./pages/vip/VipBoard";
+import VipAssignmentCenter from "./pages/vip/VipAssignmentCenter";
 import CargoFlight, { CargoDispatchRedirect } from "./pages/cargo/CargoFlight";
 import CargoFleet from "./pages/cargo/CargoFleet";
 import CargoFlightCenter from "./pages/cargo/CargoFlightCenter";
@@ -173,7 +175,7 @@ function CargoAdminRoute({ children }: { children: React.ReactNode }) {
 }
 
 function VipAdminRoute({ children }: { children: React.ReactNode }) {
-  const user = useSelector((state: RootState) => state.auth.user);
+  const { user } = useAppSelector((state) => state.auth);
   if (!canManageVipAdmin(user)) {
     return <Navigate to="/" replace />;
   }
@@ -246,6 +248,8 @@ export default function App() {
           <Route path="/cargo/dispatch/:fleetId" element={<CargoDispatchRedirect />} />
           <Route path="/cargo/flights/:manifestId" element={<PilotAccessRoute><CargoFlightCenter /></PilotAccessRoute>} />
           <Route path="/cargo/admin" element={<CargoAdminRoute><CargoAdmin /></CargoAdminRoute>} />
+          <Route path="/vip" element={<PilotAccessRoute><VipBoard /></PilotAccessRoute>} />
+          <Route path="/vip/assignments/:assignmentId" element={<PilotAccessRoute><VipAssignmentCenter /></PilotAccessRoute>} />
           <Route path="/vip/admin" element={<VipAdminRoute><VipAdmin /></VipAdminRoute>} />
           {/* Old links, such as the removed /calendar, land on the home page */}
           <Route path="*" element={<Navigate to="/" replace />} />
