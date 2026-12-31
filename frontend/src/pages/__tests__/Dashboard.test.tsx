@@ -108,6 +108,7 @@ function renderDashboard() {
 describe("Dashboard (My Scheduled Flights)", () => {
   afterEach(() => {
     vi.unstubAllGlobals();
+    localStorage.clear();
   });
 
   it("shows an empty state with a CTA to the fleet when unassigned", async () => {
@@ -499,6 +500,55 @@ describe("Dashboard (My Scheduled Flights)", () => {
     fireEvent.click(within(cards[0]).getByRole("button", { name: /^PIREP A7-BED/ }));
     const dialog = screen.getByRole("dialog", { name: "PIREP A7-BED" });
     expect(within(dialog).getByRole("button", { name: "File PIREP" })).toBeEnabled();
+  });
+
+  const filed = (registration: string) => ({
+    aircraft_id: `ac-${registration}`,
+    flight_id: `flt-${registration}`,
+    registration,
+    departure: "OTHH",
+    arrival: "EGLL",
+    date: "2026-12-30",
+    total_time: "05:09",
+    pilots: [{ is_you: true, callsign: "QRV123", flight_time: "05:09", multiplier: "150000", status: "filed" }],
+  });
+  const card = (registration: string) => screen.queryByRole("article", { name: new RegExp(registration) });
+  const swipe = (element: Element, x: number, y = 0) => {
+    fireEvent.touchStart(element, { touches: [{ clientX: 200, clientY: 100 }] });
+    fireEvent.touchMove(element, { touches: [{ clientX: 200 + x, clientY: 100 + y }] });
+    fireEvent.touchEnd(element);
+  };
+
+  it("hides a completed flight with its X, remembers it, and can undo", async () => {
+    mockBackend({ pireps: [filed("A7-BED"), filed("A7-ALZ")] });
+    const view = renderDashboard();
+
+    fireEvent.click(await screen.findByRole("button", { name: "Hide A7-BED" }));
+    expect(card("A7-BED")).not.toBeInTheDocument();
+    expect(card("A7-ALZ")).toBeInTheDocument();
+
+    view.unmount();
+    renderDashboard();
+    await screen.findByRole("article", { name: /A7-ALZ/ });
+    expect(card("A7-BED")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Hide A7-ALZ" }));
+    expect(card("A7-ALZ")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+    expect(card("A7-ALZ")).toBeInTheDocument();
+  });
+
+  it("hides a completed flight on a sideways swipe only", async () => {
+    mockBackend({ pireps: [filed("A7-BED")] });
+    renderDashboard();
+    const flight = await screen.findByRole("article", { name: /A7-BED/ });
+
+    swipe(flight, 30);
+    swipe(flight, 120, 200);
+    expect(card("A7-BED")).toBeInTheDocument();
+
+    swipe(flight, -160);
+    expect(card("A7-BED")).not.toBeInTheDocument();
   });
 
   it("sends the session token with its requests", async () => {
