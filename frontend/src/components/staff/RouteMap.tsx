@@ -8,7 +8,10 @@ import type { MapRoute } from "@/store/api/analyticsApi";
 
 const routeKey = (route: MapRoute) => `${route.departure}-${route.arrival}`;
 
-/** Full-bleed route lines on the fleet map's basemap: busier routes are thicker and stronger. */
+/** Line colours from the least flown to the most, shared with the key. */
+export const FREQUENCY_COLORS = ["--state-available", "--state-waiting", "--state-flying"];
+
+/** Full-bleed route lines on the fleet map's basemap: busier routes are thicker, stronger and warmer. */
 export function RouteMap({
   routes,
   selected,
@@ -88,12 +91,12 @@ export function RouteMap({
         geometry: { type: "LineString" as const, coordinates: greatCircle(route.from, route.to) },
       })),
     };
+    const [few, some, many] = FREQUENCY_COLORS.map((name) => css(name, "#d64570"));
     const source = map.getSource("routes") as maplibregl.GeoJSONSource | undefined;
     if (source) {
       source.setData(data);
       return;
     }
-    const color = css("--state-flying", "#d64570");
     map.addSource("routes", { type: "geojson", data });
     map.addLayer({
       id: "routes",
@@ -101,9 +104,15 @@ export function RouteMap({
       source: "routes",
       layout: { "line-cap": "round", "line-join": "round" },
       paint: {
-        "line-color": ["case", ["==", ["get", "chosen"], 1], css("--secondary-gold", "#c5a059"), color],
+        "line-color": [
+          "case",
+          ["==", ["get", "chosen"], 1],
+          // Outside the frequency colours, so the chosen line stands apart.
+          isDark() ? "#ffffff" : "#111827",
+          ["interpolate", ["linear"], ["get", "share"], 0, few, 0.5, some, 1, many],
+        ],
         "line-width": ["case", ["==", ["get", "chosen"], 1], 5, ["+", 1, ["*", 4, ["get", "share"]]]],
-        "line-opacity": ["case", ["==", ["get", "chosen"], 1], 1, ["+", 0.3, ["*", 0.7, ["get", "share"]]]],
+        "line-opacity": ["case", ["==", ["get", "chosen"], 1], 1, ["+", 0.65, ["*", 0.35, ["get", "share"]]]],
       },
     });
     // A wider invisible line, so that thin routes can be tapped.

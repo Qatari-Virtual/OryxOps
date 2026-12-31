@@ -24,7 +24,10 @@ const envelope = (items: unknown[], extra: object = {}) => ({
 });
 
 // jsdom cannot draw a map.
-vi.mock("@/components/staff/RouteMap", () => ({ RouteMap: () => null }));
+vi.mock("@/components/staff/RouteMap", () => ({
+  RouteMap: () => null,
+  FREQUENCY_COLORS: ["--state-available", "--state-waiting", "--state-flying"],
+}));
 
 function mockBackend(answers: Record<string, unknown>) {
   const urls: string[] = [];
@@ -76,7 +79,10 @@ describe("Route Map", () => {
       },
     });
     renderPage(<RouteMapPage />);
-    fireEvent.click(await screen.findByRole("button", { name: /OTHH-EGLL/ }));
+    const row = await screen.findByRole("button", { name: /OTHH-EGLL/ });
+    // The key says what the line colours stand for.
+    expect(screen.getByRole("group", { name: "Line colour" })).toHaveTextContent(/^Fewer\d+ flights?$/);
+    fireEvent.click(row);
     expect(screen.getByRole("link", { name: "Schedule this route" })).toHaveAttribute(
       "href",
       "/staff/planner?dep=OTHH&to=EGLL",

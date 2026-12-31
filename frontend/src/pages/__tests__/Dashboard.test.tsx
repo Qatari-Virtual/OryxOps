@@ -547,8 +547,11 @@ describe("Dashboard (My Scheduled Flights)", () => {
     swipe(flight, 120, 200);
     expect(card("A7-BED")).toBeInTheDocument();
 
-    swipe(flight, -160);
-    expect(card("A7-BED")).not.toBeInTheDocument();
+    fireEvent.touchStart(flight, { touches: [{ clientX: 200, clientY: 100 }] });
+    fireEvent.touchMove(flight, { touches: [{ clientX: 40, clientY: 100 }] });
+    expect(screen.getByText("Swipe to hide")).toBeInTheDocument();
+    fireEvent.touchEnd(flight);
+    await waitFor(() => expect(card("A7-BED")).not.toBeInTheDocument());
   });
 
   it("sends the session token with its requests", async () => {
