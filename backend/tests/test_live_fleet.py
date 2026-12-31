@@ -91,7 +91,7 @@ def monitor(schedule_id, registration, started, hours=6):
 
 
 def get_live(live, *, schedules=(), stopped=(), monitors=(), db=None):
-    async def get_monitors(lifecycle):
+    async def get_monitors(lifecycle, limit):
         return MonitorsData(monitors=[m for m in monitors if m.lifecycle == lifecycle])
 
     gate = SimpleNamespace(

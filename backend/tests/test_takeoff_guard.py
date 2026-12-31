@@ -5,11 +5,14 @@ from __future__ import annotations
 import asyncio
 import re
 import unittest
+from datetime import timedelta
 from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
-from app.models.live_models import LiveAircraft, LiveFlightBooking
+from app.models.live_models import LiveAircraft, LiveFlightBooking, LiveFlightSchedule
+from app.schemas.monitors import MonitorsData
 from app.schemas.telemetry import FleetSchedulesData
+from app.services.guards import open_monitors
 from app.services.oryxgate import OryxGateServerError
 
 import test_bookings_api
@@ -22,6 +25,7 @@ class ExpiredClaimTests(test_bookings_api.BookingsTestCase):
     def setUp(self):
         super().setUp()
         self.assertEqual(self.book([11, 12]).status_code, 201)
+        self.crews({GATE_SCHEDULE_ID: []})
 
     def statuses(self):
         return [b.status for b in self.rows(LiveFlightBooking)]
@@ -61,23 +65,83 @@ class ExpiredClaimTests(test_bookings_api.BookingsTestCase):
         self.assertEqual(self.book([11, 12], pilot_id=2).status_code, 409)
         self.assertEqual(self.statuses(), ["booked", "booked"])
 
-    def crew(self, *user_ids):
+    def crews(self, by_schedule):
         self.gate.get_fleet_schedules.return_value = FleetSchedulesData.model_validate(
-            {"schedules": [{"id": GATE_SCHEDULE_ID, "crew": [{"user_id": u} for u in user_ids]}]}
+            {
+                "schedules": [
+                    {"id": schedule_id, "crew": [{"user_id": u} for u in user_ids]}
+                    for schedule_id, user_ids in by_schedule.items()
+                ]
+            }
         )
 
     def test_an_old_ended_timer_does_not_release_a_new_booking(self):
         # The pilot booked the released flight again and OryxGate did not restart its timer.
         self.gate.monitors = [takeoff_monitor("unassigned")]
-        self.crew("IF-USER-1")
+        self.crews({GATE_SCHEDULE_ID: ["IF-USER-1"]})
         self.assertEqual(self.book([11, 12], pilot_id=2).status_code, 409)
         self.assertEqual(self.list().status_code, 200)
         self.assertEqual(self.statuses(), ["booked", "booked"])
 
         # Someone else has the flight now, so the booking is over.
-        self.crew("if-user-2")
+        self.crews({GATE_SCHEDULE_ID: ["if-user-2"]})
         self.list()
         self.assertEqual(self.statuses(), ["released", "released"])
+
+    def old_timer_on_the_second_leg(self):
+        self.update(LiveFlightSchedule, 12, if_schedule_id="if-leg-2")
+        self.gate.monitors = [takeoff_monitor("unassigned", schedule_id="if-leg-2")]
+        return self.rows(LiveFlightBooking)
+
+    def test_an_old_timer_on_the_second_leg_keeps_both_legs(self):
+        # Only the first leg is claimed in OryxGate, so the pilot is never crew of the second.
+        first, second = self.old_timer_on_the_second_leg()
+        self.crews({GATE_SCHEDULE_ID: ["if-user-1"], "if-leg-2": []})
+        self.list()
+        self.assertEqual(self.statuses(), ["booked", "booked"])
+
+        # Also when the first leg is dispatched or flown, and only the second one is looked at.
+        for status in ("dispatched", "completed"):
+            self.update(LiveFlightBooking, first.id, status=status)
+            self.list()
+            self.client().post(f"/api/bookings/{second.id}/dispatch")
+            self.assertNotIn("released", self.statuses())
+            self.assertEqual(self.rows(LiveAircraft)[0].current_pilot_id, 1)
+
+    def test_both_legs_are_released_when_the_pilot_is_crew_of_neither(self):
+        self.old_timer_on_the_second_leg()
+        self.crews({GATE_SCHEDULE_ID: [], "if-leg-2": []})
+        self.list()
+        self.assertEqual(self.statuses(), ["released", "released"])
+        self.assertIsNone(self.rows(LiveAircraft)[0].current_pilot_id)
+
+    def test_a_leg_oryxgate_does_not_know_keeps_the_booking(self):
+        self.old_timer_on_the_second_leg()
+        self.crews({"if-leg-2": []})
+        self.list()
+        self.assertEqual(self.statuses(), ["booked", "booked"])
+
+    def test_an_ended_booking_does_not_free_another_pilots_booking(self):
+        for booking in self.rows(LiveFlightBooking):
+            self.update(LiveFlightBooking, booking.id, booked_at=booking.booked_at - timedelta(days=1))
+        self.update(LiveAircraft, 1, current_pilot_id=None)
+        self.add_schedule(14, "OTHH", "EIDW", 48, 7, if_schedule_id="if-leg-14")
+        self.gate.claim_aircraft.return_value.schedule_id = "if-leg-14"
+        self.gate.get_monitors.side_effect = OryxGateServerError("down")
+        self.update(LiveFlightSchedule, 14, scheduled_departure=self.start)
+        self.assertEqual(self.book([14], pilot_id=2).status_code, 201)
+
+        self.gate.get_monitors.side_effect = None
+        self.gate.get_monitors.return_value = MonitorsData(monitors=[takeoff_monitor("unassigned")])
+        self.crews({GATE_SCHEDULE_ID: [], "if-leg-14": ["if-user-2"]})
+        self.list()
+        self.assertEqual(self.statuses(), ["released", "released", "booked"])
+        self.assertEqual(self.rows(LiveAircraft)[0].current_pilot_id, 2)
+
+    def test_every_open_timer_is_asked_for(self):
+        asyncio.run(open_monitors(self.gate))
+        limits = {call.kwargs["limit"] for call in self.gate.get_monitors.await_args_list[-2:]}
+        self.assertEqual(limits, {500})
 
     def test_unreadable_crew_keeps_the_booking(self):
         self.gate.monitors = [takeoff_monitor("unassigned")]
