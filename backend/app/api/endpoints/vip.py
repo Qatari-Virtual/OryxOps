@@ -53,7 +53,7 @@ from app.schemas.vip import (
     VipSettingOut,
     VipSettingUpdate,
 )
-from app.services import vip_pirep_service, vip_service
+from app.services import vip_discord, vip_pirep_service, vip_service
 from app.services.oryxgate import OryxGateClient
 from app.services.vip_contract_generator import (
     enrich_contract_brief_ai,
@@ -484,6 +484,7 @@ async def admin_create_contract(
     await db.commit()
     for row in created:
         await db.refresh(row)
+    await vip_discord.notify_vip_event_created(created)
     return [VipContractOut.model_validate(r) for r in created]
 
 
