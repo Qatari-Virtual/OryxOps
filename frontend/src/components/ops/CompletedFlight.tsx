@@ -31,7 +31,7 @@ const day = (date: string) =>
 // The gateway keeps the flight log for five minutes.
 const LOG_POLL = { pollingInterval: 300_000, refetchOnMountOrArgChange: true };
 
-const canFile = (flight: PirepFlight) => !flight.blocker && flight.pilots.some((pilot) => pilot.status === "ready");
+export const canFile = (flight: PirepFlight) => !flight.blocker && flight.pilots.some((pilot) => pilot.status === "ready");
 
 // A sideways drag this far, in pixels, throws a card away.
 const SWIPE_AWAY = 100;
@@ -55,9 +55,11 @@ function useHiddenFlights() {
     setHidden(ids);
     localStorage.setItem(key, JSON.stringify(ids));
   };
+  const dismiss = React.useCallback(() => setUndoable(null), []);
   return {
     hidden,
     undoable,
+    dismiss,
     // The log only goes back three days, so a short tail of IDs is plenty.
     hide: (flight: PirepFlight) => {
       save([...hidden, flight.flightId].slice(-100));
@@ -73,7 +75,7 @@ function useHiddenFlights() {
 /** The pilot's completed flights that are not hidden, those still to file first. */
 export function useCompletedFlights() {
   const query = useGetPirepFlightsQuery(undefined, LOG_POLL);
-  const { hidden, undoable, hide, undo } = useHiddenFlights();
+  const { hidden, undoable, hide, undo, dismiss } = useHiddenFlights();
   const all = (query.data ?? []).filter((flight) => !hidden.includes(flight.flightId));
   const waiting = all.filter(canFile);
   return {
@@ -81,6 +83,7 @@ export function useCompletedFlights() {
     hide,
     undoable,
     undo,
+    dismiss,
     toFile: waiting.length,
     isLoading: query.isLoading,
     isError: query.isError,
@@ -99,7 +102,21 @@ export function CompletedFlightsError({ onRetry, className }: { onRetry: () => v
   );
 }
 
-export function HiddenFlightUndo({ flight, onUndo, className }: { flight: PirepFlight; onUndo: () => void; className?: string }) {
+export function HiddenFlightUndo({
+  flight,
+  onUndo,
+  onDismiss,
+  className,
+}: {
+  flight: PirepFlight;
+  onUndo: () => void;
+  onDismiss: () => void;
+  className?: string;
+}) {
+  React.useEffect(() => {
+    const timer = window.setTimeout(onDismiss, UNDO_MS);
+    return () => window.clearTimeout(timer);
+  }, [flight, onDismiss]);
   return (
     <div role="status" className={cn("flex items-center justify-between gap-2 p-3", className)}>
       <p className="text-xs font-semibold text-muted-foreground">{flight.registration} hidden.</p>
@@ -112,6 +129,8 @@ export function HiddenFlightUndo({ flight, onUndo, className }: { flight: PirepF
 
 // How long a card takes to fly off or slide back; matches `duration-200`.
 const SLIDE_MS = 200;
+// How long Undo stays.
+const UNDO_MS = 8000;
 // Space between a swiped card and the one following it in, in pixels.
 const SWIPE_GAP = 8;
 const SLIDE = "transition-transform duration-200 ease-out motion-reduce:transition-none";
@@ -172,7 +191,7 @@ function useSwipeAway(onAway: () => void) {
   };
 }
 
-/** A finished flight, with its PIREP button between the airports. */
+/** A finished flight, under its aircraft, with its PIREP button between the airports. */
 export function CompletedFlight({
   flight,
   onHide,
@@ -217,7 +236,9 @@ export function CompletedFlight({
           {...swipe.handlers}
         >
           <div className="flex items-baseline justify-between gap-2">
-            <span className="whitespace-nowrap text-xl font-black leading-none tracking-tight">{flight.registration}</span>
+            <span className="text-sm font-bold tabular-nums">
+              {day(flight.date)} · {flight.totalTime}
+            </span>
             <span className={cn("flex items-center gap-1 text-xs font-semibold", DONE)}>
               <RiCheckLine className="size-3.5" aria-hidden="true" />
               Completed
@@ -250,10 +271,7 @@ export function CompletedFlight({
             )}
             <Airport size="compact" arrival code={flight.arrival ?? "----"} city={flight.arrivalCity} country={flight.arrivalCountry} />
           </div>
-          <p className="mt-2 text-xs text-muted-foreground tabular-nums">
-            {day(flight.date)} · {flight.totalTime}
-            {partner && ` · with ${nameOf(partner)}`}
-          </p>
+          {partner && <p className="mt-2 text-xs text-muted-foreground">With {nameOf(partner)}</p>}
           {flight.blocker && <p className={cn("mt-1 text-xs font-semibold", WARNING)}>{BLOCKERS[flight.blocker]}</p>}
         </article>
       </div>

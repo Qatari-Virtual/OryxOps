@@ -2,11 +2,14 @@ import { configureStore } from "@reduxjs/toolkit";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { Provider } from "react-redux";
 import { MemoryRouter } from "react-router-dom";
+import { MotionGlobalConfig } from "framer-motion";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import Dashboard from "../Dashboard";
 import { oryxOpsApi } from "@/store/api/oryxOpsApi";
 import authReducer from "@/store/slices/authSlice";
+
+MotionGlobalConfig.skipAnimations = true;
 
 const PILOT = { id: 123, callsign: "QRV123", name: "Test Pilot", grade: 4 };
 
@@ -494,7 +497,7 @@ describe("Dashboard (My Scheduled Flights)", () => {
 
     const cards = await screen.findAllByRole("article", { name: /Completed flight/ });
     // The one still to file comes first.
-    expect(cards[0]).toHaveTextContent("A7-BED");
+    expect(cards[0]).toHaveAccessibleName(/A7-BED/);
     expect(cards[1]).toHaveTextContent("Filed");
 
     fireEvent.click(within(cards[0]).getByRole("button", { name: /^PIREP A7-BED/ }));
@@ -524,7 +527,7 @@ describe("Dashboard (My Scheduled Flights)", () => {
     const view = renderDashboard();
 
     fireEvent.click(await screen.findByRole("button", { name: "Hide A7-BED" }));
-    expect(card("A7-BED")).not.toBeInTheDocument();
+    await waitFor(() => expect(card("A7-BED")).not.toBeInTheDocument());
     expect(card("A7-ALZ")).toBeInTheDocument();
 
     view.unmount();
@@ -533,9 +536,9 @@ describe("Dashboard (My Scheduled Flights)", () => {
     expect(card("A7-BED")).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Hide A7-ALZ" }));
-    expect(card("A7-ALZ")).not.toBeInTheDocument();
+    await waitFor(() => expect(card("A7-ALZ")).not.toBeInTheDocument());
     fireEvent.click(screen.getByRole("button", { name: "Undo" }));
-    expect(card("A7-ALZ")).toBeInTheDocument();
+    expect(await screen.findByRole("article", { name: /A7-ALZ/ })).toBeInTheDocument();
   });
 
   it("hides a completed flight on a sideways swipe only", async () => {
@@ -552,6 +555,32 @@ describe("Dashboard (My Scheduled Flights)", () => {
     expect(screen.getByText("Swipe to hide")).toBeInTheDocument();
     fireEvent.touchEnd(flight);
     await waitFor(() => expect(card("A7-BED")).not.toBeInTheDocument());
+  });
+
+  const flownAircraft = (registration: string) => screen.queryByRole("region", { name: `Completed flights, ${registration}` });
+
+  it("puts completed flights under their aircraft, which leaves with its last one", async () => {
+    mockBackend({ pireps: [filed("A7-BED"), { ...filed("A7-BED"), flight_id: "flt-2" }] });
+    renderDashboard();
+
+    const group = await screen.findByRole("region", { name: "Completed flights, A7-BED" });
+    expect(within(group).getByRole("heading", { name: "A7-BED" })).toBeInTheDocument();
+    const [first] = within(group).getAllByRole("button", { name: "Hide A7-BED" });
+    fireEvent.click(first);
+    await waitFor(() => expect(within(group).getAllByRole("article")).toHaveLength(1));
+
+    fireEvent.click(within(group).getByRole("button", { name: "Hide A7-BED" }));
+    await waitFor(() => expect(flownAircraft("A7-BED")).not.toBeInTheDocument());
+  });
+
+  it("keeps a booked aircraft when its completed flights are cleared", async () => {
+    mockBackend({ mine: assigned(outbound), pireps: [filed("A7-ANN")] });
+    renderDashboard();
+
+    fireEvent.click(await screen.findByRole("button", { name: "Hide A7-ANN" }));
+    await waitFor(() => expect(card("A7-ANN")).not.toBeInTheDocument());
+    expect(screen.getByRole("group", { name: "Leg 1" })).toBeInTheDocument();
+    expect(flownAircraft("A7-ANN")).not.toBeInTheDocument();
   });
 
   it("sends the session token with its requests", async () => {
