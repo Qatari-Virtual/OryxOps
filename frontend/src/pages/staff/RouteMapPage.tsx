@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import { RiCloseLine, RiEqualizerLine } from "@remixicon/react";
 import { skipToken } from "@reduxjs/toolkit/query";
 
-import { RouteMap } from "@/components/staff/RouteMap";
+import { FREQUENCY_COLORS, RouteMap } from "@/components/staff/RouteMap";
 import { Choice, useStatsFilters } from "@/components/staff/stats";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { nauticalMiles } from "@/lib/geo";
@@ -16,6 +16,21 @@ const HOURS = Array.from({ length: 24 }, (_, hour) => String(hour));
 const at = (hour: string, minutes: string) => `${hour.padStart(2, "0")}:${minutes}`;
 const routeKey = (route: MapRoute) => `${route.departure}-${route.arrival}`;
 const flightsText = (flights: number) => `${flights} ${flights === 1 ? "flight" : "flights"}`;
+
+/** What the line colours stand for, up to the busiest route shown. */
+function ColorKey({ most }: { most: number }) {
+  return (
+    <div role="group" aria-label="Line colour" className="flex items-center gap-2 px-2 text-xs font-semibold tabular-nums text-muted-foreground">
+      <span>Fewer</span>
+      <span
+        aria-hidden="true"
+        className="h-1.5 flex-1 rounded-full"
+        style={{ background: `linear-gradient(to right, ${FREQUENCY_COLORS.map((name) => `var(${name})`).join(", ")})` }}
+      />
+      <span>{flightsText(most)}</span>
+    </div>
+  );
+}
 
 export default function RouteMapPage() {
   const { query, controls } = useStatsFilters("grid grid-cols-2 gap-2");
@@ -127,6 +142,8 @@ export default function RouteMapPage() {
                 : "Accepted PIREPs. Pick a time to use the flight log."}
             </p>
           </div>
+
+          {routes.length > 0 && !chosen && <ColorKey most={Math.max(...routes.map((route) => route.flights))} />}
 
           {chosen ? (
             <article aria-label={routeKey(chosen)} className="space-y-2">
