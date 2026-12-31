@@ -20,13 +20,14 @@ import {
   RiSettings3Line,
   RiEarthLine,
   RiSunLine,
+  RiVipCrownLine,
   RiWifiOffLine,
   type RemixiconComponentType,
 } from "@remixicon/react";
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { cn } from "@/lib/utils";
 import { useAppSelector } from "../../store/hooks";
-import { hasPilotAccess as checkPilotAccess, isAdmin as checkIsAdmin, isExecutive as checkIsExecutive, isStaff as checkIsStaff } from "../../lib/access";
+import { canManageVipAdmin as checkCanManageVipAdmin, hasPilotAccess as checkPilotAccess, isAdmin as checkIsAdmin, isExecutive as checkIsExecutive, isStaff as checkIsStaff } from "../../lib/access";
 import { signOut } from "../../lib/sso";
 import { useOnline } from "../../hooks/useOnline";
 import { api } from "../../api/client";
@@ -71,6 +72,10 @@ const cargoAdminNavItems: NavItem[] = [
   { path: "/cargo/admin", label: "Cargo Admin", icon: RiBox3Line },
 ];
 
+const vipAdminNavItems: NavItem[] = [
+  { path: "/vip/admin", label: "VIP Admin", icon: RiVipCrownLine },
+];
+
 // Tailwind `lg`, where the sidebar replaces the drawer.
 const DESKTOP_MIN_WIDTH = 1024;
 
@@ -106,6 +111,7 @@ interface SidebarContentProps {
 
 function SidebarContent({ user, theme, navLabel, collapsed = false }: SidebarContentProps) {
   const isStaff = checkIsStaff(user);
+  const canManageVipAdmin = checkCanManageVipAdmin(user);
   const hasPilotAccess = checkPilotAccess(user);
   const logoTone = theme === "dark" ? "white" : "colored";
 
@@ -143,6 +149,16 @@ function SidebarContent({ user, theme, navLabel, collapsed = false }: SidebarCon
             )}
             <NavLinks items={cargoNavItems} collapsed={collapsed} />
             {isStaff && <NavLinks items={cargoAdminNavItems} collapsed={collapsed} />}
+          </div>
+        )}
+        {canManageVipAdmin && (
+          <div className="pt-3 mt-3 border-t border-border space-y-1">
+            {!collapsed && (
+              <p className="px-3 pb-1 text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+                VIP
+              </p>
+            )}
+            <NavLinks items={vipAdminNavItems} collapsed={collapsed} />
           </div>
         )}
         {isStaff && (
