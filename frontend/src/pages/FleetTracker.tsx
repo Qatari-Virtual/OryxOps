@@ -19,7 +19,7 @@ import {
 
 import { AircraftGlyph, KIND_SIZE, aircraftKind } from "@/components/ops/AircraftGlyph";
 import { Airport } from "@/components/ops/Airport";
-import { CompletedFlight } from "@/components/ops/CompletedFlight";
+import { CompletedFlight, CompletedFlightsError, useCompletedFlights } from "@/components/ops/CompletedFlight";
 import { aircraftPhoto, formatDuration, timeAhead, useNow } from "@/components/ops/FlightAssignment";
 import { PilotAvatar } from "@/components/ops/PilotAvatar";
 import { TrackerMap, type Focus, type Pin } from "@/components/ops/TrackerMap";
@@ -47,7 +47,6 @@ import { cn } from "@/lib/utils";
 import {
   useGetFleetPathsQuery,
   useGetLiveFleetQuery,
-  useGetPirepFlightsQuery,
   type FleetAircraft,
   type FleetFlight,
 } from "@/store/api/fleetApi";
@@ -62,8 +61,6 @@ const ICONS: Record<AircraftState, typeof RiPlaneFill> = {
 
 const SURFACE = "rounded-2xl bg-card/90 backdrop-blur-md";
 const POLL = { pollingInterval: 60_000, refetchOnMountOrArgChange: true };
-// The gateway keeps the flight log for five minutes.
-const LOG_POLL = { pollingInterval: 300_000, refetchOnMountOrArgChange: true };
 
 const typeOf = (item: FleetAircraft) => item.aircraftName ?? item.aircraftIcao ?? "Unknown type";
 const liveFleet = (registration: string) => `/live-fleet?aircraft=${encodeURIComponent(registration)}`;
@@ -459,7 +456,7 @@ function nearestPin(root: Element, x: number, y: number): HTMLElement | null {
 export default function FleetTracker() {
   const fleet = useGetLiveFleetQuery(undefined, POLL);
   const paths = useGetFleetPathsQuery(undefined, POLL);
-  const pireps = useGetPirepFlightsQuery(undefined, LOG_POLL);
+  const completed = useCompletedFlights();
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
   const [hidden, setHidden] = React.useState<Set<AircraftState>>(new Set());
@@ -475,15 +472,12 @@ export default function FleetTracker() {
   const all = data ?? [];
   const booked = bookings(all);
 
-  const completed = pireps.data ?? [];
-  const toFile = completed.filter((flight) => !flight.blocker && flight.pilots.some((pilot) => pilot.status === "ready")).length;
-
   // Chosen once, after the first load: polling never switches the view.
   const fallback = React.useRef<View | null>(null);
   if (data && fallback.current === null) {
     // Without a booking, a flight still to file also opens My Flights.
     if (booked.length) fallback.current = "mine";
-    else if (!pireps.isLoading) fallback.current = toFile ? "mine" : "all";
+    else if (!completed.isLoading) fallback.current = completed.toFile ? "mine" : "all";
   }
   const asked = params.get("view");
   const chosen: View | null = asked && asked in VIEWS ? (asked as View) : fallback.current;
@@ -678,7 +672,7 @@ export default function FleetTracker() {
               className="flex items-center gap-1.5 whitespace-nowrap rounded-full px-3 py-1.5 text-xs font-semibold text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring aria-pressed:bg-primary aria-pressed:text-primary-foreground sm:text-sm"
             >
               {VIEWS[key]}
-              <span className="tabular-nums opacity-60">{inView(all, key).length + (key === "mine" ? toFile : 0)}</span>
+              <span className="tabular-nums opacity-60">{inView(all, key).length + (key === "mine" ? completed.toFile : 0)}</span>
             </button>
           ))}
         </div>
@@ -738,19 +732,12 @@ export default function FleetTracker() {
         >
           {/* What is in the air comes first, then what is done and waiting for its PIREP. */}
           {bookingCards(true)}
-          {completed.map((flight) => (
+          {completed.flights.map((flight) => (
             <CompletedFlight key={flight.flightId} flight={flight} className={SURFACE} />
           ))}
           {bookingCards(false)}
-          {pireps.isError && (
-            <div className={cn(SURFACE, "flex items-center justify-between gap-2 p-3")}>
-              <p className="text-xs font-semibold text-muted-foreground">Completed flights could not be loaded.</p>
-              <Button variant="outline" size="sm" onClick={() => pireps.refetch()}>
-                Retry
-              </Button>
-            </div>
-          )}
-          {!booked.length && !completed.length && (
+          {completed.isError && <CompletedFlightsError className={SURFACE} onRetry={completed.refetch} />}
+          {!booked.length && !completed.flights.length && (
             <div className={cn(SURFACE, "space-y-3 p-4 text-center")}>
               <p className="text-sm font-semibold">No booked flights</p>
               <Link to="/fleet" className={buttonVariants({ size: "sm", variant: "outline" })}>

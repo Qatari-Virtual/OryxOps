@@ -4,7 +4,7 @@ import { RiAlertLine, RiArrowRightLine, RiCheckLine, RiFileList3Line } from "@re
 import { Airport } from "@/components/ops/Airport";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { useFilePirepMutation, type PirepFlight, type PirepPilot, type PirepResult } from "@/store/api/fleetApi";
+import { useFilePirepMutation, useGetPirepFlightsQuery, type PirepFlight, type PirepPilot, type PirepResult } from "@/store/api/fleetApi";
 import { cn } from "@/lib/utils";
 
 const WARNING = "text-amber-700 dark:text-amber-400";
@@ -27,7 +27,37 @@ const nameOf = (pilot: PirepPilot) => [pilot.callsign, pilot.name].filter(Boolea
 const day = (date: string) =>
   new Date(`${date}T00:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 
-/** A finished flight under My Flights, with its PIREP button between the airports. */
+// The gateway keeps the flight log for five minutes.
+const LOG_POLL = { pollingInterval: 300_000, refetchOnMountOrArgChange: true };
+
+const canFile = (flight: PirepFlight) => !flight.blocker && flight.pilots.some((pilot) => pilot.status === "ready");
+
+/** The pilot's completed flights, those still to file first. */
+export function useCompletedFlights() {
+  const query = useGetPirepFlightsQuery(undefined, LOG_POLL);
+  const all = query.data ?? [];
+  const waiting = all.filter(canFile);
+  return {
+    flights: [...waiting, ...all.filter((flight) => !canFile(flight))],
+    toFile: waiting.length,
+    isLoading: query.isLoading,
+    isError: query.isError,
+    refetch: query.refetch,
+  };
+}
+
+export function CompletedFlightsError({ onRetry, className }: { onRetry: () => void; className?: string }) {
+  return (
+    <div className={cn("flex items-center justify-between gap-2 p-3", className)}>
+      <p className="text-xs font-semibold text-muted-foreground">Completed flights could not be loaded.</p>
+      <Button variant="outline" size="sm" onClick={onRetry}>
+        Retry
+      </Button>
+    </div>
+  );
+}
+
+/** A finished flight, with its PIREP button between the airports. */
 export function CompletedFlight({ flight, className }: { flight: PirepFlight; className?: string }) {
   // The flight as it was when opened: filing refreshes the list behind the dialog.
   const [open, setOpen] = React.useState<PirepFlight | null>(null);

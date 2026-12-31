@@ -53,9 +53,10 @@ interface Backend {
   mine?: object | number;
   alerts?: unknown[];
   flights?: unknown[];
+  pireps?: unknown[];
 }
 
-function mockBackend({ mine = unassigned, alerts = [], flights = [] }: Backend = {}) {
+function mockBackend({ mine = unassigned, alerts = [], flights = [], pireps = [] }: Backend = {}) {
   const respond = (body: unknown, status = 200) =>
     new Response(JSON.stringify(body), {
       status,
@@ -66,6 +67,9 @@ function mockBackend({ mine = unassigned, alerts = [], flights = [] }: Backend =
     const url = new URL(input instanceof Request ? input.url : String(input));
     if (url.pathname === "/api/v1/fleet/my-assignment") {
       return typeof mine === "number" ? respond({ detail: "boom" }, mine) : respond(mine);
+    }
+    if (url.pathname === "/api/v1/fleet/pireps") {
+      return respond({ linked: true, flights: pireps });
     }
     if (url.pathname === "/api/v1/guards/alerts") {
       return respond({ count: alerts.length, alerts });
@@ -466,6 +470,35 @@ describe("Dashboard (My Scheduled Flights)", () => {
     const before = fetchMock.mock.calls.length;
     fireEvent.click(retry);
     await waitFor(() => expect(fetchMock.mock.calls.length).toBeGreaterThan(before));
+  });
+
+  it("offers the PIREP of a completed flight, with nothing to pick", async () => {
+    const pilot = { is_you: true, callsign: "QRV123", name: null, flight_time: "05:09", multiplier: "150000", status: "ready" };
+    const flight = {
+      aircraft_id: "ac-1",
+      flight_id: "flt-1",
+      registration: "A7-BED",
+      departure: "OTHH",
+      arrival: "EGLL",
+      date: "2026-12-30",
+      total_time: "05:09",
+    };
+    mockBackend({
+      pireps: [
+        { ...flight, flight_id: "flt-0", registration: "A7-ALZ", pilots: [{ ...pilot, status: "filed" }] },
+        { ...flight, pilots: [pilot] },
+      ],
+    });
+    renderDashboard();
+
+    const cards = await screen.findAllByRole("article", { name: /Completed flight/ });
+    // The one still to file comes first.
+    expect(cards[0]).toHaveTextContent("A7-BED");
+    expect(cards[1]).toHaveTextContent("Filed");
+
+    fireEvent.click(within(cards[0]).getByRole("button", { name: /^PIREP A7-BED/ }));
+    const dialog = screen.getByRole("dialog", { name: "PIREP A7-BED" });
+    expect(within(dialog).getByRole("button", { name: "File PIREP" })).toBeEnabled();
   });
 
   it("sends the session token with its requests", async () => {

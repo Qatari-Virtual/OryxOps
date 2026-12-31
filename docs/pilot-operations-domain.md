@@ -314,7 +314,7 @@ When the UI component design system and showcase page are fully established and 
 
 ## PIREP from My Flights (TASK-7.25)
 
-- A flight completed in the last 72 hours is a card under the Fleet Tracker's **My Flights**: registration, departure and arrival, `Completed`, and a **PIREP** button between the two airports. Once the pilot's PIREP is in (pending or accepted) the card says `Filed`.
+- A flight completed in the last 72 hours is a card on **My Scheduled Flights** (above the bookings) and under the Fleet Tracker's **My Flights**, those still to file first: registration, departure and arrival, `Completed`, and a **PIREP** button between the two airports. Once the pilot's PIREP is in (pending or accepted) the card says `Filed`.
 - The button opens a summary of what will be filed: flight number, date, total time, and per pilot the share and multiplier. There is nothing to select or edit; one action files it.
 - A flight started by one pilot and landed by another is on both pilots' lists, and one filing covers both.
 - The rules are OryxGate's (#115). `GET /api/v1/fleet/pireps` and `POST /api/v1/fleet/pireps` take the pilot from the session, so a pilot only sees and files their own flights.
