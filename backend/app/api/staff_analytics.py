@@ -16,8 +16,17 @@ from app.core.dependencies import get_current_staff
 from app.models.live_models import Pilot
 from app.services import statistics_detail as detail
 from app.services.flight_log_statistics import MAX_DATA_AGE
+from app.services.live_fleet import _point
 from app.services.oryxgate import OryxGateClient, OryxGateError, OryxGateNotFoundError
-from app.services.statistics import DEFAULT_PERIOD, ResolvedPeriod, StatsFilters, resolve_period
+from app.services.statistics import (
+    DEFAULT_PERIOD,
+    ResolvedPeriod,
+    StatisticsRangeRefused,
+    StatisticsSourceUnavailable,
+    StatsFilters,
+    get_statistics_source,
+    resolve_period,
+)
 
 router = APIRouter(prefix="/v1/staff/stats", tags=["staff-analytics"], dependencies=[Depends(get_current_staff)])
 
@@ -55,6 +64,59 @@ async def read_aircraft_types(db: AsyncSession = Depends(get_db)):
 @router.get("/routes/airport-weekday")
 async def read_airport_weekday(at: Window = Depends(window), db: AsyncSession = Depends(get_db)):
     return {"items": await detail.airport_weekday(db, at.period, at.filters)}
+
+
+MAP_ROUTES = 300
+
+
+@router.get("/routes/map")
+async def read_route_map(
+    response: Response,
+    source: str = Query("pireps"),
+    hour_from: int | None = Query(None, ge=0, le=23),
+    hour_to: int | None = Query(None, ge=0, le=23),
+    at: Window = Depends(window),
+    db: AsyncSession = Depends(get_db),
+):
+    """City pairs with their airport positions, for drawing as lines."""
+    if (hour_from is None) != (hour_to is None):
+        raise HTTPException(400, "Give both hours, or neither.")
+    hours = None if hour_from is None else (hour_from, hour_to)
+    meta: dict = {}
+    if source == "pireps":
+        if hours is not None:
+            raise HTTPException(400, "PIREPs record no departure time. Use the flight log to filter by time.")
+        counts = await detail.route_counts(db, at.period, at.filters)
+    elif source == "if_flight_log":
+        response.headers["Cache-Control"] = "no-store"
+        try:
+            counts, meta = await get_statistics_source(source).route_counts(db, at.period, at.filters, hours)
+        except StatisticsSourceUnavailable as exc:
+            raise HTTPException(503, str(exc)) from exc
+        except StatisticsRangeRefused as exc:
+            raise HTTPException(400, str(exc)) from exc
+    else:
+        raise HTTPException(400, "Unknown source.")
+
+    items, unplaced = [], 0
+    for (departure, arrival), flights in sorted(counts.items(), key=lambda i: (-i[1], i[0])):
+        start, end = _point(departure), _point(arrival)
+        if start is None or end is None:
+            unplaced += flights
+            continue
+        items.append(
+            {"departure": departure, "arrival": arrival, "flights": flights, "from": start, "to": end}
+        )
+    fetched_at = meta.get("fetched_at")
+    return {
+        "items": items[:MAP_ROUTES],
+        "total": len(items),
+        "unplaced_flights": unplaced,
+        "complete": meta.get("complete", True),
+        "data_starts_on": meta.get("data_starts_on"),
+        "fetched_at": fetched_at,
+        "expires_at": fetched_at + MAX_DATA_AGE if fetched_at else None,
+    }
 
 
 @router.get("/routes/detail")

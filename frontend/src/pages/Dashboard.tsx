@@ -2,6 +2,7 @@ import * as React from "react";
 import { Link } from "react-router-dom";
 import { RiArrowRightLine } from "@remixicon/react";
 
+import { CompletedFlight, CompletedFlightsError, useCompletedFlights } from "@/components/ops/CompletedFlight";
 import { FlightAssignment } from "@/components/ops/FlightAssignment";
 import { SadOryx } from "@/components/ops/SadOryx";
 import { ReleaseButton, TakeoffTimer } from "@/components/ops/TakeoffRelease";
@@ -16,6 +17,8 @@ import { useAppSelector } from "@/store/hooks";
 import type { AssignedLeg, CurrentAssignment, GuardAlert } from "@/types/ops";
 
 const POLL_MS = 30_000;
+/** Shaped like leg panels: hairlines on phones, cards from md up. */
+const PANEL = "border-t border-border px-1 md:rounded-2xl md:border md:bg-card md:px-3";
 
 /** The guard alerts about this pilot, or about an aircraft they have booked. */
 function pilotAlerts(alerts: GuardAlert[], pilotId: number, registrations: string[]): GuardAlert[] {
@@ -65,6 +68,7 @@ export default function Dashboard() {
   const network = useGetLiveTelemetryQuery(undefined, { pollingInterval: POLL_MS });
   const guards = useGetGuardAlertsQuery(undefined, { pollingInterval: POLL_MS });
 
+  const completed = useCompletedFlights();
   const assignments = mine.data?.assignments ?? [];
   const alerts = pilotAlerts(
     guards.data ?? [],
@@ -85,7 +89,14 @@ export default function Dashboard() {
 
   return (
     <Page title="My Scheduled Flights">
-
+      {(completed.flights.length > 0 || completed.isError) && (
+        <div className="mb-10 grid md:grid-cols-2 md:gap-3">
+          {completed.flights.map((flight) => (
+            <CompletedFlight key={flight.flightId} flight={flight} className={PANEL} />
+          ))}
+          {completed.isError && <CompletedFlightsError className={PANEL} onRetry={completed.refetch} />}
+        </div>
+      )}
       {mine.data?.linked === false ? (
         <Card className="p-6 text-center">
           <p className="text-sm font-semibold text-foreground">

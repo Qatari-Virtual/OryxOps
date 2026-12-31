@@ -54,6 +54,97 @@ function toMyAssignment({ linked, assignments }: MyAssignmentResponse): MyAssign
   };
 }
 
+export type PirepStatus = "ready" | "filed" | "not_linked";
+
+export interface PirepPilot {
+  isYou: boolean;
+  callsign: string | null;
+  name: string | null;
+  flightTime: string;
+  multiplier: string;
+  status: PirepStatus;
+  similarPirep: boolean;
+}
+
+/** A completed flight of the pilot, with what would be filed for it. */
+export interface PirepFlight {
+  aircraftId: string;
+  flightId: string;
+  registration: string;
+  departure: string | null;
+  departureCity: string | null;
+  departureCountry: string | null;
+  arrival: string | null;
+  arrivalCity: string | null;
+  arrivalCountry: string | null;
+  date: string;
+  totalTime: string;
+  blocker: "no_route" | "no_flight_time" | null;
+  liftCheckOk: boolean;
+  pilots: PirepPilot[];
+}
+
+export interface PirepResult {
+  callsign: string | null;
+  status: "filed" | "already_filed" | "not_linked" | "failed";
+  flightTime: string;
+  message: string | null;
+}
+
+interface PirepFlightsResponse {
+  lift_check_ok?: boolean;
+  flights: {
+    aircraft_id: string;
+    flight_id: string;
+    registration: string;
+    departure: string | null;
+    departure_city?: string | null;
+    departure_country?: string | null;
+    arrival: string | null;
+    arrival_city?: string | null;
+    arrival_country?: string | null;
+    date: string;
+    total_time: string;
+    blocker?: PirepFlight["blocker"];
+    pilots: {
+      is_you: boolean;
+      callsign: string | null;
+      name: string | null;
+      flight_time: string;
+      multiplier: string;
+      status: PirepStatus;
+      similar_pirep?: boolean;
+    }[];
+  }[];
+}
+
+function toPirepFlights({ flights, lift_check_ok }: PirepFlightsResponse): PirepFlight[] {
+  return flights.map((flight) => ({
+    aircraftId: flight.aircraft_id,
+    flightId: flight.flight_id,
+    registration: flight.registration,
+    departure: flight.departure,
+    departureCity: flight.departure_city ?? null,
+    departureCountry: flight.departure_country ?? null,
+    arrival: flight.arrival,
+    arrivalCity: flight.arrival_city ?? null,
+    arrivalCountry: flight.arrival_country ?? null,
+    date: flight.date,
+    totalTime: flight.total_time,
+    blocker: flight.blocker ?? null,
+    liftCheckOk: lift_check_ok ?? true,
+    pilots: flight.pilots.map((pilot) => ({
+      isYou: pilot.is_you,
+      callsign: pilot.callsign,
+      name: pilot.name,
+      flightTime: pilot.flight_time,
+      multiplier: pilot.multiplier,
+      status: pilot.status,
+      similarPirep: pilot.similar_pirep ?? false,
+    })),
+  }));
+}
+
 export interface OpenLeg {
   scheduleId: string | null;
   flightNumber: string | null;
@@ -312,6 +403,22 @@ export const fleetApi = oryxOpsApi.injectEndpoints({
       // Not after a failure: the panel stays so it can say what happened.
       invalidatesTags: (_result, error) => (error ? [] : ["AvailableFleet", "ActiveBooking"]),
     }),
+    getPirepFlights: build.query<PirepFlight[], void>({
+      query: () => "/v1/fleet/pireps",
+      transformResponse: toPirepFlights,
+      providesTags: ["Pirep"],
+    }),
+    filePirep: build.mutation<PirepResult[], { aircraftId: string; flightId: string }>({
+      query: ({ aircraftId, flightId }) => ({
+        url: "/v1/fleet/pireps",
+        method: "POST",
+        body: { aircraft_id: aircraftId, flight_id: flightId },
+      }),
+      transformResponse: ({ results }: { results: (Omit<PirepResult, "flightTime"> & { flight_time: string })[] }) =>
+        results.map(({ callsign, status, flight_time, message }) => ({ callsign, status, flightTime: flight_time, message })),
+      // Also after an error: a timed out filing may still have gone through.
+      invalidatesTags: ["Pirep"],
+    }),
     takeOverFlight: build.mutation<void, string>({
       query: (registration) => ({
         url: `/v1/fleet/${encodeURIComponent(registration)}/takeover`,
@@ -334,6 +441,8 @@ export const fleetApi = oryxOpsApi.injectEndpoints({
 
 export const {
   useGetMyAssignmentQuery,
+  useGetPirepFlightsQuery,
+  useFilePirepMutation,
   useGetLiveFleetQuery,
   useGetBookingLimitQuery,
   useGetFleetPathsQuery,

@@ -37,6 +37,13 @@ class AnalyticsTests(StaffStatsTestCase):
         items = self.stats("/routes/airport-weekday", aircraft_type_id=11).json()["items"]
         self.assertEqual(sum(sum(i["weekdays"]) for i in items), 3)
 
+    def test_route_map_places_routes(self):
+        body = self.stats("/routes/map").json()
+        route = next(i for i in body["items"] if (i["departure"], i["arrival"]) == ("OTHH", "EGLL"))
+        self.assertEqual(route["flights"], 2)
+        self.assertGreater(route["from"][0], 50)  # longitude first
+        self.assertEqual(self.stats("/routes/map", hour_from=6, hour_to=9).status_code, 400)
+
     def test_route_detail(self):
         body = self.stats("/routes/detail", departure="othh", arrival="egll").json()
         self.assertEqual(sum(day["flights"] for day in body["history"]), 2)
