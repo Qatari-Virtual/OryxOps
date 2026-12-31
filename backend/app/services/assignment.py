@@ -17,6 +17,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.guard_alert import GroundTakeoffMonitorState
 from app.models.live_models import LiveAircraft, LiveFlightBooking, LiveFlightSchedule, Pilot
+from app.schemas.telemetry import OrganizationScheduleData
+from app.services.booking_limit import check_booking_limit, lock_claims
 from app.services.round_trips import TAKEOVER_AFTER_SECONDS, round_trips
 from app.services.oryxgate import (
     OryxGateClient,
@@ -135,6 +137,19 @@ def _claim_failure(exc: OryxGateError) -> tuple[int, str]:
     return status.HTTP_502_BAD_GATEWAY, str(exc)
 
 
+async def schedules_for_claim(oryxgate: OryxGateClient) -> list[OrganizationScheduleData]:
+    """Every schedule, closed ones too, to count what a pilot holds. No answer means no claim."""
+    try:
+        data = await _patiently(partial(oryxgate.get_fleet_schedules, include_inactive=True))
+    except OryxGateError as exc:
+        code, detail = _claim_failure(exc)
+        if code != status.HTTP_429_TOO_MANY_REQUESTS:
+            logger.warning("Could not read schedules to check the booking limit: %s", exc)
+            detail = "Your booked aircraft could not be checked, so nothing was claimed. Try again shortly."
+        raise HTTPException(status_code=code, detail=detail) from exc
+    return data.schedules
+
+
 async def take_over_flight(
     oryxgate: OryxGateClient, pilot: Pilot, registration: str
 ) -> ClaimAirframeResponse:
@@ -181,6 +196,7 @@ async def take_over_flight(
 
 
 async def claim_round_trip(
+    db: AsyncSession,
     oryxgate: OryxGateClient,
     pilot: Pilot,
     registration: str,
@@ -197,17 +213,20 @@ async def claim_round_trip(
             detail="Pilot Infinite Flight user ID is required to claim an airframe",
         )
 
+    await lock_claims(db, pilot.id)
+    schedules = await schedules_for_claim(oryxgate)
+    wanted = registration.strip().upper()
+    mine = [s for s in schedules if (s.registration or "").strip().upper() == wanted]
+    offered = [[leg.id for leg in legs] for _, legs in round_trips(wanted, mine)]
+    if schedule_ids not in offered:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="These routes are no longer available",
+        )
+    check_booking_limit(schedules, if_user_id, registration)
+
     claimed: list[str] = []
     try:
-        data = await _patiently(oryxgate.get_fleet_schedules)
-        wanted = registration.strip().upper()
-        mine = [s for s in data.schedules if (s.registration or "").strip().upper() == wanted]
-        offered = [[leg.id for leg in legs] for _, legs in round_trips(wanted, mine)]
-        if schedule_ids not in offered:
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail="These routes are no longer available",
-            )
         # As Oryxie does: the trip moves ahead of unclaimed flights before anyone joins it.
         await _patiently(
             partial(oryxgate.reorder_aircraft_schedules, registration, schedule_ids=schedule_ids)
@@ -279,6 +298,7 @@ async def claim_airframe(
             detail="Pilot Infinite Flight user ID is required to claim an airframe",
         )
 
+    await lock_claims(db, pilot.id)
     ac = await _resolve_aircraft(db, aircraft_id)
 
     schedules_res = await db.execute(
@@ -307,6 +327,10 @@ async def claim_airframe(
                 status_code=status.HTTP_409_CONFLICT,
                 detail="Aircraft next scheduled route is already claimed",
             )
+
+    check_booking_limit(
+        await schedules_for_claim(oryxgate), resolved_if_user_id, ac.registration, ac.if_aircraft_id
+    )
 
     lock_result = await db.execute(
         update(LiveAircraft)

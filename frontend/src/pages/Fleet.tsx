@@ -16,6 +16,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   useClaimAirframeMutation,
   openAircraft,
+  useGetBookingLimitQuery,
   useGetLiveFleetQuery,
   useTakeOverFlightMutation,
   type OpenAircraft,
@@ -67,10 +68,14 @@ function tripLabel(trip: OpenTrip, trips: OpenTrip[]): string {
 /** More trips than this do not fit as tabs beside the picture. */
 const MAX_TABS = 3;
 
+/** How the server's refusal starts when the pilot holds too many aircraft (`LIMIT_REACHED`). */
+const LIMIT_REACHED = "Booking limit reached";
+
 function claimError(error: unknown, takeover: boolean): string {
   const { status, data } = error as { status?: unknown; data?: { detail?: unknown } };
-  if (status === 409 && !takeover) return "Another pilot claimed it first.";
   const detail = typeof data?.detail === "string" ? data.detail : "Try again shortly.";
+  if (detail.startsWith(LIMIT_REACHED)) return detail;
+  if (status === 409 && !takeover) return "Another pilot claimed it first.";
   return `It could not be claimed. ${detail}`;
 }
 
@@ -272,6 +277,32 @@ function AircraftPanel({ item, target }: { item: OpenAircraft; target: boolean }
   );
 }
 
+/** How many aircraft the pilot holds, and which once no more can be claimed. */
+function BookingLimit() {
+  const { data } = useGetBookingLimitQuery(undefined, {
+    pollingInterval: 60_000,
+    refetchOnMountOrArgChange: true,
+  });
+  // Only information: without it the page still works and the server still checks.
+  if (!data) return null;
+  const { limit, held } = data;
+  if (held.length < limit) {
+    return (
+      <p className="text-sm font-semibold tabular-nums text-muted-foreground">
+        {held.length} of {limit} aircraft booked
+      </p>
+    );
+  }
+  return (
+    <p className="flex items-start gap-1 text-sm font-semibold tabular-nums text-amber-600 dark:text-amber-400">
+      <RiAlertLine className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+      <span>
+        {held.length} of {limit} aircraft booked: {held.join(", ")}. Fly or release one to claim another.
+      </span>
+    </p>
+  );
+}
+
 export default function Fleet() {
   const fleet = useGetLiveFleetQuery(undefined, {
     pollingInterval: 60_000,
@@ -290,6 +321,7 @@ export default function Fleet() {
 
   return (
     <Page title="Available Fleet" className="space-y-4">
+      <BookingLimit />
 
       <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
         <Tabs variant="underline" value={filter} onValueChange={(value) => setFilter(value as Filter)} className="md:w-auto">

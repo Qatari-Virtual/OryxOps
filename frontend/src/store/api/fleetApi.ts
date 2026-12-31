@@ -375,6 +375,11 @@ export const fleetApi = oryxOpsApi.injectEndpoints({
       // A claim or release changes who holds what.
       providesTags: ["AvailableFleet", "ActiveBooking"],
     }),
+    /** How many aircraft the pilot may hold, and the registrations that count now. */
+    getBookingLimit: build.query<{ limit: number; held: string[] }, void>({
+      query: () => "/v1/fleet/booking-limit",
+      providesTags: ["ActiveBooking"],
+    }),
     getFleetPaths: build.query<FlightPath[], void>({
       query: () => "/v1/fleet/paths",
       transformResponse: (data: { paths: FlightPath[] }) => data.paths,
@@ -439,6 +444,7 @@ export const {
   useGetPirepFlightsQuery,
   useFilePirepMutation,
   useGetLiveFleetQuery,
+  useGetBookingLimitQuery,
   useGetFleetPathsQuery,
   useRefreshFleetMutation,
   useClaimAirframeMutation,

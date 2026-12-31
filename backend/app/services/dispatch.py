@@ -28,7 +28,9 @@ from app.schemas.telemetry import ClaimAircraftData
 from app.services.assignment import (
     _is_active_booking,
     close_takeoff_monitors,
+    schedules_for_claim,
 )
+from app.services.booking_limit import check_booking_limit, lock_claims
 from app.services.booking_service import AIRCRAFT_JSON_MAPPING
 from app.services.efb_service import calculate_flight_direction
 from app.services.oryxgate import (
@@ -470,11 +472,8 @@ async def create_schedule_booking(
     limit_hours = settings.takeoff_deadline_hours
     deadline = now + timedelta(hours=limit_hours) if len(schedule_ids) == 2 else None
 
-    # Authentication already read from this session. End that transaction so the checks below
-    # take their MySQL REPEATABLE READ snapshot after the locks, not before them.
-    await db.commit()
     try:
-        await db.execute(select(Pilot.id).where(Pilot.id == pilot.id).with_for_update())
+        await lock_claims(db, pilot.id)
         schedules = await _load_schedules(db, schedule_ids, now)
         ac = await _lock_aircraft(db, schedules[0].aircraft_id)
         aircraft_ref = ac.if_aircraft_id or ac.registration
@@ -483,6 +482,9 @@ async def create_schedule_booking(
                 status.HTTP_409_CONFLICT,
                 f"Aircraft '{ac.registration}' is already claimed",
             )
+        check_booking_limit(
+            await schedules_for_claim(oryxgate), pilot_if_user_id, ac.registration, ac.if_aircraft_id
+        )
         holds_claim = ac.current_pilot_id == pilot.id
         replaced = await _claim_booking_to_replace(db, pilot.id, ac)
         if replaced is not None:
