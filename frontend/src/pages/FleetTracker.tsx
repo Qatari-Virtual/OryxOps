@@ -19,6 +19,7 @@ import {
 
 import { AircraftGlyph, KIND_SIZE, aircraftKind } from "@/components/ops/AircraftGlyph";
 import { Airport } from "@/components/ops/Airport";
+import { CompletedFlight, CompletedFlightsError, useCompletedFlights } from "@/components/ops/CompletedFlight";
 import { aircraftPhoto, formatDuration, timeAhead, useNow } from "@/components/ops/FlightAssignment";
 import { PilotAvatar } from "@/components/ops/PilotAvatar";
 import { TrackerMap, type Focus, type Pin } from "@/components/ops/TrackerMap";
@@ -43,7 +44,12 @@ import {
   type View,
 } from "@/lib/tracker";
 import { cn } from "@/lib/utils";
-import { useGetFleetPathsQuery, useGetLiveFleetQuery, type FleetAircraft, type FleetFlight } from "@/store/api/fleetApi";
+import {
+  useGetFleetPathsQuery,
+  useGetLiveFleetQuery,
+  type FleetAircraft,
+  type FleetFlight,
+} from "@/store/api/fleetApi";
 
 const ICONS: Record<AircraftState, typeof RiPlaneFill> = {
   flying: RiPlaneFill,
@@ -450,6 +456,7 @@ function nearestPin(root: Element, x: number, y: number): HTMLElement | null {
 export default function FleetTracker() {
   const fleet = useGetLiveFleetQuery(undefined, POLL);
   const paths = useGetFleetPathsQuery(undefined, POLL);
+  const completed = useCompletedFlights();
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
   const [hidden, setHidden] = React.useState<Set<AircraftState>>(new Set());
@@ -467,12 +474,18 @@ export default function FleetTracker() {
 
   // Chosen once, after the first load: polling never switches the view.
   const fallback = React.useRef<View | null>(null);
-  if (data && fallback.current === null) fallback.current = booked.length ? "mine" : "all";
+  if (data && fallback.current === null) {
+    // Without a booking, a flight still to file also opens My Flights.
+    if (booked.length) fallback.current = "mine";
+    else if (!completed.isLoading) fallback.current = completed.toFile ? "mine" : "all";
+  }
   const asked = params.get("view");
-  const view: View | null = asked && asked in VIEWS ? (asked as View) : fallback.current;
+  const chosen: View | null = asked && asked in VIEWS ? (asked as View) : fallback.current;
+  // All Fleet stands in until that is known.
+  const view: View | null = chosen ?? (data ? "all" : null);
   React.useEffect(() => {
-    if (view && asked !== view) setParams({ view }, { replace: true });
-  }, [view, asked, setParams]);
+    if (chosen && asked !== chosen) setParams({ view: chosen }, { replace: true });
+  }, [chosen, asked, setParams]);
 
   const inside = view ? inView(all, view) : [];
   const visible = inside.filter((item) => !hidden.has(stateOf(item)));
@@ -565,6 +578,22 @@ export default function FleetTracker() {
     });
   }
 
+  const bookingCards = (airborne: boolean) =>
+    booked.map((booking, index) => {
+      if (booking.airborne !== airborne) return null;
+      const { registration } = booking.item;
+      const open = expanded[registration] ?? index === 0;
+      return (
+        <BookingCard
+          key={registration}
+          booking={booking}
+          open={open}
+          onToggle={() => setExpanded((current) => ({ ...current, [registration]: !open }))}
+          onFocus={() => setPicked(registration)}
+        />
+      );
+    });
+
   const highlight = preview ?? selected;
   const drawn = view ? lines(visible, paths.data ?? [], view, highlight) : [];
   const opacity = React.useCallback(
@@ -643,7 +672,7 @@ export default function FleetTracker() {
               className="flex items-center gap-1.5 whitespace-nowrap rounded-full px-3 py-1.5 text-xs font-semibold text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring aria-pressed:bg-primary aria-pressed:text-primary-foreground sm:text-sm"
             >
               {VIEWS[key]}
-              <span className="tabular-nums opacity-60">{inView(all, key).length}</span>
+              <span className="tabular-nums opacity-60">{inView(all, key).length + (key === "mine" ? completed.toFile : 0)}</span>
             </button>
           ))}
         </div>
@@ -701,21 +730,14 @@ export default function FleetTracker() {
           aria-label="My flights"
           className="absolute inset-x-2 bottom-2 z-10 max-h-[36%] space-y-2 overflow-y-auto [scrollbar-width:none] md:inset-x-auto md:bottom-10 md:right-7 md:top-24 md:max-h-[calc(100%-8.5rem)] md:w-80"
         >
-          {booked.length ? (
-            booked.map((booking, index) => {
-              const { registration } = booking.item;
-              const open = expanded[registration] ?? index === 0;
-              return (
-                <BookingCard
-                  key={registration}
-                  booking={booking}
-                  open={open}
-                  onToggle={() => setExpanded((current) => ({ ...current, [registration]: !open }))}
-                  onFocus={() => setPicked(registration)}
-                />
-              );
-            })
-          ) : (
+          {/* What is in the air comes first, then what is done and waiting for its PIREP. */}
+          {bookingCards(true)}
+          {completed.flights.map((flight) => (
+            <CompletedFlight key={flight.flightId} flight={flight} className={SURFACE} />
+          ))}
+          {bookingCards(false)}
+          {completed.isError && <CompletedFlightsError className={SURFACE} onRetry={completed.refetch} />}
+          {!booked.length && !completed.flights.length && (
             <div className={cn(SURFACE, "space-y-3 p-4 text-center")}>
               <p className="text-sm font-semibold">No booked flights</p>
               <Link to="/fleet" className={buttonVariants({ size: "sm", variant: "outline" })}>

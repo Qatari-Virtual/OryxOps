@@ -135,14 +135,43 @@ const FLEET = [
   plane("A7-UNK", { airport: null, latitude: null, longitude: null }),
 ];
 
-function mockBackend({ fleet = FLEET as unknown[], status = 200 } = {}) {
+const pirepPilot = (callsign: string, extra: object = {}) => ({
+  is_you: false,
+  callsign,
+  name: null,
+  flight_time: "02:35",
+  multiplier: "150000",
+  status: "ready",
+  ...extra,
+});
+const COMPLETED = {
+  aircraft_id: "ac-1",
+  flight_id: "flt-1",
+  registration: "A7-BED",
+  departure: "OTHH",
+  arrival: "EGLL",
+  date: "2026-12-30",
+  total_time: "05:09",
+  pilots: [pirepPilot("QRV001", { is_you: true, multiplier: "200000" }), pirepPilot("QRV002", { flight_time: "02:34" })],
+};
+
+function mockBackend({ fleet = FLEET as unknown[], status = 200, pireps = [] as unknown[] } = {}) {
+  const filed: unknown[] = [];
   vi.stubGlobal(
     "fetch",
     vi.fn(async (request: Request) => {
-      const body = request.url.includes("/fleet/paths") ? { paths: [] } : { count: fleet.length, aircraft: fleet };
+      let body: object = request.url.includes("/fleet/paths") ? { paths: [] } : { count: fleet.length, aircraft: fleet };
+      if (request.url.includes("/fleet/pireps")) {
+        body = { linked: true, flights: pireps };
+        if (request.method === "POST") {
+          filed.push(await request.json());
+          body = { results: ["QRV001", "QRV002"].map((callsign) => ({ callsign, status: "filed", flight_time: "02:35" })) };
+        }
+      }
       return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
     }),
   );
+  return filed;
 }
 
 function Location() {
@@ -210,6 +239,40 @@ describe("Fleet Tracker", () => {
     expect(paint.set["background.background-color"]).toBe("#262c36");
     expect(paint.set["landcover.fill-color"]).toBe("#262c36");
     document.documentElement.classList.remove("dark");
+  });
+
+  it("files a completed flight without anything to pick", async () => {
+    const filed = mockBackend({ fleet: [], pireps: [COMPLETED] });
+    renderPage();
+
+    // No booking left, so the completed flight is what opens My Flights.
+    const card = await screen.findByRole("article", { name: /Completed flight A7-BED/ });
+    expect(card).toHaveTextContent("Completed");
+    expect(card).toHaveTextContent("with QRV002");
+    await waitFor(() => expect(location()).toBe("/tracker?view=mine"));
+    expect(view(/My Flights/)).toHaveTextContent("1");
+
+    fireEvent.click(within(card).getByRole("button", { name: /^PIREP A7-BED/ }));
+    const dialog = screen.getByRole("dialog", { name: "PIREP A7-BED" });
+    const [mine, partner] = within(within(dialog).getByRole("list", { name: "Pilots" })).getAllByRole("listitem");
+    expect(mine).toHaveTextContent("QRV001 (you)02:35 at 2x");
+    expect(partner).toHaveTextContent("QRV00202:34 at 1.5x");
+    expect(within(dialog).queryByRole("combobox")).toBeNull();
+    expect(within(dialog).queryByRole("textbox")).toBeNull();
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "File 2 PIREPs" }));
+    expect(await within(dialog).findByRole("status")).toHaveTextContent("QRV002: Filed");
+    expect(filed).toEqual([{ aircraft_id: "ac-1", flight_id: "flt-1" }]);
+  });
+
+  it("offers no button once the flight is filed", async () => {
+    const pilots = COMPLETED.pilots.map((pilot) => ({ ...pilot, status: "filed" }));
+    mockBackend({ pireps: [{ ...COMPLETED, pilots }] });
+    renderPage("/tracker?view=mine");
+
+    const card = await screen.findByRole("article", { name: /Completed flight A7-BED/ });
+    expect(card).toHaveTextContent("Filed");
+    expect(within(card).queryByRole("button")).toBeNull();
   });
 
   it("opens My Flights when the pilot has a flight, with the flights ahead of theirs", async () => {

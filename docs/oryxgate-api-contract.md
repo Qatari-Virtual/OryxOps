@@ -394,6 +394,14 @@ The data may only be held in memory, at most 1 hour from `fetched_at`; see
 
 ---
 
+#### `GET /api/v1/pireps/fleet/flights?if_user_id=` and `POST /api/v1/pireps/fleet`
+Live Fleet PIREPs (OryxGate #115; its `docs/api-spec.md` holds the rules and the full contract).
+OryxGate decides pilots, time split, multiplier and whether a PIREP already exists.
+Client: `get_fleet_pirep_flights(if_user_id)` and `file_fleet_pirep(if_user_id, aircraft_id, flight_id)`.
+Flight log data: not cached, stored or logged by OryxOps.
+
+---
+
 #### Monitors and alerts
 **Not live yet** (OryxGate#89). OryxGate owns the takeoff timers, stopped flights and route availability. This is what `OryxGateClient` sends and expects; compare it with OryxGate's specification before the first use.
 

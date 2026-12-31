@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.database import get_db
 from app.core.dependencies import get_current_pilot, get_current_staff
 from app.models.live_models import Pilot
+from app.schemas.fleet_pirep import FleetPirepFileData
 from app.schemas.telemetry import RefreshData
 from app.services.assignment import (
     ClaimAirframeRequest,
@@ -20,6 +21,12 @@ from app.services.assignment import (
     claim_round_trip,
     take_over_flight,
     release_airframe,
+)
+from app.services.fleet_pirep import (
+    FilePirepRequest,
+    PirepFlightsResponse,
+    file_pirep,
+    get_pirep_flights,
 )
 from app.services.my_assignment import MyAssignmentResponse, get_my_assignment
 from app.services.live_fleet import (
@@ -95,6 +102,44 @@ async def read_my_assignment(
         raise HTTPException(status_code=status.HTTP_504_GATEWAY_TIMEOUT, detail=str(exc)) from exc
     except OryxGateError as exc:
         raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
+
+
+@router.get("/pireps", response_model=PirepFlightsResponse)
+async def list_pirep_flights(
+    pilot: Pilot = Depends(get_current_pilot),
+    oryxgate: OryxGateClient = Depends(get_oryxgate_client),
+) -> PirepFlightsResponse:
+    """The pilot's completed flights and what would be filed for them."""
+    try:
+        return await get_pirep_flights(oryxgate, pilot)
+    except OryxGateTimeoutError as exc:
+        raise HTTPException(status_code=status.HTTP_504_GATEWAY_TIMEOUT, detail=str(exc)) from exc
+    except OryxGateError as exc:
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
+
+
+@router.post("/pireps", response_model=FleetPirepFileData)
+async def file_fleet_pirep(
+    body: FilePirepRequest,
+    pilot: Pilot = Depends(get_current_pilot),
+    oryxgate: OryxGateClient = Depends(get_oryxgate_client),
+) -> FleetPirepFileData:
+    """File a completed flight the pilot was on."""
+    if not (pilot.ifuserid or "").strip():
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT, detail="Link your Infinite Flight account first."
+        )
+    try:
+        return await file_pirep(oryxgate, pilot, body)
+    except OryxGateTimeoutError as exc:
+        # It may still have gone through; the list says which.
+        raise HTTPException(status_code=status.HTTP_504_GATEWAY_TIMEOUT, detail=str(exc)) from exc
+    except OryxGateError as exc:
+        refused = exc.status_code in (403, 404, 422, 503)
+        raise HTTPException(
+            status_code=exc.status_code if refused else status.HTTP_502_BAD_GATEWAY,
+            detail=str(exc),
+        ) from exc
 
 
 @router.post("/{aircraft_id}/takeover", response_model=ClaimAirframeResponse)

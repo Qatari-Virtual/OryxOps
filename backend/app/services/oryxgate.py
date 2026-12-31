@@ -13,6 +13,7 @@ from pydantic import ValidationError
 
 from app.core.config import settings
 
+from app.schemas.fleet_pirep import FleetPirepFileData, FleetPirepFlightsData
 from app.schemas.flight_log import AircraftFlightLogData, FleetFlightsData
 from app.schemas.monitors import (
     AircraftAlertsData,
@@ -462,6 +463,28 @@ class OryxGateClient:
             "GET", path, params={"page": page, "page_size": page_size}
         )
         return self._parse_flight_log(AircraftFlightLogData, payload.data)
+
+    async def get_fleet_pirep_flights(self, if_user_id: str) -> FleetPirepFlightsData:
+        """A pilot's completed flights, with what would be filed for each."""
+        payload = await self._request_envelope(
+            "GET",
+            "/pireps/fleet/flights",
+            params={"if_user_id": if_user_id},
+            timeout=FLEET_LOG_TIMEOUT,
+        )
+        return self._parse_flight_log(FleetPirepFlightsData, payload.data)
+
+    async def file_fleet_pirep(
+        self, *, if_user_id: str, aircraft_id: str, flight_id: str
+    ) -> FleetPirepFileData:
+        """File a completed flight for every pilot of it who has no PIREP yet."""
+        payload = await self._request_envelope(
+            "POST",
+            "/pireps/fleet",
+            json={"if_user_id": if_user_id, "aircraft_id": aircraft_id, "flight_id": flight_id},
+            timeout=FLEET_LOG_TIMEOUT,
+        )
+        return self._parse_flight_log(FleetPirepFileData, payload.data)
 
     @staticmethod
     def _parse_flight_log(model: Any, data: dict[str, Any]) -> Any:
