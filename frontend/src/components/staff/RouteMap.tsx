@@ -112,7 +112,7 @@ export function RouteMap({
           ["interpolate", ["linear"], ["get", "share"], 0, few, 0.5, some, 1, many],
         ],
         "line-width": ["case", ["==", ["get", "chosen"], 1], 5, ["+", 1, ["*", 4, ["get", "share"]]]],
-        "line-opacity": ["case", ["==", ["get", "chosen"], 1], 1, ["+", 0.3, ["*", 0.7, ["get", "share"]]]],
+        "line-opacity": ["case", ["==", ["get", "chosen"], 1], 1, ["+", 0.65, ["*", 0.35, ["get", "share"]]]],
       },
     });
     // A wider invisible line, so that thin routes can be tapped.

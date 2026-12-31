@@ -112,6 +112,8 @@ export function HiddenFlightUndo({ flight, onUndo, className }: { flight: PirepF
 
 // How long a card takes to fly off or slide back; matches `duration-200`.
 const SLIDE_MS = 200;
+// Space between a swiped card and the one following it in, in pixels.
+const SWIPE_GAP = 8;
 const SLIDE = "transition-transform duration-200 ease-out motion-reduce:transition-none";
 
 /** Follows a sideways finger, and calls `onAway` once a card thrown far enough has left. */
@@ -195,11 +197,11 @@ export function CompletedFlight({
           <div
             aria-hidden="true"
             className={cn(
-              "absolute inset-0 flex items-center rounded-2xl bg-destructive text-destructive-foreground",
+              "absolute inset-0 flex items-center rounded-2xl bg-destructive/15 text-destructive",
               swipe.side < 0 ? "justify-start" : "justify-end",
               swipe.slide,
             )}
-            style={{ transform: `translateX(calc(${swipe.side * -100}% + ${swipe.offset}px))` }}
+            style={{ transform: `translateX(calc(${swipe.side * -100}% + ${swipe.offset - swipe.side * SWIPE_GAP}px))` }}
           >
             <span className="flex w-28 flex-col items-center gap-1 text-center text-xs font-semibold">
               <RiDeleteBinLine className="size-5" />
