@@ -15,7 +15,9 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { VipConvoyBadge } from "@/components/vip/VipConvoyBadge";
+import { VipFeedbackCard } from "@/components/vip/VipFeedbackCard";
 import { VipFuelStopDialog } from "@/components/vip/VipFuelStopDialog";
+import { VipPirepDialog } from "@/components/vip/VipPirepDialog";
 import {
   useCancelVipAssignmentMutation,
   useDepartVipAssignmentMutation,
@@ -236,6 +238,9 @@ export default function VipAssignmentCenter() {
                     Completed
                   </span>
                 )}
+                {(leg.status === "IN_FLIGHT" || leg.status === "AWAITING_PIREP") && (
+                  <VipPirepDialog assignmentId={assignment.id} leg={leg} />
+                )}
                 {leg.status === "PENDING" && board?.tech_stops && (
                   <VipFuelStopDialog
                     assignmentId={assignment.id}
@@ -258,6 +263,15 @@ export default function VipAssignmentCenter() {
           ))}
         </Card>
       </Section>
+
+      {assignment.status === "COMPLETED" && (
+        <Section title="Quick Feedback">
+          <VipFeedbackCard
+            assignmentId={assignment.id}
+            usedFuelStop={assignment.legs.some((l) => l.is_fuel_stop)}
+          />
+        </Section>
+      )}
 
       {isOpen && (
         <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
