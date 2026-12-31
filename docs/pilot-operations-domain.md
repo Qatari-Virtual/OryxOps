@@ -311,3 +311,12 @@ When the UI component design system and showcase page are fully established and 
 - One state per aircraft, first match: stopped, flying, waiting (on the ground with a crewed next flight), available (open trip), parked.
 - Clicking an aircraft on the tracker opens its card there; Live Fleet (`?aircraft=`) opens from the registration on the card. This replaces issue #150's click-through and touch behavior.
 - Aircraft with no known position are not drawn and have no list on the tracker; they are on Live Fleet.
+
+## PIREP from My Flights (TASK-7.25)
+
+- A flight completed in the last 72 hours is a card under the Fleet Tracker's **My Flights**: registration, departure and arrival, `Completed`, and a **PIREP** button between the two airports. Once the pilot's PIREP is in (pending or accepted) the card says `Filed`.
+- The button opens a summary of what will be filed: flight number, date, total time, and per pilot the share and multiplier. There is nothing to select or edit; one action files it.
+- A flight started by one pilot and landed by another is on both pilots' lists, and one filing covers both.
+- The rules are OryxGate's (#115). `GET /api/v1/fleet/pireps` and `POST /api/v1/fleet/pireps` take the pilot from the session, so a pilot only sees and files their own flights.
+- A flight with no route or time in the log has no button; staff add it in Crew Center. A diversion is filed with the airport the log names.
+
