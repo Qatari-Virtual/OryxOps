@@ -338,6 +338,7 @@ When the UI component design system and showcase page are fully established and 
 ## Hiding completed flights (TASK-7.26)
 
 - A completed flight can be hidden before its 72 hours are up: **swipe** the card sideways on a touch screen, or press the **X** on it with a mouse. The X stays reachable by keyboard and screen reader on touch screens.
+- While a card is swiped, a red card with a delete icon and `Swipe to hide` slides in behind it. Let go past the threshold and the card flies off; sooner and both slide back.
 - **Undo** is offered straight after. Hiding does not file or delete anything.
 - The hidden flight IDs are kept in the browser, per pilot, and apply to both pages. Another device still shows them.
 - A hidden flight does not count towards the number on **My Flights**.

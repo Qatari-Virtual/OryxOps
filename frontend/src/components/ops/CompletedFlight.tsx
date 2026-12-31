@@ -1,5 +1,5 @@
 import * as React from "react";
-import { RiAlertLine, RiArrowRightLine, RiCheckLine, RiCloseLine, RiFileList3Line } from "@remixicon/react";
+import { RiAlertLine, RiArrowRightLine, RiCheckLine, RiCloseLine, RiDeleteBinLine, RiFileList3Line } from "@remixicon/react";
 
 import { Airport } from "@/components/ops/Airport";
 import { Button } from "@/components/ui/button";
@@ -110,28 +110,47 @@ export function HiddenFlightUndo({ flight, onUndo, className }: { flight: PirepF
   );
 }
 
-/** Follows a sideways finger, and calls `onAway` once it has gone far enough. */
+// How long a card takes to fly off or slide back; matches `duration-200`.
+const SLIDE_MS = 200;
+const SLIDE = "transition-transform duration-200 ease-out motion-reduce:transition-none";
+
+/** Follows a sideways finger, and calls `onAway` once a card thrown far enough has left. */
 function useSwipeAway(onAway: () => void) {
   const start = React.useRef<{ x: number; y: number } | null>(null);
   // Also read on release, which can come before the last move has rendered.
   const distance = React.useRef(0);
+  const leaving = React.useRef<number | undefined>(undefined);
   const [offset, setOffset] = React.useState(0);
+  const [dragging, setDragging] = React.useState(false);
+  // Which way the card last went: -1 left, 1 right, 0 at rest.
+  const [side, setSide] = React.useState(0);
+  React.useEffect(() => () => window.clearTimeout(leaving.current), []);
+
   const move = (x: number) => {
     distance.current = x;
     setOffset(x);
+    if (x) setSide(Math.sign(x));
   };
-  const reset = () => {
+  const release = () => {
     start.current = null;
+    setDragging(false);
+  };
+  const cancel = () => {
+    release();
     move(0);
   };
   return {
-    style: offset
-      ? { transform: `translateX(${offset}px)`, opacity: Math.max(0.3, 1 - Math.abs(offset) / 300) }
-      : undefined,
+    offset,
+    side,
+    slide: dragging ? undefined : SLIDE,
+    onSettled: () => {
+      if (!offset) setSide(0);
+    },
     handlers: {
       onTouchStart: (event: React.TouchEvent) => {
         const { clientX, clientY } = event.touches[0];
         start.current = event.touches.length === 1 ? { x: clientX, y: clientY } : null;
+        setDragging(true);
       },
       onTouchMove: (event: React.TouchEvent) => {
         if (!start.current) return;
@@ -140,12 +159,13 @@ function useSwipeAway(onAway: () => void) {
         // Mostly vertical is the page scrolling.
         move(Math.abs(x) > Math.abs(y) ? x : 0);
       },
-      onTouchEnd: () => {
-        const away = Math.abs(distance.current) >= SWIPE_AWAY;
-        reset();
-        if (away) onAway();
+      onTouchEnd: (event: React.TouchEvent<HTMLElement>) => {
+        if (Math.abs(distance.current) < SWIPE_AWAY) return cancel();
+        release();
+        move(Math.sign(distance.current) * (event.currentTarget.offsetWidth || window.innerWidth));
+        leaving.current = window.setTimeout(onAway, SLIDE_MS);
       },
-      onTouchCancel: reset,
+      onTouchCancel: cancel,
     },
   };
 }
@@ -169,52 +189,72 @@ export function CompletedFlight({
 
   return (
     <>
-      <article
-        aria-label={`Completed flight ${label}`}
-        className={cn("touch-pan-y p-3", className)}
-        style={swipe.style}
-        {...swipe.handlers}
-      >
-        <div className="flex items-baseline justify-between gap-2">
-          <span className="whitespace-nowrap text-xl font-black leading-none tracking-tight">{flight.registration}</span>
-          <span className={cn("flex items-center gap-1 text-xs font-semibold", DONE)}>
-            <RiCheckLine className="size-3.5" aria-hidden="true" />
-            Completed
-            {/* Touch screens swipe instead; the button stays for screen readers and keyboards. */}
-            <Button
-              variant="ghost"
-              size="icon"
-              className="-my-1 size-6 text-muted-foreground pointer-coarse:sr-only"
-              aria-label={`Hide ${flight.registration}`}
-              title="Hide"
-              onClick={() => onHide(flight)}
-            >
-              <RiCloseLine aria-hidden="true" />
-            </Button>
-          </span>
-        </div>
-        <div className="mt-2 grid grid-cols-[1fr_auto_1fr] items-center gap-2">
-          <Airport size="compact" code={flight.departure ?? "----"} city={flight.departureCity} country={flight.departureCountry} />
-          {flight.blocker ? (
-            <RiArrowRightLine className="size-4 text-muted-foreground" aria-hidden="true" />
-          ) : ready ? (
-            <Button size="sm" className="h-auto px-2.5 py-1.5" aria-label={`PIREP ${label}`} onClick={() => setOpen(flight)}>
-              <span className="flex flex-col items-center text-xs">
-                <RiFileList3Line aria-hidden="true" />
-                PIREP
-              </span>
-            </Button>
-          ) : (
-            <span className="text-xs font-semibold text-muted-foreground">Filed</span>
-          )}
-          <Airport size="compact" arrival code={flight.arrival ?? "----"} city={flight.arrivalCity} country={flight.arrivalCountry} />
-        </div>
-        <p className="mt-2 text-xs text-muted-foreground tabular-nums">
-          {day(flight.date)} · {flight.totalTime}
-          {partner && ` · with ${nameOf(partner)}`}
-        </p>
-        {flight.blocker && <p className={cn("mt-1 text-xs font-semibold", WARNING)}>{BLOCKERS[flight.blocker]}</p>}
-      </article>
+      <div className={cn("relative", swipe.side !== 0 && "overflow-hidden rounded-2xl")}>
+        {/* Follows the card in from the side it is leaving behind. */}
+        {swipe.side !== 0 && (
+          <div
+            aria-hidden="true"
+            className={cn(
+              "absolute inset-0 flex items-center rounded-2xl bg-destructive text-destructive-foreground",
+              swipe.side < 0 ? "justify-start" : "justify-end",
+              swipe.slide,
+            )}
+            style={{ transform: `translateX(calc(${swipe.side * -100}% + ${swipe.offset}px))` }}
+          >
+            <span className="flex w-28 flex-col items-center gap-1 text-center text-xs font-semibold">
+              <RiDeleteBinLine className="size-5" />
+              Swipe to hide
+            </span>
+          </div>
+        )}
+        <article
+          aria-label={`Completed flight ${label}`}
+          className={cn("touch-pan-y p-3", swipe.slide, className)}
+          style={swipe.offset ? { transform: `translateX(${swipe.offset}px)` } : undefined}
+          onTransitionEnd={swipe.onSettled}
+          {...swipe.handlers}
+        >
+          <div className="flex items-baseline justify-between gap-2">
+            <span className="whitespace-nowrap text-xl font-black leading-none tracking-tight">{flight.registration}</span>
+            <span className={cn("flex items-center gap-1 text-xs font-semibold", DONE)}>
+              <RiCheckLine className="size-3.5" aria-hidden="true" />
+              Completed
+              {/* Touch screens swipe instead; the button stays for screen readers and keyboards. */}
+              <Button
+                variant="ghost"
+                size="icon"
+                className="-my-1 size-6 text-muted-foreground pointer-coarse:sr-only"
+                aria-label={`Hide ${flight.registration}`}
+                title="Hide"
+                onClick={() => onHide(flight)}
+              >
+                <RiCloseLine aria-hidden="true" />
+              </Button>
+            </span>
+          </div>
+          <div className="mt-2 grid grid-cols-[1fr_auto_1fr] items-center gap-2">
+            <Airport size="compact" code={flight.departure ?? "----"} city={flight.departureCity} country={flight.departureCountry} />
+            {flight.blocker ? (
+              <RiArrowRightLine className="size-4 text-muted-foreground" aria-hidden="true" />
+            ) : ready ? (
+              <Button size="sm" className="h-auto px-2.5 py-1.5" aria-label={`PIREP ${label}`} onClick={() => setOpen(flight)}>
+                <span className="flex flex-col items-center text-xs">
+                  <RiFileList3Line aria-hidden="true" />
+                  PIREP
+                </span>
+              </Button>
+            ) : (
+              <span className="text-xs font-semibold text-muted-foreground">Filed</span>
+            )}
+            <Airport size="compact" arrival code={flight.arrival ?? "----"} city={flight.arrivalCity} country={flight.arrivalCountry} />
+          </div>
+          <p className="mt-2 text-xs text-muted-foreground tabular-nums">
+            {day(flight.date)} · {flight.totalTime}
+            {partner && ` · with ${nameOf(partner)}`}
+          </p>
+          {flight.blocker && <p className={cn("mt-1 text-xs font-semibold", WARNING)}>{BLOCKERS[flight.blocker]}</p>}
+        </article>
+      </div>
       {/* Outside the card, so a swipe on the dialog does not move it. */}
       {open && <PirepDialog flight={open} onClose={() => setOpen(null)} />}
     </>
