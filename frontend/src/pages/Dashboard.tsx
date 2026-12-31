@@ -2,7 +2,7 @@ import * as React from "react";
 import { Link } from "react-router-dom";
 import { RiArrowRightLine } from "@remixicon/react";
 
-import { CompletedFlight, CompletedFlightsError, useCompletedFlights } from "@/components/ops/CompletedFlight";
+import { CompletedFlight, CompletedFlightsError, HiddenFlightUndo, useCompletedFlights } from "@/components/ops/CompletedFlight";
 import { FlightAssignment } from "@/components/ops/FlightAssignment";
 import { SadOryx } from "@/components/ops/SadOryx";
 import { ReleaseButton, TakeoffTimer } from "@/components/ops/TakeoffRelease";
@@ -89,11 +89,12 @@ export default function Dashboard() {
 
   return (
     <Page title="My Scheduled Flights">
-      {(completed.flights.length > 0 || completed.isError) && (
+      {(completed.flights.length > 0 || completed.undoable || completed.isError) && (
         <div className="mb-10 grid md:grid-cols-2 md:gap-3">
           {completed.flights.map((flight) => (
-            <CompletedFlight key={flight.flightId} flight={flight} className={PANEL} />
+            <CompletedFlight key={flight.flightId} flight={flight} onHide={completed.hide} className={PANEL} />
           ))}
+          {completed.undoable && <HiddenFlightUndo flight={completed.undoable} onUndo={completed.undo} className={PANEL} />}
           {completed.isError && <CompletedFlightsError className={PANEL} onRetry={completed.refetch} />}
         </div>
       )}

@@ -335,3 +335,9 @@ When the UI component design system and showcase page are fully established and 
 - The rules are OryxGate's (#115). `GET /api/v1/fleet/pireps` and `POST /api/v1/fleet/pireps` take the pilot from the session, so a pilot only sees and files their own flights.
 - A flight with no route or time in the log has no button; staff add it in Crew Center. A diversion is filed with the airport the log names.
 
+## Hiding completed flights (TASK-7.26)
+
+- A completed flight can be hidden before its 72 hours are up: **swipe** the card sideways on a touch screen, or press the **X** on it with a mouse. The X stays reachable by keyboard and screen reader on touch screens.
+- **Undo** is offered straight after. Hiding does not file or delete anything.
+- The hidden flight IDs are kept in the browser, per pilot, and apply to both pages. Another device still shows them.
+- A hidden flight does not count towards the number on **My Flights**.

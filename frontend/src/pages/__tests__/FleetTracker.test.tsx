@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import FleetTracker from "../FleetTracker";
 import { oryxOpsApi } from "@/store/api/oryxOpsApi";
+import authReducer from "@/store/slices/authSlice";
 
 const camera = vi.hoisted(() => ({ fits: [] as unknown[], moves: [] as { center: number[] }[] }));
 const paint = vi.hoisted(() => ({ set: {} as Record<string, unknown> }));
@@ -181,8 +182,9 @@ function Location() {
 
 function renderPage(url = "/tracker") {
   const store = configureStore({
-    reducer: { [oryxOpsApi.reducerPath]: oryxOpsApi.reducer },
+    reducer: { auth: authReducer, [oryxOpsApi.reducerPath]: oryxOpsApi.reducer },
     middleware: (getDefault) => getDefault().concat(oryxOpsApi.middleware),
+    preloadedState: { auth: { user: { id: 123, callsign: "QRV001", name: "Test Pilot", grade: 4 }, token: "t", loading: false, error: null } },
   });
   render(
     <Provider store={store}>
@@ -272,7 +274,22 @@ describe("Fleet Tracker", () => {
 
     const card = await screen.findByRole("article", { name: /Completed flight A7-BED/ });
     expect(card).toHaveTextContent("Filed");
-    expect(within(card).queryByRole("button")).toBeNull();
+    expect(within(card).queryByRole("button", { name: /PIREP/ })).toBeNull();
+  });
+
+  it("leaves out a flight hidden on My Scheduled Flights, and hides for both", async () => {
+    // What the other page saved for this pilot.
+    localStorage.setItem("hidden_flights_123", JSON.stringify(["flt-0"]));
+    mockBackend({ pireps: [{ ...COMPLETED, flight_id: "flt-0", registration: "A7-ALZ" }, COMPLETED] });
+    renderPage("/tracker?view=mine");
+
+    const card = await screen.findByRole("article", { name: /Completed flight A7-BED/ });
+    expect(screen.queryByRole("article", { name: /A7-ALZ/ })).toBeNull();
+
+    fireEvent.click(within(card).getByRole("button", { name: "Hide A7-BED" }));
+    expect(screen.queryByRole("article", { name: /Completed flight/ })).toBeNull();
+    expect(JSON.parse(localStorage.getItem("hidden_flights_123")!)).toEqual(["flt-0", "flt-1"]);
+    localStorage.clear();
   });
 
   it("opens My Flights when the pilot has a flight, with the flights ahead of theirs", async () => {

@@ -1,11 +1,12 @@
 import * as React from "react";
-import { RiAlertLine, RiArrowRightLine, RiCheckLine, RiFileList3Line } from "@remixicon/react";
+import { RiAlertLine, RiArrowRightLine, RiCheckLine, RiCloseLine, RiFileList3Line } from "@remixicon/react";
 
 import { Airport } from "@/components/ops/Airport";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useFilePirepMutation, useGetPirepFlightsQuery, type PirepFlight, type PirepPilot, type PirepResult } from "@/store/api/fleetApi";
 import { cn } from "@/lib/utils";
+import { useAppSelector } from "@/store/hooks";
 
 const WARNING = "text-amber-700 dark:text-amber-400";
 const DONE = "text-emerald-700 dark:text-emerald-400";
@@ -32,13 +33,54 @@ const LOG_POLL = { pollingInterval: 300_000, refetchOnMountOrArgChange: true };
 
 const canFile = (flight: PirepFlight) => !flight.blocker && flight.pilots.some((pilot) => pilot.status === "ready");
 
-/** The pilot's completed flights, those still to file first. */
+// A sideways drag this far, in pixels, throws a card away.
+const SWIPE_AWAY = 100;
+
+function readHidden(key: string): string[] {
+  try {
+    const saved: unknown = JSON.parse(localStorage.getItem(key) ?? "[]");
+    return Array.isArray(saved) ? saved.filter((id): id is string => typeof id === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+/** The completed flights this pilot has put away, kept in the browser. */
+function useHiddenFlights() {
+  const pilotId = useAppSelector((state) => state.auth.user?.id);
+  const key = `hidden_flights_${pilotId}`;
+  const [hidden, setHidden] = React.useState(() => readHidden(key));
+  const [undoable, setUndoable] = React.useState<PirepFlight | null>(null);
+  const save = (ids: string[]) => {
+    setHidden(ids);
+    localStorage.setItem(key, JSON.stringify(ids));
+  };
+  return {
+    hidden,
+    undoable,
+    // The log only goes back three days, so a short tail of IDs is plenty.
+    hide: (flight: PirepFlight) => {
+      save([...hidden, flight.flightId].slice(-100));
+      setUndoable(flight);
+    },
+    undo: () => {
+      save(hidden.filter((id) => id !== undoable?.flightId));
+      setUndoable(null);
+    },
+  };
+}
+
+/** The pilot's completed flights that are not hidden, those still to file first. */
 export function useCompletedFlights() {
   const query = useGetPirepFlightsQuery(undefined, LOG_POLL);
-  const all = query.data ?? [];
+  const { hidden, undoable, hide, undo } = useHiddenFlights();
+  const all = (query.data ?? []).filter((flight) => !hidden.includes(flight.flightId));
   const waiting = all.filter(canFile);
   return {
     flights: [...waiting, ...all.filter((flight) => !canFile(flight))],
+    hide,
+    undoable,
+    undo,
     toFile: waiting.length,
     isLoading: query.isLoading,
     isError: query.isError,
@@ -57,8 +99,68 @@ export function CompletedFlightsError({ onRetry, className }: { onRetry: () => v
   );
 }
 
+export function HiddenFlightUndo({ flight, onUndo, className }: { flight: PirepFlight; onUndo: () => void; className?: string }) {
+  return (
+    <div role="status" className={cn("flex items-center justify-between gap-2 p-3", className)}>
+      <p className="text-xs font-semibold text-muted-foreground">{flight.registration} hidden.</p>
+      <Button variant="outline" size="sm" onClick={onUndo}>
+        Undo
+      </Button>
+    </div>
+  );
+}
+
+/** Follows a sideways finger, and calls `onAway` once it has gone far enough. */
+function useSwipeAway(onAway: () => void) {
+  const start = React.useRef<{ x: number; y: number } | null>(null);
+  // Also read on release, which can come before the last move has rendered.
+  const distance = React.useRef(0);
+  const [offset, setOffset] = React.useState(0);
+  const move = (x: number) => {
+    distance.current = x;
+    setOffset(x);
+  };
+  const reset = () => {
+    start.current = null;
+    move(0);
+  };
+  return {
+    style: offset
+      ? { transform: `translateX(${offset}px)`, opacity: Math.max(0.3, 1 - Math.abs(offset) / 300) }
+      : undefined,
+    handlers: {
+      onTouchStart: (event: React.TouchEvent) => {
+        const { clientX, clientY } = event.touches[0];
+        start.current = event.touches.length === 1 ? { x: clientX, y: clientY } : null;
+      },
+      onTouchMove: (event: React.TouchEvent) => {
+        if (!start.current) return;
+        const x = event.touches[0].clientX - start.current.x;
+        const y = event.touches[0].clientY - start.current.y;
+        // Mostly vertical is the page scrolling.
+        move(Math.abs(x) > Math.abs(y) ? x : 0);
+      },
+      onTouchEnd: () => {
+        const away = Math.abs(distance.current) >= SWIPE_AWAY;
+        reset();
+        if (away) onAway();
+      },
+      onTouchCancel: reset,
+    },
+  };
+}
+
 /** A finished flight, with its PIREP button between the airports. */
-export function CompletedFlight({ flight, className }: { flight: PirepFlight; className?: string }) {
+export function CompletedFlight({
+  flight,
+  onHide,
+  className,
+}: {
+  flight: PirepFlight;
+  onHide: (flight: PirepFlight) => void;
+  className?: string;
+}) {
+  const swipe = useSwipeAway(() => onHide(flight));
   // The flight as it was when opened: filing refreshes the list behind the dialog.
   const [open, setOpen] = React.useState<PirepFlight | null>(null);
   const ready = flight.pilots.some((pilot) => pilot.status === "ready");
@@ -66,37 +168,56 @@ export function CompletedFlight({ flight, className }: { flight: PirepFlight; cl
   const label = `${flight.registration} ${flight.departure ?? "----"} to ${flight.arrival ?? "----"}`;
 
   return (
-    <article aria-label={`Completed flight ${label}`} className={cn("p-3", className)}>
-      <div className="flex items-baseline justify-between gap-2">
-        <span className="whitespace-nowrap text-xl font-black leading-none tracking-tight">{flight.registration}</span>
-        <span className={cn("flex items-center gap-1 text-xs font-semibold", DONE)}>
-          <RiCheckLine className="size-3.5" aria-hidden="true" />
-          Completed
-        </span>
-      </div>
-      <div className="mt-2 grid grid-cols-[1fr_auto_1fr] items-center gap-2">
-        <Airport size="compact" code={flight.departure ?? "----"} city={flight.departureCity} country={flight.departureCountry} />
-        {flight.blocker ? (
-          <RiArrowRightLine className="size-4 text-muted-foreground" aria-hidden="true" />
-        ) : ready ? (
-          <Button size="sm" className="h-auto px-2.5 py-1.5" aria-label={`PIREP ${label}`} onClick={() => setOpen(flight)}>
-            <span className="flex flex-col items-center text-xs">
-              <RiFileList3Line aria-hidden="true" />
-              PIREP
-            </span>
-          </Button>
-        ) : (
-          <span className="text-xs font-semibold text-muted-foreground">Filed</span>
-        )}
-        <Airport size="compact" arrival code={flight.arrival ?? "----"} city={flight.arrivalCity} country={flight.arrivalCountry} />
-      </div>
-      <p className="mt-2 text-xs text-muted-foreground tabular-nums">
-        {day(flight.date)} · {flight.totalTime}
-        {partner && ` · with ${nameOf(partner)}`}
-      </p>
-      {flight.blocker && <p className={cn("mt-1 text-xs font-semibold", WARNING)}>{BLOCKERS[flight.blocker]}</p>}
+    <>
+      <article
+        aria-label={`Completed flight ${label}`}
+        className={cn("touch-pan-y p-3", className)}
+        style={swipe.style}
+        {...swipe.handlers}
+      >
+        <div className="flex items-baseline justify-between gap-2">
+          <span className="whitespace-nowrap text-xl font-black leading-none tracking-tight">{flight.registration}</span>
+          <span className={cn("flex items-center gap-1 text-xs font-semibold", DONE)}>
+            <RiCheckLine className="size-3.5" aria-hidden="true" />
+            Completed
+            {/* Touch screens swipe instead; the button stays for screen readers and keyboards. */}
+            <Button
+              variant="ghost"
+              size="icon"
+              className="-my-1 size-6 text-muted-foreground pointer-coarse:sr-only"
+              aria-label={`Hide ${flight.registration}`}
+              title="Hide"
+              onClick={() => onHide(flight)}
+            >
+              <RiCloseLine aria-hidden="true" />
+            </Button>
+          </span>
+        </div>
+        <div className="mt-2 grid grid-cols-[1fr_auto_1fr] items-center gap-2">
+          <Airport size="compact" code={flight.departure ?? "----"} city={flight.departureCity} country={flight.departureCountry} />
+          {flight.blocker ? (
+            <RiArrowRightLine className="size-4 text-muted-foreground" aria-hidden="true" />
+          ) : ready ? (
+            <Button size="sm" className="h-auto px-2.5 py-1.5" aria-label={`PIREP ${label}`} onClick={() => setOpen(flight)}>
+              <span className="flex flex-col items-center text-xs">
+                <RiFileList3Line aria-hidden="true" />
+                PIREP
+              </span>
+            </Button>
+          ) : (
+            <span className="text-xs font-semibold text-muted-foreground">Filed</span>
+          )}
+          <Airport size="compact" arrival code={flight.arrival ?? "----"} city={flight.arrivalCity} country={flight.arrivalCountry} />
+        </div>
+        <p className="mt-2 text-xs text-muted-foreground tabular-nums">
+          {day(flight.date)} · {flight.totalTime}
+          {partner && ` · with ${nameOf(partner)}`}
+        </p>
+        {flight.blocker && <p className={cn("mt-1 text-xs font-semibold", WARNING)}>{BLOCKERS[flight.blocker]}</p>}
+      </article>
+      {/* Outside the card, so a swipe on the dialog does not move it. */}
       {open && <PirepDialog flight={open} onClose={() => setOpen(null)} />}
-    </article>
+    </>
   );
 }
 

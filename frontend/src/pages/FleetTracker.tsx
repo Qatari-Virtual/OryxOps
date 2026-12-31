@@ -19,7 +19,7 @@ import {
 
 import { AircraftGlyph, KIND_SIZE, aircraftKind } from "@/components/ops/AircraftGlyph";
 import { Airport } from "@/components/ops/Airport";
-import { CompletedFlight, CompletedFlightsError, useCompletedFlights } from "@/components/ops/CompletedFlight";
+import { CompletedFlight, CompletedFlightsError, HiddenFlightUndo, useCompletedFlights } from "@/components/ops/CompletedFlight";
 import { aircraftPhoto, formatDuration, timeAhead, useNow } from "@/components/ops/FlightAssignment";
 import { PilotAvatar } from "@/components/ops/PilotAvatar";
 import { TrackerMap, type Focus, type Pin } from "@/components/ops/TrackerMap";
@@ -733,9 +733,10 @@ export default function FleetTracker() {
           {/* What is in the air comes first, then what is done and waiting for its PIREP. */}
           {bookingCards(true)}
           {completed.flights.map((flight) => (
-            <CompletedFlight key={flight.flightId} flight={flight} className={SURFACE} />
+            <CompletedFlight key={flight.flightId} flight={flight} onHide={completed.hide} className={SURFACE} />
           ))}
           {bookingCards(false)}
+          {completed.undoable && <HiddenFlightUndo flight={completed.undoable} onUndo={completed.undo} className={SURFACE} />}
           {completed.isError && <CompletedFlightsError className={SURFACE} onRetry={completed.refetch} />}
           {!booked.length && !completed.flights.length && (
             <div className={cn(SURFACE, "space-y-3 p-4 text-center")}>
