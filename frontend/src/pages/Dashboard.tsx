@@ -1,21 +1,27 @@
 import * as React from "react";
 import { Link } from "react-router-dom";
+import { AnimatePresence } from "framer-motion";
 import { RiArrowRightLine } from "@remixicon/react";
 
-import { FlightAssignment } from "@/components/ops/FlightAssignment";
+import { byAircraft, CompletedAircraft, CompletedRows } from "@/components/ops/CompletedAircraft";
+import { CompletedFlightsError, HiddenFlightUndo, useCompletedFlights } from "@/components/ops/CompletedFlight";
+import { aircraftPhoto, FlightAssignment } from "@/components/ops/FlightAssignment";
 import { SadOryx } from "@/components/ops/SadOryx";
 import { ReleaseButton, TakeoffTimer } from "@/components/ops/TakeoffRelease";
 import { Page } from "@/components/layout/Page";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
-import { useGetMyAssignmentQuery } from "@/store/api/fleetApi";
+import { useGetLiveFleetQuery, useGetMyAssignmentQuery } from "@/store/api/fleetApi";
 import { useGetGuardAlertsQuery } from "@/store/api/guardsApi";
 import { useGetLiveTelemetryQuery, type NetworkFlight } from "@/store/api/telemetryApi";
 import { useAppSelector } from "@/store/hooks";
+import { cn } from "@/lib/utils";
 import type { AssignedLeg, CurrentAssignment, GuardAlert } from "@/types/ops";
 
 const POLL_MS = 30_000;
+/** Shaped like leg panels: hairlines on phones, cards from md up. */
+const PANEL = "border-t border-border px-1 md:rounded-2xl md:border md:bg-card md:px-3";
 
 /** The guard alerts about this pilot, or about an aircraft they have booked. */
 function pilotAlerts(alerts: GuardAlert[], pilotId: number, registrations: string[]): GuardAlert[] {
@@ -65,7 +71,14 @@ export default function Dashboard() {
   const network = useGetLiveTelemetryQuery(undefined, { pollingInterval: POLL_MS });
   const guards = useGetGuardAlertsQuery(undefined, { pollingInterval: POLL_MS });
 
+  const completed = useCompletedFlights();
   const assignments = mine.data?.assignments ?? [];
+  // Once the bookings are known, so that a booked aircraft is not listed twice.
+  const flown = mine.data !== undefined || mine.isError ? byAircraft(completed.flights) : [];
+  const flownOn = (registration: string) => flown.find((group) => group.registration === registration)?.flights ?? [];
+  const unbooked = flown.filter((group) => !assignments.some((item) => item.registration === group.registration));
+  // Only for the pictures of aircraft that no booking describes.
+  const fleet = useGetLiveFleetQuery(undefined, { skip: unbooked.length === 0 });
   const alerts = pilotAlerts(
     guards.data ?? [],
     pilotId,
@@ -85,7 +98,22 @@ export default function Dashboard() {
 
   return (
     <Page title="My Scheduled Flights">
-
+      {completed.isError && <CompletedFlightsError className={cn(PANEL, "mb-6")} onRetry={completed.refetch} />}
+      <AnimatePresence initial={false}>
+        {unbooked.map(({ registration, flights }) => {
+          const aircraft = fleet.data?.find((item) => item.registration === registration);
+          return (
+            <CompletedAircraft
+              key={registration}
+              registration={registration}
+              photo={aircraft && aircraftPhoto(aircraft.aircraftIcao, aircraft.liveryName, aircraft.aircraftName)}
+              className="pb-10"
+            >
+              <CompletedRows flights={flights} onHide={completed.hide} className="md:pt-3" rowClassName={PANEL} />
+            </CompletedAircraft>
+          );
+        })}
+      </AnimatePresence>
       {mine.data?.linked === false ? (
         <Card className="p-6 text-center">
           <p className="text-sm font-semibold text-foreground">
@@ -109,6 +137,14 @@ export default function Dashboard() {
                   statuses={statuses}
                   callsign={user?.callsign ?? ""}
                 />
+                <div className="!mt-0">
+                  <CompletedRows
+                    flights={flownOn(current.registration)}
+                    onHide={completed.hide}
+                    className="pt-4 md:pt-3"
+                    rowClassName={PANEL}
+                  />
+                </div>
                 {/* Shaped like leg panels: hairlines on phones, cards from md up. */}
                 <div className="grid md:grid-cols-[minmax(0,1fr)_auto] md:gap-3">
                   {index === booked.length - 1 && (
@@ -146,6 +182,14 @@ export default function Dashboard() {
         </Card>
       ) : (
         <Skeleton className="h-80 w-full rounded-2xl" />
+      )}
+      {completed.undoable && (
+        <HiddenFlightUndo
+          flight={completed.undoable}
+          onUndo={completed.undo}
+          onDismiss={completed.dismiss}
+          className="fixed inset-x-4 bottom-4 z-30 mx-auto max-w-sm rounded-2xl border border-border bg-card shadow-lg"
+        />
       )}
     </Page>
   );

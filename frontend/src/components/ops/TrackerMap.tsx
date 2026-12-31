@@ -6,14 +6,14 @@ import "maplibre-gl/dist/maplibre-gl.css";
 import type { Line } from "@/lib/tracker";
 import type { Point } from "@/store/api/fleetApi";
 
-const STYLE = (dark: boolean) =>
+export const STYLE = (dark: boolean) =>
   `https://basemaps.cartocdn.com/gl/${dark ? "dark-matter" : "positron"}-nolabels-gl-style/style.json`;
-const isDark = () => document.documentElement.classList.contains("dark");
-const css = (name: string, fallback: string) =>
+export const isDark = () => document.documentElement.classList.contains("dark");
+export const css = (name: string, fallback: string) =>
   getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback;
 
 /** CARTO's dark style has land almost black and the sea lighter, which reads the wrong way round. */
-function paintDarkBasemap(map: maplibregl.Map) {
+export function paintDarkBasemap(map: maplibregl.Map) {
   const land = css("--map-land", "#262c36");
   const sea = css("--map-sea", "#070b12");
   for (const layer of map.getStyle().layers) {

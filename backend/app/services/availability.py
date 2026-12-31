@@ -70,7 +70,7 @@ _WIDEBODY_ICAOS = frozenset(
 
 
 class NextScheduleOut(BaseModel):
-    """One leg. OryxGate schedules carry no departure time."""
+    """One leg."""
 
     schedule_id: str | None = None
     flight_number: str | None = None
@@ -81,6 +81,8 @@ class NextScheduleOut(BaseModel):
     arrival_city: str | None = None
     arrival_country: str | None = None
     duration_seconds: int | None = None
+    # ISO 8601 UTC, on timed legs only
+    scheduled_departure_utc: str | None = None
 
 
 class TripOut(BaseModel):

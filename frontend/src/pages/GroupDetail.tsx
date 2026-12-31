@@ -205,7 +205,7 @@ export default function GroupDetail() {
                       <div className="mt-6 pt-4 border-t border-[var(--brand-border)] flex items-center justify-between">
                         <span className="text-xs text-[var(--text-sub)]">Tail #{ac.registration}</span>
                         <Link
-                          to="/calendar"
+                          to="/live-fleet"
                           className="px-4 py-2 bg-[var(--brand)] hover:bg-[var(--brand-dark)] text-white font-bold rounded-xl text-xs shadow-md transition-all hover:scale-105 flex items-center gap-1.5"
                         >
                           <span>📅 Schedule Flight</span>

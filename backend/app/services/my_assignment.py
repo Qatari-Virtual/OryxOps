@@ -29,6 +29,8 @@ class AssignmentLegOut(BaseModel):
     destination_city: str | None = None
     destination_country: str | None = None
     duration_seconds: int | None = None
+    # Timed legs only
+    scheduled_departure_utc: str | None = None
     # Only on the leg being flown (ISO 8601 UTC)
     takeoff_at: str | None = None
     # Left in the air; see docs/pilot-operations-domain.md
@@ -187,6 +189,7 @@ async def _leg_out(
         destination_city=destination[0],
         destination_country=destination[1],
         duration_seconds=await _route_duration(db, leg),
+        scheduled_departure_utc=getattr(leg, "scheduled_departure_utc", None),
         takeoff_at=_takeoff_of(flight, leg),
         stopped=stopped,
     )

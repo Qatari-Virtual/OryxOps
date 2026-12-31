@@ -87,6 +87,9 @@ export const oryxOpsApi = createApi({
     "CargoDeck",
     "CargoManifest",
     "CargoAdmin",
+    "StaffOperations",
+    "StaffPlanner",
+    "Pirep",
   ],
   endpoints: () => ({}),
 });

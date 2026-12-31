@@ -25,6 +25,12 @@ const PILOT_NAV = [
 const STAFF_NAV = [
   ...PILOT_NAV,
   ["Cargo Admin", "/cargo/admin"],
+  ["Operations Board", "/staff/ops"],
+  ["Schedule Planner", "/staff/planner"],
+  ["Route Map", "/staff/route-map"],
+  ["Route Analytics", "/staff/analytics/routes"],
+  ["Pilot Activity", "/staff/analytics/pilots"],
+  ["Aircraft Utilisation", "/staff/analytics/aircraft"],
   ["Guard Console", "/admin/track"],
 ];
 const ADMIN_NAV = [...STAFF_NAV, ["Settings", "/admin/settings"]];
@@ -116,6 +122,15 @@ describe("Layout desktop navigation", () => {
     },
   );
 
+  it("labels the Staff Operations group and hides the label when collapsed", () => {
+    renderLayout({ user: { ...pilot, is_staff: true } });
+    expect(within(desktopNav()).getByText("Staff Operations")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Collapse sidebar" }));
+    expect(screen.queryByText("Staff Operations")).not.toBeInTheDocument();
+    expect(within(desktopNav()).getByRole("link", { name: "Operations Board" })).toBeInTheDocument();
+  });
+
   it("shows no portal routes to users without pilot access", () => {
     renderLayout({ user: { id: 9, callsign: "QRV999", name: "Trainee", has_pilot_access: false } });
     expect(navEntries(desktopNav())).toEqual([]);
@@ -126,6 +141,7 @@ describe("Layout desktop navigation", () => {
     ["/fleet", "Available Fleet"],
     ["/fleet/12", "Available Fleet"],
     ["/live-fleet", "Live Fleet"],
+    ["/staff/ops", "Operations Board"],
     ["/admin/track", "Guard Console"],
   ])("marks only the matching item active on %s", (path, label) => {
     renderLayout({ user: { ...pilot, is_admin: true }, path });

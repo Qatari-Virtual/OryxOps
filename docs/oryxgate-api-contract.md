@@ -386,9 +386,21 @@ Releases an active aircraft claim / unassigns crew from the IF v3 schedule.
 
 ---
 
-#### `GET /api/v1/fleet/aircraft/{registration_or_id}/flights`
-Recent flights of one aircraft, whoever flew them. **Not live yet** (OryxGate#85).
-- `data`: `aircraft_id`, `registration`, `count`, `flights[]` (Infinite Flight v3 objects, unchanged). `404` for an unknown aircraft.
+#### `GET /api/v1/fleet/flights?since=` and `GET /api/v1/fleet/aircraft/{registration_or_id}/flights`
+Infinite Flight flight log (OryxGate PR #112, which holds the full contract in its `docs/api-spec.md`).
+Client: `get_fleet_flights(since)` and `get_aircraft_flight_log(registration_or_id, page, page_size)`.
+The data may only be held in memory, at most 1 hour from `fetched_at`; see
+`docs/staff-statistics-spec.md` §8.
+
+---
+
+#### `GET /api/v1/pireps/fleet/flights?if_user_id=` and `POST /api/v1/pireps/fleet`
+Live Fleet PIREPs (OryxGate #115; its `docs/api-spec.md` holds the rules and the full contract).
+OryxGate decides pilots, time split, multiplier and whether a PIREP already exists.
+Client: `get_fleet_pirep_flights(if_user_id)` and `file_fleet_pirep(if_user_id, aircraft_id, flight_id)`.
+Flight log data: not cached, stored or logged by OryxOps.
+
+---
 
 #### Monitors and alerts
 **Not live yet** (OryxGate#89). OryxGate owns the takeoff timers, stopped flights and route availability. This is what `OryxGateClient` sends and expects; compare it with OryxGate's specification before the first use.
@@ -411,6 +423,17 @@ What OryxOps relies on (OPS-2, OPS-3):
 - `monitoring` and `warned` are the open monitors. They feed the countdowns on Dashboard, Live Fleet and Available Fleet, and the Guard Console (`GET /api/v1/guards/alerts`).
 - A Guard Console reminder is acknowledged with `warning_sent_at`, which starts its 10-minute cooldown. Force release calls `/monitors/{schedule_id}/release`.
 - Monitors have no crew or callsign, so OryxOps takes those from `/fleet/schedules`.
+
+#### Schedule management (OryxGate #111)
+The staff planner uses `POST /api/v1/fleet/aircraft/{registration_or_id}/schedules` (`legs` form), `PUT /api/v1/fleet/schedules/{schedule_id}` and `DELETE /api/v1/fleet/schedules/{schedule_id}` (never `force`). Client: `create_aircraft_schedules`, `update_schedule`, `delete_schedule`. OryxGate's `docs/api-spec.md` holds the full contract.
+
+---
+
+
+---
+
+---
+
 
 ### 3.3. Flights & Routes
 
