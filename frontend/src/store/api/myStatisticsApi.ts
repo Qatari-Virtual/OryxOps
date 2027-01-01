@@ -21,7 +21,7 @@ export interface MyStatistics {
   fuel_used: number;
   airports: number;
   routes: number;
-  top_routes: { departure: string; arrival: string; flights: number }[];
+  top_routes: { departure: string; arrival: string; flights: number; return_flights: number }[];
   top_aircraft: NamedCount[];
   top_airports: NamedCount[];
   top_registrations: NamedCount[];

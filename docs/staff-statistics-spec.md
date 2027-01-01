@@ -192,10 +192,13 @@ expire its derived results (§8).
 
 ### 3.1 `GET /api/v1/staff/stats/routes/ranking`
 
-Most-flown city pairs. `flights` counts distinct `(flightnum, departure, arrival, date)`
+Most-flown city pairs. Both directions of a route are one item: `departure` is OTHH, else the
+first code A to Z, and `return_flights` is how many of `flights` went from `arrival` to
+`departure`. Route rows of either direction count for `scheduled`, `codeshare`, `route_ids` and
+`route_numbers`. `flights` counts distinct `(flightnum, departure, arrival, date)`
 identities (§1.4); `pilots` counts distinct pilots.
 
-Item fields: `departure`, `arrival`, `flights`, `credited_hours` (1 decimal),
+Item fields: `departure`, `arrival`, `flights`, `return_flights`, `credited_hours` (1 decimal),
 `pilots`, `prev_flights`, `prev_credited_hours`, `prev_pilots`,
 `scheduled` (any `routes` row for the pair), `codeshare` (any codeshare `routes` row),
 `route_ids` (list), `route_numbers` (list of raw `routes.fltnum` strings, which may themselves

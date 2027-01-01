@@ -9,7 +9,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.live_models import Aircraft, LiveAircraft, Pirep
-from app.services.statistics import ACCEPTED_STATUS, _credited_hours, resolve_period
+from app.services.statistics import ACCEPTED_STATUS, _credited_hours, city_pair, resolve_period
 
 PERIODS = ("all", "year", "last_90_days", "last_30_days")
 TOP_SHOWN = 5
@@ -86,12 +86,15 @@ async def my_statistics(db: AsyncSession, pilot_id: int, period: str, today: dat
     ]
 
     routes: Counter = Counter()
+    returns: Counter = Counter()
     aircraft: Counter = Counter()
     airports: Counter = Counter()
     airframes: Counter = Counter()
     for row in rows:
         if row.departure and row.arrival:
-            routes[(row.departure, row.arrival)] += 1
+            pair = city_pair(row.departure, row.arrival)
+            routes[pair] += 1
+            returns[pair] += row.departure == pair[1]
         airports.update({code for code in (row.departure, row.arrival) if code})
         if row.aircraft:
             aircraft[row.aircraft] += 1
@@ -107,7 +110,10 @@ async def my_statistics(db: AsyncSession, pilot_id: int, period: str, today: dat
         "fuel_used": sum(row.fuelused or 0 for row in rows),
         "airports": len(airports),
         "routes": len(routes),
-        "top_routes": [{"departure": d, "arrival": a, "flights": n} for (d, a), n in _top(routes)],
+        "top_routes": [
+            {"departure": d, "arrival": a, "flights": n, "return_flights": returns[(d, a)]}
+            for (d, a), n in _top(routes)
+        ],
         "top_aircraft": _named(aircraft),
         "top_airports": _named(airports),
         "top_registrations": _named(airframes),

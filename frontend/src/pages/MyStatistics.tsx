@@ -1,6 +1,7 @@
 import * as React from "react";
 
 import { Page, Section, Stat } from "@/components/layout/Page";
+import { RoutePair, routeSplit } from "@/components/ops/RoutePair";
 import { Card } from "@/components/ui/card";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -16,14 +17,14 @@ const PERIODS: [string, string][] = [
 const flights = (count: number) => `${count} ${count === 1 ? "flight" : "flights"}`;
 
 /** A ranked list with a bar showing each entry against the first. */
-function Ranking({ title, items }: { title: string; items: { label: string; flights: number }[] }) {
+function Ranking({ title, items }: { title: string; items: { key?: string; label: React.ReactNode; note?: string; flights: number }[] }) {
   if (items.length === 0) return null;
   const most = Math.max(...items.map((item) => item.flights));
   return (
     <Section title={title}>
       <Card className="divide-y divide-border px-4">
         {items.map((item) => (
-          <div key={item.label} className="space-y-1.5 py-2.5 text-sm">
+          <div key={item.key ?? String(item.label)} className="space-y-1.5 py-2.5 text-sm">
             <div className="flex justify-between gap-3">
               <span className="font-bold">{item.label}</span>
               <span className="tabular-nums text-muted-foreground">{flights(item.flights)}</span>
@@ -31,6 +32,7 @@ function Ranking({ title, items }: { title: string; items: { label: string; flig
             <div aria-hidden="true" className="h-1.5 rounded-full bg-muted">
               <div className="h-full rounded-full bg-primary" style={{ width: `${(item.flights / most) * 100}%` }} />
             </div>
+            {item.note && <p className="text-xs tabular-nums text-muted-foreground">{item.note}</p>}
           </div>
         ))}
       </Card>
@@ -63,7 +65,12 @@ function Figures({ data }: { data: MyStatistics }) {
       </div>
       <Ranking
         title="Top routes"
-        items={data.top_routes.map((r) => ({ label: `${r.departure} to ${r.arrival}`, flights: r.flights }))}
+        items={data.top_routes.map((r) => ({
+          key: `${r.departure}-${r.arrival}`,
+          label: <RoutePair departure={r.departure} arrival={r.arrival} />,
+          note: routeSplit(r),
+          flights: r.flights,
+        }))}
       />
       <Ranking title="Top aircraft" items={named(data.top_aircraft)} />
       <Ranking title="Top airports" items={named(data.top_airports)} />

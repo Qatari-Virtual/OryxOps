@@ -45,6 +45,7 @@ export interface RouteRank extends Hours {
   departure: string;
   arrival: string;
   flights: number;
+  return_flights: number;
   pilots: number;
   prev_flights: number | null;
 }
@@ -122,7 +123,7 @@ export interface PilotDetail {
   callsign: string | null;
   name: string | null;
   days: { date: string; flights: number; credited_hours: number }[];
-  routes: { departure: string; arrival: string; flights: number }[];
+  routes: { departure: string; arrival: string; flights: number; return_flights: number }[];
   aircraft_types: { name: string; flights: number }[];
 }
 

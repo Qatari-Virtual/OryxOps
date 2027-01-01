@@ -31,6 +31,7 @@ from app.schemas.statistics import (
 )
 from app.services.oryxgate import OryxGateClient, OryxGateError
 from app.services.statistics import (
+    city_pair,
     FigurePage,
     ResolvedPeriod,
     StatisticsRangeRefused,
@@ -201,6 +202,14 @@ def _total_hours(legs: list[_Leg]) -> float:
 
 def _pilot_ids(legs: list[_Leg]) -> set[str]:
     return {user_id for leg in legs for user_id in leg.pilots}
+
+
+def _city_pairs(legs: list) -> dict:
+    """``_pairs`` with both directions of a route under one key."""
+    merged: dict = defaultdict(list)
+    for (origin, destination), flown in _pairs(legs).items():
+        merged[city_pair(origin, destination)].extend(flown)
+    return merged
 
 
 def _pairs(legs: list[_Leg]) -> dict[tuple[str, str], list[_Leg]]:
@@ -443,17 +452,18 @@ class FlightLogStatisticsSource(StatisticsSource):
         routes: dict[tuple[str, str], list[Any]] = defaultdict(list)
         for route in (await db.execute(select(Route).order_by(Route.id))).scalars().all():
             routes[(route.dep, route.arr)].append(route)
-        previous = _pairs(window.previous)
+        previous = _city_pairs(window.previous)
 
         items = []
-        for pair, legs in _pairs(window.legs).items():
+        for pair, legs in _city_pairs(window.legs).items():
             before = previous.get(pair, [])
-            rows = routes.get(pair, [])
+            rows = sorted(routes.get(pair, []) + routes.get(pair[::-1], []), key=lambda r: r.id)
             items.append(
                 {
                     "departure": pair[0],
                     "arrival": pair[1],
                     "flights": len(legs),
+                    "return_flights": sum(leg.origin == pair[1] for leg in legs),
                     "block_hours": _total_hours(legs),
                     "pilots": len(_pilot_ids(legs)),
                     "prev_flights": _prev(window, len(before)),
@@ -462,7 +472,7 @@ class FlightLogStatisticsSource(StatisticsSource):
                     "scheduled": bool(rows),
                     "codeshare": any(r.codeshare for r in rows),
                     "route_ids": [r.id for r in rows],
-                    "route_numbers": [r.fltnum for r in rows if r.fltnum],
+                    "route_numbers": list(dict.fromkeys(r.fltnum for r in rows if r.fltnum)),
                 }
             )
         items.sort(key=lambda i: (-i["flights"], -i["block_hours"], i["departure"], i["arrival"]))

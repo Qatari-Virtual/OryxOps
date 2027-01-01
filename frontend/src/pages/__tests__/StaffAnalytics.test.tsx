@@ -103,12 +103,12 @@ describe("Route Analytics", () => {
   it("ranks routes and links each one to the planner", async () => {
     mockBackend({
       "routes/ranking": envelope([
-        { departure: "OTHH", arrival: "EGLL", flights: 5, credited_hours: 30, pilots: 3, prev_flights: 2 },
+        { departure: "OTHH", arrival: "EGLL", flights: 5, return_flights: 2, credited_hours: 30, pilots: 3, prev_flights: 2 },
       ]),
       "routes/airport-weekday": { items: [] },
     });
     renderPage(<RouteAnalytics />);
-    expect(await screen.findByText("OTHH-EGLL")).toBeInTheDocument();
+    expect(await screen.findByText("3 to EGLL, 2 to OTHH")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Schedule this route" })).toHaveAttribute(
       "href",
       "/staff/planner?dep=OTHH&to=EGLL",

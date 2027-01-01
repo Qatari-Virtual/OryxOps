@@ -10,7 +10,7 @@ from collections import defaultdict
 from datetime import timedelta
 from typing import Any
 
-from sqlalchemy import func, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.live_models import Aircraft, LiveAircraft, Pilot, Pirep
@@ -20,6 +20,7 @@ from app.services.statistics import (
     _credited_hours,
     _flight_rows,
     _pirep_clauses,
+    city_pair,
 )
 
 AIRPORTS_SHOWN = 15
@@ -88,7 +89,11 @@ async def route_counts(db: AsyncSession, period: ResolvedPeriod, filters: StatsF
 async def route_detail(
     db: AsyncSession, period: ResolvedPeriod, filters: StatsFilters, departure: str, arrival: str
 ) -> dict:
-    rows = await _rows(db, period, filters, Pirep.departure == departure, Pirep.arrival == arrival)
+    both_ways = or_(
+        and_(Pirep.departure == departure, Pirep.arrival == arrival),
+        and_(Pirep.departure == arrival, Pirep.arrival == departure),
+    )
+    rows = await _rows(db, period, filters, both_ways)
     by_day: dict = defaultdict(int)
     by_type: dict = defaultdict(int)
     by_pilot: dict = defaultdict(int)
@@ -117,12 +122,15 @@ async def pilot_detail(db: AsyncSession, period: ResolvedPeriod, filters: StatsF
         return None
     rows = await _rows(db, period, filters, Pirep.pilotid == pilot_id)
     by_day: dict = defaultdict(lambda: [0, 0])
-    by_route: dict = defaultdict(int)
+    by_route: dict = defaultdict(lambda: [0, 0])  # flights, of which return
     by_type: dict = defaultdict(int)
     for row in rows:
         by_day[row.fdate][0] += 1
         by_day[row.fdate][1] += row.ftime or 0
-        by_route[(row.fdep, row.farr)] += 1
+        if row.fdep and row.farr:
+            pair = city_pair(row.fdep, row.farr)
+            by_route[pair][0] += 1
+            by_route[pair][1] += row.fdep == pair[1]
         by_type[row.facid] += 1
     types = await _type_names(db, {t for t in by_type if t is not None})
     callsign, name = names[pilot_id]
@@ -133,7 +141,10 @@ async def pilot_detail(db: AsyncSession, period: ResolvedPeriod, filters: StatsF
             {"date": day, "flights": by_day[day][0], "credited_hours": _credited_hours(by_day[day][1])}
             for day in _days(period)
         ],
-        "routes": [{"departure": d, "arrival": a, "flights": count} for (d, a), count in _top(by_route)],
+        "routes": [
+            {"departure": d, "arrival": a, "flights": count, "return_flights": by_route[(d, a)][1]}
+            for (d, a), count in _top({pair: figures[0] for pair, figures in by_route.items()})
+        ],
         "aircraft_types": [
             {"name": types.get(type_id, "Unknown type"), "flights": count} for type_id, count in _top(by_type)
         ],

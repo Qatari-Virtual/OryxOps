@@ -3,6 +3,7 @@ import * as React from "react";
 import { Heatmap } from "@/components/charts/Heatmap";
 import { Page, Section } from "@/components/layout/Page";
 import { Change, Choice, Loaded, useStatsFilters } from "@/components/staff/stats";
+import { RoutePair, routeSplit } from "@/components/ops/RoutePair";
 import { Button } from "@/components/ui/button";
 import {
   hoursOf,
@@ -52,7 +53,13 @@ function Detail({ query, pilotId }: { query: StatsQuery; pilotId: number }) {
             />
             <p>
               <span className="font-bold">Favourite routes: </span>
-              {data.routes.map((r) => `${r.departure}-${r.arrival} (${r.flights})`).join(", ") || "none"}
+              {data.routes.length === 0 && "none"}
+              {data.routes.map((r, i) => (
+                <React.Fragment key={`${r.departure}-${r.arrival}`}>
+                  {i > 0 && ", "}
+                  <RoutePair departure={r.departure} arrival={r.arrival} /> ({r.flights}: {routeSplit(r)})
+                </React.Fragment>
+              ))}
             </p>
             <p>
               <span className="font-bold">Aircraft: </span>

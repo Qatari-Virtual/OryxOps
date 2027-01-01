@@ -313,34 +313,25 @@ class StaffStatsTestCase(unittest.TestCase):
 
     def test_route_ranking_counts_dual_pilot_flight_once_per_route(self):
         body = self.stats("/routes/ranking").json()
-        self.assertEqual(body["total"], 5)
+        self.assertEqual(body["total"], 4)
         top = body["items"][0]
         self.assertEqual((top["departure"], top["arrival"]), ("OTHH", "EGLL"))
-        # Dual flight (2026-12-10) + solo (2026-12-25) = 2 flights, 3 pilots' rows.
-        self.assertEqual(top["flights"], 2)
-        self.assertAlmostEqual(top["credited_hours"], 4.7)
+        # Out: dual flight (2026-12-10) + solo (2026-12-25). Back: 2026-12-12.
+        self.assertEqual((top["flights"], top["return_flights"]), (3, 1))
+        self.assertAlmostEqual(top["credited_hours"], 6.7)
         self.assertEqual(top["pilots"], 2)
         self.assertTrue(top["scheduled"])
         self.assertTrue(top["codeshare"])  # route 105 is codeshare on this pair
-        self.assertEqual(top["route_ids"], [101, 105])
-        self.assertEqual(top["route_numbers"], ["QR1,QR101", "QR6,QR106"])
-        self.assertEqual(top["prev_flights"], 0)  # previous window flew the reverse pair
-        self.assertEqual(top["prev_pilots"], 0)
+        self.assertEqual(top["route_ids"], [101, 102, 105])
+        self.assertEqual(top["route_numbers"], ["QR1,QR101", "QR6,QR106", "QR2"])
+        self.assertEqual(top["prev_flights"], 1)  # the reverse direction, 2026-11-10
+        self.assertEqual(top["prev_pilots"], 1)
 
     def test_route_ranking_order_and_unscheduled_pairs(self):
         body = self.stats("/routes/ranking").json()
         pairs = [(i["departure"], i["arrival"]) for i in body["items"]]
-        # 2-flight pair first, then 1-flight pairs by credited hours desc.
-        self.assertEqual(
-            pairs,
-            [
-                ("OTHH", "EGLL"),
-                ("OTHH", "EBLG"),
-                ("EGLL", "OTHH"),
-                ("OTHH", "OTBD"),
-                ("OTHH", "OMDB"),
-            ],
-        )
+        # Both directions of OTHH-EGLL first, then 1-flight pairs by credited hours desc.
+        self.assertEqual(pairs, [("OTHH", "EGLL"), ("OTHH", "EBLG"), ("OTHH", "OTBD"), ("OTHH", "OMDB")])
         unscheduled = body["items"][1]
         self.assertEqual(unscheduled["scheduled"], False)
         self.assertEqual(unscheduled["codeshare"], False)
@@ -358,10 +349,10 @@ class StaffStatsTestCase(unittest.TestCase):
     def test_route_ranking_prev_period_figures(self):
         body = self.stats("/routes/ranking").json()
         by_pair = {(i["departure"], i["arrival"]): i for i in body["items"]}
-        # EGLL->OTHH flew in both windows: p4 (2026-12-12) and q1 (2026-11-10).
-        egll = by_pair[("EGLL", "OTHH")]
-        self.assertEqual(egll["flights"], 1)
-        self.assertAlmostEqual(egll["credited_hours"], 2.0)
+        # Both directions together; the previous window has q1 (2026-11-10) only.
+        egll = by_pair[("OTHH", "EGLL")]
+        self.assertEqual(egll["flights"], 3)
+        self.assertAlmostEqual(egll["credited_hours"], 6.7)
         self.assertEqual(egll["prev_flights"], 1)
         self.assertAlmostEqual(egll["prev_credited_hours"], 2.0)
         self.assertEqual(egll["prev_pilots"], 1)
@@ -382,7 +373,7 @@ class StaffStatsTestCase(unittest.TestCase):
     def test_filter_operation_passenger(self):
         body = self.stats("/routes/ranking", operation="passenger").json()
         pairs = {(i["departure"], i["arrival"]) for i in body["items"]}
-        self.assertEqual(pairs, {("OTHH", "EGLL"), ("EGLL", "OTHH"), ("OTHH", "OMDB")})
+        self.assertEqual(pairs, {("OTHH", "EGLL"), ("OTHH", "OMDB")})
 
     def test_filter_aircraft_type(self):
         # Cargo and Oryxie-style fleet rows record type 11 ("ROTW (or Events)").
@@ -393,14 +384,15 @@ class StaffStatsTestCase(unittest.TestCase):
     def test_filter_airport(self):
         body = self.stats("/routes/ranking", airport="EGLL").json()
         pairs = {(i["departure"], i["arrival"]) for i in body["items"]}
-        self.assertEqual(pairs, {("OTHH", "EGLL"), ("EGLL", "OTHH")})
+        self.assertEqual(pairs, {("OTHH", "EGLL")})
 
     def test_filter_codeshare_own_excludes_codeshare_pairs(self):
         # OTHH-EGLL has a codeshare route row (105) and OTHH-OMDB is codeshare
-        # (103); own flying keeps the unscheduled pairs plus EGLL-OTHH (102).
+        # (103); own flying keeps the unscheduled pairs plus the EGLL-OTHH
+        # direction (102), listed under the pair's one name.
         body = self.stats("/routes/ranking", codeshare="own").json()
         pairs = {(i["departure"], i["arrival"]) for i in body["items"]}
-        self.assertEqual(pairs, {("OTHH", "EBLG"), ("OTHH", "OTBD"), ("EGLL", "OTHH")})
+        self.assertEqual(pairs, {("OTHH", "EBLG"), ("OTHH", "OTBD"), ("OTHH", "EGLL")})
 
     def test_filter_codeshare_only(self):
         body = self.stats("/routes/ranking", codeshare="codeshare").json()
@@ -591,12 +583,12 @@ class StaffStatsTestCase(unittest.TestCase):
         body = self.stats("/routes/ranking", page=2, page_size=2).json()
         self.assertEqual(body["page"], 2)
         self.assertEqual(body["page_size"], 2)
-        self.assertEqual(body["total"], 5)
-        self.assertEqual(body["total_pages"], 3)
+        self.assertEqual(body["total"], 4)
+        self.assertEqual(body["total_pages"], 2)
         self.assertEqual(len(body["items"]), 2)
         self.assertEqual(
             [(i["departure"], i["arrival"]) for i in body["items"]],
-            [("EGLL", "OTHH"), ("OTHH", "OTBD")],
+            [("OTHH", "OTBD"), ("OTHH", "OMDB")],
         )
 
     def test_page_size_bounds_are_422(self):
@@ -616,10 +608,10 @@ class StaffStatsTestCase(unittest.TestCase):
         text = resp.text
         self.assertTrue(text.startswith("﻿"))  # BOM for Excel
         lines = text.lstrip("﻿").strip().splitlines()
-        self.assertEqual(lines[0], "departure,arrival,flights,credited_hours,pilots,prev_flights,prev_credited_hours,prev_pilots,scheduled,codeshare")
-        # CSV ignores paging: all 5 pairs.
-        self.assertEqual(len(lines), 6)
-        self.assertIn("OTHH,EGLL,2,4.7,2,0,0.0,0,True,True", lines[1])
+        self.assertEqual(lines[0], "departure,arrival,flights,return_flights,credited_hours,pilots,prev_flights,prev_credited_hours,prev_pilots,scheduled,codeshare")
+        # CSV ignores paging: all 4 pairs.
+        self.assertEqual(len(lines), 5)
+        self.assertIn("OTHH,EGLL,3,1,6.7,2,1,2.0,1,True,True", lines[1])
 
     def test_csv_export_for_each_figure(self):
         for path in ("/routes/gaps", "/flights-per-day", "/pilots/leaderboard", "/aircraft/utilisation"):
@@ -714,8 +706,8 @@ class StaffStatsTestCase(unittest.TestCase):
             ]
         )
         ranking = {(i["departure"], i["arrival"]): i for i in self.stats("/routes/ranking").json()["items"]}
-        # Base 2 plus the same pilot's double filing, which counts twice.
-        self.assertEqual(ranking[("OTHH", "EGLL")]["flights"], 4)
+        # Base 2 out and 1 back, plus the same pilot's double filing, which counts twice.
+        self.assertEqual(ranking[("OTHH", "EGLL")]["flights"], 5)
         # p5 (QC002) plus the dual-pilot QC009 filing: two flights, not three.
         self.assertEqual(ranking[("OTHH", "EBLG")]["flights"], 2)
         utilisation = {i["registration"]: i for i in self.stats("/aircraft/utilisation").json()["items"]}
@@ -789,7 +781,7 @@ class StaffStatsTestCase(unittest.TestCase):
         # The dual-pilot flight of 2026-12-10: once in route figures ...
         ranking = {(i["departure"], i["arrival"]): i for i in self.stats("/routes/ranking").json()["items"]}
         pair = ranking[("OTHH", "EGLL")]
-        self.assertEqual(pair["flights"], 2)  # ... once for the dual + once solo
+        self.assertEqual(pair["flights"], 3)  # ... once for the dual, once solo, once back
         self.assertEqual(pair["pilots"], 2)
         per_day = {i["date"]: i for i in self.stats("/flights-per-day").json()["items"]}
         self.assertEqual(per_day["2026-12-10"]["flights"], 1)

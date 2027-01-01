@@ -11,6 +11,7 @@ A pilot's own flying history: most flown routes, aircraft and airports. Route `/
 - Periods are UTC and end today. `year` is the calendar year to date.
 - Hours are credited hours: `pireps.flighttime` includes the multiplier. Longest and shortest flight use the same figure; rows without a flight time are left out of both.
 - `flights`, `credited_hours`, `average_hours`, `fuel_used`, `airports`, `routes`: totals. `airports` and `routes` are counts of different ones.
+- Both directions of a route count as one, as in the staff route ranking: `departure` is OTHH, else the first code A to Z, and `return_flights` is how many of `flights` went from `arrival` to `departure`. `routes` counts such pairs.
 - `top_routes`, `top_aircraft`, `top_airports`, `top_registrations`: up to 5 each, most flown first, ties by name. Aircraft are grouped by type name, so liveries of one type count together. A flight counts for its departure and its arrival airport. A registration is a fleet aircraft whose registration is the flight number or ends it.
 - `longest`, `shortest`: one flight each, or null.
 - `months`: the last 12 months at most, oldest first, from the first flight in the period to the current month, empty months included.

@@ -13,7 +13,7 @@ const figures = {
   fuel_used: 12000,
   airports: 2,
   routes: 2,
-  top_routes: [{ departure: "EGLL", arrival: "OTHH", flights: 2 }],
+  top_routes: [{ departure: "OTHH", arrival: "EGLL", flights: 3, return_flights: 2 }],
   top_aircraft: [{ name: "Airbus A359", flights: 3 }],
   top_airports: [{ name: "OTHH", flights: 3 }],
   top_registrations: [],
@@ -44,7 +44,7 @@ describe("My Statistics", () => {
   it("shows the most flown routes and aircraft", async () => {
     renderPage(figures);
     const routes = await screen.findByRole("region", { name: "Top routes" });
-    expect(within(routes).getByText("EGLL to OTHH")).toBeTruthy();
+    expect(within(routes).getByText("1 to EGLL, 2 to OTHH")).toBeTruthy();
     const aircraft = screen.getByRole("region", { name: "Top aircraft" });
     expect(within(aircraft).getByText("Airbus A359")).toBeTruthy();
     expect(screen.queryByRole("region", { name: "Top registrations" })).toBeNull();

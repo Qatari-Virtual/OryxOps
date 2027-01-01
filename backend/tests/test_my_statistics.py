@@ -36,8 +36,8 @@ class MyStatisticsTests(unittest.TestCase):
         # Rows 2, 4 and 11; the pending and rejected ones are left out.
         self.assertEqual(body["flights"], 3)
         self.assertEqual(body["credited_hours"], 5.5)
-        self.assertEqual(body["top_routes"][0], {"departure": "EGLL", "arrival": "OTHH", "flights": 2})
-        self.assertEqual((body["routes"], body["airports"]), (2, 2))
+        self.assertEqual(body["top_routes"][0], {"departure": "OTHH", "arrival": "EGLL", "flights": 3, "return_flights": 2})
+        self.assertEqual((body["routes"], body["airports"]), (1, 2))
         self.assertEqual(body["top_aircraft"], [{"name": "Airbus A359", "flights": 3}])
         self.assertEqual(body["top_registrations"], [{"name": "A7-APA", "flights": 3}])
         self.assertEqual(body["longest"]["hours"], 2.0)

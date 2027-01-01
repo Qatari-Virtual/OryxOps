@@ -208,11 +208,11 @@ class FigureTests(FlightLogBase):
     def test_route_ranking(self):
         items = self.body("/routes/ranking")["items"]
         self.assertEqual(
-            [(i["departure"], i["arrival"], i["flights"]) for i in items],
-            [("OTHH", "OMDB", 2), ("OTHH", "EGLL", 1), ("EGLL", "OTHH", 1)],
+            [(i["departure"], i["arrival"], i["flights"], i["return_flights"]) for i in items],
+            [("OTHH", "EGLL", 2, 1), ("OTHH", "OMDB", 2, 0)],
         )
-        egll = items[1]
-        self.assertEqual((egll["pilots"], egll["prev_flights"], egll["block_hours"]), (2, 2, 6.0))
+        egll = items[0]
+        self.assertEqual((egll["pilots"], egll["prev_flights"], egll["block_hours"]), (2, 2, 8.0))
         self.assertEqual((egll["scheduled"], egll["route_ids"]), (True, [101]))
 
     def test_leaderboard_sums_control_periods_per_pilot(self):
