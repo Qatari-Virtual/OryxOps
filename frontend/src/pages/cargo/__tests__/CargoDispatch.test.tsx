@@ -822,4 +822,76 @@ describe("CargoDispatch (TASK-C4.7)", () => {
     expect(within(dialog).getByText("QRV003")).toBeInTheDocument();
     expect(within(dialog).queryByRole("button", { name: /Load All/i })).not.toBeInTheDocument();
   });
+
+  it("switches between Load and Unload views via the inline bay toggle and shows due count", async () => {
+    const state = makeInitialState();
+    const duePallet: CargoPalletOut = {
+      ...state.getPallets()[0],
+      pallet_id: "Qrcourier910001",
+      destination_icao: "OTHH",
+      status: "IN_PLANE",
+      current_fleet_id: 1,
+      current_slot_code: "MD-01",
+    };
+    state.setPallets([duePallet, state.getPallets()[1]]);
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = getRequestUrl(input);
+      const method = getRequestMethod(input, init);
+      if (url.endsWith("/api/cargo/fleet/1/deck") && method === "GET") {
+        return jsonResponse(state.getDeck());
+      }
+      if (url.includes("/api/cargo/warehouse") && method === "GET") {
+        const parsed = new URL(url, "http://localhost");
+        if (parsed.searchParams.get("status") === "DELIVERED") {
+          return jsonResponse({ items: [], total: 0, page: 1, page_size: 30 });
+        }
+        return jsonResponse({ items: [state.getPallets()[1]], total: 1, page: 1, page_size: 100 });
+      }
+      return jsonResponse({}, 404);
+    });
+
+    const onModeChange = vi.fn();
+    const store = configureStore({
+      reducer: {
+        auth: authReducer,
+        [oryxOpsApi.reducerPath]: oryxOpsApi.reducer,
+      },
+      preloadedState: {
+        auth: {
+          user: { id: 42, username: "QRV003", callsign: "QRV003", has_pilot_access: true } as never,
+          token: "pilot-token",
+          loading: false,
+          error: null,
+        },
+      },
+      middleware: (getDefaultMiddleware) => getDefaultMiddleware().concat(oryxOpsApi.middleware),
+    });
+
+    render(
+      <Provider store={store}>
+        <MemoryRouter initialEntries={["/cargo/dispatch/1"]}>
+          <Routes>
+            <Route path="/cargo/dispatch/:fleetId" element={<CargoDispatch onModeChange={onModeChange} />} />
+          </Routes>
+        </MemoryRouter>
+      </Provider>,
+    );
+
+    const toggleGroup = await screen.findByRole("group", { name: /Cargo bay mode/i });
+    const loadBtn = within(toggleGroup).getByRole("button", { name: /^Load$/i });
+    const unloadBtn = within(toggleGroup).getByRole("button", { name: /Unload \(1\)/i });
+
+    expect(loadBtn).toHaveAttribute("aria-pressed", "true");
+    expect(unloadBtn).toHaveAttribute("aria-pressed", "false");
+
+    fireEvent.click(unloadBtn);
+    expect(onModeChange).toHaveBeenCalledWith("unload");
+    expect(unloadBtn).toHaveAttribute("aria-pressed", "true");
+    expect(await screen.findByTestId("unload-unified-panel")).toBeInTheDocument();
+
+    fireEvent.click(loadBtn);
+    expect(onModeChange).toHaveBeenCalledWith("load");
+    expect(loadBtn).toHaveAttribute("aria-pressed", "true");
+  });
 });

@@ -11,10 +11,9 @@ import CargoDispatch from "./CargoDispatch";
 import CargoFlightCenter from "./CargoFlightCenter";
 
 const STEPS = [
-  ["load", "Load"],
+  ["load", "Load & Deliver"],
   ["depart", "Depart"],
   ["fly", "Fly"],
-  ["deliver", "Deliver"],
 ] as const;
 type Step = (typeof STEPS)[number][0];
 
@@ -25,7 +24,7 @@ export function CargoDispatchRedirect() {
   return <Navigate replace to={`/cargo/flight/${fleetId}${search}`} />;
 }
 
-/** One flight from start to finish: load the freighter, depart, fly, deliver. */
+/** One flight from start to finish: load & deliver, depart, fly. */
 export default function CargoFlight() {
   const fleetId = Number(useParams().fleetId);
   const valid = Number.isInteger(fleetId) && fleetId > 0;
@@ -38,7 +37,7 @@ export default function CargoFlight() {
   const airborne =
     deck?.fleet.status === "IN_FLIGHT" || manifest?.status === "IN_FLIGHT" || manifest?.status === "AWAITING_PIREP";
   const due = (deck?.loaded_pallets ?? []).some((p) => p.destination_icao === deck?.fleet.current_icao);
-  const reached: Step = airborne ? "fly" : due ? "deliver" : "load";
+  const reached: Step = airborne ? "fly" : "load";
 
   // Kept after the flight ends, so that its result stays on screen once the deck lets go of it.
   const [lastManifestId, setLastManifestId] = useState<number | null>(null);
@@ -47,9 +46,20 @@ export default function CargoFlight() {
   }, [manifest]);
   const manifestId = manifest?.id ?? lastManifestId;
 
-  const asked = STEPS.find(([key]) => key === params.get("step"))?.[0];
+  const rawStep = params.get("step");
+  const isLegacyUnloadStep = rawStep === "deliver" || rawStep === "unload";
+  const asked = isLegacyUnloadStep
+    ? "load"
+    : STEPS.find(([key]) => key === rawStep)?.[0];
   // Departing turns the departure view into the flight itself.
   const step: Step = !asked ? reached : asked === "depart" && airborne ? "fly" : asked;
+  const bayMode: "load" | "unload" = isLegacyUnloadStep
+    ? "unload"
+    : rawStep === "load"
+      ? "load"
+      : due
+        ? "unload"
+        : "load";
 
   // Stay on the flight while it is filed and approved, rather than jumping away.
   useEffect(() => {
@@ -97,8 +107,16 @@ export default function CargoFlight() {
         </TabsList>
       </Tabs>
 
-      {step === "load" || step === "deliver" || !valid ? (
-        <CargoDispatch mode={step === "deliver" ? "unload" : "load"} />
+      {step === "load" || !valid ? (
+        <CargoDispatch
+          mode={bayMode}
+          onModeChange={(nextMode) =>
+            setParams(
+              { step: nextMode === "unload" ? "deliver" : "load" },
+              { replace: true },
+            )
+          }
+        />
       ) : manifestId ? (
         <CargoFlightCenter manifestId={manifestId} embedded />
       ) : (

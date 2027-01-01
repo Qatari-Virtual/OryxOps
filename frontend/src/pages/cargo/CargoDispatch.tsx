@@ -160,7 +160,19 @@ function DeliveredBatchCard({
   );
 }
 
-export default function CargoDispatch({ mode: opMode = "load" }: { mode?: "load" | "unload" }) {
+export default function CargoDispatch({
+  mode: controlledMode,
+  onModeChange,
+}: {
+  mode?: DispatchOpMode;
+  onModeChange?: (mode: DispatchOpMode) => void;
+}) {
+  const [internalOpMode, setInternalOpMode] = React.useState<DispatchOpMode>(controlledMode ?? "load");
+  const opMode: DispatchOpMode = controlledMode ?? internalOpMode;
+  const setOpMode = (next: DispatchOpMode) => {
+    setInternalOpMode(next);
+    onModeChange?.(next);
+  };
   const { fleetId: fleetIdParam } = useParams<{ fleetId: string }>();
   const navigate = useNavigate();
   const currentPilotId = useAppSelector((state) => state.auth.user?.id);
@@ -565,13 +577,52 @@ export default function CargoDispatch({ mode: opMode = "load" }: { mode?: "load"
 
   const headerBarContent = (
     <div className="flex flex-wrap items-center justify-between gap-2">
-      <span className="inline-flex items-center gap-1.5 text-sm text-muted-foreground">
-        {fleet.status === "IN_FLIGHT"
-          ? "In Flight"
-          : fleet.status === "CLAIMED"
-            ? "Claimed"
-            : "Unclaimed"}
-      </span>
+      <div className="flex flex-wrap items-center gap-2.5">
+        <div
+          role="group"
+          aria-label="Cargo bay mode"
+          className="inline-flex h-8 shrink-0 items-center rounded-lg border border-border bg-muted/60 p-0.5"
+        >
+          <button
+            type="button"
+            aria-pressed={opMode === "load"}
+            onClick={() => setOpMode("load")}
+            className={cn(
+              "inline-flex h-7 items-center gap-1.5 rounded-md px-2.5 text-xs font-semibold transition-colors",
+              opMode === "load"
+                ? "bg-primary text-primary-foreground shadow-xs"
+                : "text-muted-foreground hover:text-foreground",
+            )}
+          >
+            <RiUploadLine className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>Load</span>
+          </button>
+          <button
+            type="button"
+            aria-pressed={opMode === "unload"}
+            onClick={() => setOpMode("unload")}
+            className={cn(
+              "inline-flex h-7 items-center gap-1.5 rounded-md px-2.5 text-xs font-semibold transition-colors",
+              opMode === "unload"
+                ? "bg-primary text-primary-foreground shadow-xs"
+                : "text-muted-foreground hover:text-foreground",
+            )}
+          >
+            <RiDownloadLine className="h-3.5 w-3.5" aria-hidden="true" />
+            <span className="tabular-nums">
+              {dueCount > 0 ? `Unload (${dueCount})` : "Unload"}
+            </span>
+          </button>
+        </div>
+
+        <span className="inline-flex items-center gap-1.5 text-sm text-muted-foreground">
+          {fleet.status === "IN_FLIGHT"
+            ? "In Flight"
+            : fleet.status === "CLAIMED"
+              ? "Claimed"
+              : "Unclaimed"}
+        </span>
+      </div>
 
       <div className="flex flex-wrap items-center gap-1.5">
         {fleet.status === "CLAIMED" && !isInFlight && (
