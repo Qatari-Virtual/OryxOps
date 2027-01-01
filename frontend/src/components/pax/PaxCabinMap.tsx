@@ -1,35 +1,30 @@
 import * as React from "react";
-import { RiBriefcase4Line, RiLockLine } from "@remixicon/react";
+import { RiBriefcase4Line, RiLockLine, RiRestTimeLine, RiRestaurantLine } from "@remixicon/react";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   countCabinSeats,
+  getRowColumns,
+  type CabinAmenityBlock,
   type CabinClass,
   type CabinLayoutConfig,
   type CabinZoneConfig,
 } from "@/config/cabinLayouts";
 import { cn } from "@/lib/utils";
-import { A21NLowerHull, A21NMainHull } from "./A21NHull";
+import { A21NLowerHull } from "./A21NHull";
 import { SeatIcon, type SeatVisualState } from "./SeatIcon";
 
 export interface PaxCabinMapProps {
   layout: CabinLayoutConfig;
   /** Boarded passenger counts keyed by cabin class. */
   boardedByCabin: Partial<Record<CabinClass, number>>;
-  /** Optional reputation-capped available seats per cabin (seats beyond this render as `unavailable`). */
+  /** Optional reputation-capped available seats per cabin (seats beyond render as `unavailable`). */
   availableByCabin?: Partial<Record<CabinClass, number>>;
   /** Controlled active tab (defaults to CABIN). */
   defaultTab?: "CABIN" | "BELLY";
   /** Optional compact title shown above the deck map. */
   heading?: string;
+  /** Max visual cabin height / compact mode toggle. */
   className?: string;
-}
-
-function renderHull(icao: string, deck: "MAIN" | "LOWER") {
-  if (icao.toUpperCase() === "A21N" || icao.toUpperCase() === "A321") {
-    return deck === "MAIN" ? <A21NMainHull /> : <A21NLowerHull />;
-  }
-  // Fallback for future airframes registered in CABIN_LAYOUTS before their hull TSX is added
-  return deck === "MAIN" ? <A21NMainHull /> : <A21NLowerHull />;
 }
 
 function buildZoneSeatStates(
@@ -46,25 +41,124 @@ function buildZoneSeatStates(
       : Math.max(maxBoarded, Math.min(zone.totalSeats, Math.round(availableCount)));
 
   for (const rowNum of zone.rows) {
-    const blocks = zone.rowOverrides?.[rowNum] ?? zone.pattern;
-    blocks.forEach((count, blockIdx) => {
-      for (let s = 0; s < count; s += 1) {
-        const key = `${rowNum}-${blockIdx}-${s}`;
+    const blocks = getRowColumns(zone, rowNum);
+    blocks.forEach((block, blockIdx) => {
+      block.forEach((letter, seatIdx) => {
+        if (!letter) return;
+        const key = `${rowNum}-${blockIdx}-${seatIdx}`;
         if (idx < maxBoarded) states.set(key, "occupied");
         else if (idx < maxAvailable) states.set(key, "empty");
         else states.set(key, "unavailable");
         idx += 1;
-      }
+      });
     });
   }
   return states;
 }
 
+function AmenityStrip({ items }: { items: CabinAmenityBlock[] }) {
+  return (
+    <div className="flex w-full items-center gap-1.5 px-6">
+      {items.map((item, idx) => (
+        <div
+          key={`${item.kind}-${idx}`}
+          style={{ flex: item.span ?? 1 }}
+          className={cn(
+            "flex h-7 items-center justify-center gap-1 rounded-md border text-[10px] font-semibold tracking-wide",
+            item.kind === "WC"
+              ? "border-sky-500/30 bg-sky-500/10 text-sky-700 dark:text-sky-300"
+              : "border-border bg-muted/70 text-muted-foreground",
+          )}
+        >
+          {item.kind === "WC" ? (
+            <RiRestTimeLine className="h-3 w-3" aria-hidden="true" />
+          ) : (
+            <RiRestaurantLine className="h-3 w-3" aria-hidden="true" />
+          )}
+          <span>{item.label}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function ExitRowBanner() {
+  return (
+    <div className="relative my-1.5 flex w-full items-center justify-between px-0.5">
+      <span className="inline-flex items-center gap-1 text-[9px] font-bold tracking-wider text-amber-600 dark:text-amber-400">
+        <span className="inline-block h-2.5 w-1 rounded-full bg-amber-500" aria-hidden="true" />
+        EXIT
+      </span>
+      <span className="mx-2 h-px flex-1 border-t border-dashed border-amber-500/40" aria-hidden="true" />
+      <span className="inline-flex items-center gap-1 text-[9px] font-bold tracking-wider text-amber-600 dark:text-amber-400">
+        EXIT
+        <span className="inline-block h-2.5 w-1 rounded-full bg-amber-500" aria-hidden="true" />
+      </span>
+    </div>
+  );
+}
+
+function FuselageNoseCap() {
+  return (
+    <svg
+      viewBox="0 0 280 98"
+      fill="none"
+      xmlns="http://www.w3.org/2000/svg"
+      className="block w-full select-none"
+      aria-hidden="true"
+    >
+      {/* Outer fuselage nose cone */}
+      <path
+        d="M 4 98 C 6 58, 52 24, 140 6 C 228 24, 274 58, 276 98"
+        fill="var(--card)"
+        stroke="var(--cargo-hull-stroke)"
+        strokeWidth="2.2"
+      />
+      {/* Cockpit windshield panes (Airbus 6-pane nose silhouette) */}
+      <g stroke="var(--cargo-hull-stroke)" strokeWidth="1.4" fill="var(--muted)">
+        <path d="M 103 44 L 137 37 L 137 50 L 106 54 Z" strokeLinejoin="round" />
+        <path d="M 177 44 L 143 37 L 143 50 L 174 54 Z" strokeLinejoin="round" />
+        <path d="M 79 56 L 98 46 L 102 55 L 84 65 Z" strokeLinejoin="round" />
+        <path d="M 201 56 L 182 46 L 178 55 L 196 65 Z" strokeLinejoin="round" />
+        <path d="M 62 72 L 75 59 L 81 67 L 70 79 Z" strokeLinejoin="round" />
+        <path d="M 218 72 L 205 59 L 199 67 L 210 79 Z" strokeLinejoin="round" />
+      </g>
+      {/* Subtle flight deck bulkhead line */}
+      <line x1="20" y1="90" x2="260" y2="90" stroke="var(--border)" strokeWidth="1.2" strokeDasharray="3 3" />
+    </svg>
+  );
+}
+
+function FuselageTailCap() {
+  return (
+    <svg
+      viewBox="0 0 280 76"
+      fill="none"
+      xmlns="http://www.w3.org/2000/svg"
+      className="block w-full select-none"
+      aria-hidden="true"
+    >
+      {/* Tapered aft fuselage cone */}
+      <path
+        d="M 4 0 C 8 28, 52 56, 118 70 L 162 70 C 228 56, 272 28, 276 0"
+        fill="var(--card)"
+        stroke="var(--cargo-hull-stroke)"
+        strokeWidth="2.2"
+      />
+      {/* Pressure bulkhead hint */}
+      <line x1="36" y1="22" x2="244" y2="22" stroke="var(--border)" strokeWidth="1.2" strokeDasharray="3 3" />
+      {/* APU cone line */}
+      <path d="M 122 69 L 140 74 L 158 69" stroke="var(--cargo-hull-stroke)" strokeWidth="1.4" />
+    </svg>
+  );
+}
+
 /**
  * Reusable, data-driven passenger cabin & belly hold map.
- * - Reads geometry and seat rules from `CabinLayoutConfig` (`cabinLayouts.ts`).
- * - Switches between **Cabin (Seats)** and **Lower Deck (Belly)** with underline tabs.
- * - Auto-locks lower-deck `BAG` slots from boarded passenger count.
+ * - **Cabin tab:** Vertical nose-UP seat map (matches airline seat maps & zero horizontal clipping on phones/desktop).
+ *   Dynamic fuselage walls expand cleanly to fit every row, aisle, exit door, galley, and lavatory.
+ * - **Lower Deck tab:** Horizontal nose-LEFT belly hold (`BF` / `BA`) reusing the exact ACAP hull SVG,
+ *   auto-locking `BAG` slots from boarded passenger count.
  */
 export function PaxCabinMap({
   layout,
@@ -91,14 +185,14 @@ export function PaxCabinMap({
       {heading && (
         <div className="flex flex-wrap items-baseline justify-between gap-2">
           <h3 className="text-sm font-bold text-foreground">{heading}</h3>
-          <span className="text-xs text-muted-foreground tabular-nums">
+          <span className="text-xs font-medium text-muted-foreground tabular-nums">
             {totalBoarded} / {totalSeats} pax seated
           </span>
         </div>
       )}
 
-      <Tabs defaultValue={defaultTab} className="w-full">
-        <TabsList variant="underline" className="w-full justify-start gap-4 border-b border-border">
+      <Tabs defaultValue={defaultTab} variant="underline" className="w-full">
+        <TabsList className="w-full">
           <TabsTrigger value="CABIN" className="tabular-nums">
             Cabin {totalBoarded}/{totalSeats}
           </TabsTrigger>
@@ -107,118 +201,210 @@ export function PaxCabinMap({
           </TabsTrigger>
         </TabsList>
 
-        <TabsContent value="CABIN" className="pt-3">
-          <div className="overflow-x-auto pb-2">
-            <div className="min-w-[920px] space-y-2">
-              {/* Scaled outer fuselage silhouette */}
-              <div
-                className="relative mx-auto w-full"
-                style={{ aspectRatio: layout.aspectRatio }}
-              >
-                {renderHull(layout.icao, "MAIN")}
+        {/* VERTICAL NOSE-UP SEAT MAP */}
+        <TabsContent value="CABIN" className="pt-4">
+          <div className="mx-auto w-full max-w-[330px]">
+            {/* Legend */}
+            <div className="mb-3 flex flex-wrap items-center justify-center gap-3 text-[11px] text-muted-foreground">
+              <span className="inline-flex items-center gap-1.5">
+                <SeatIcon seatType="economy" state="empty" sizeClass="h-4 w-4" />
+                Empty
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <SeatIcon seatType="economy" state="occupied" sizeClass="h-4 w-4" />
+                Seated
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="inline-block h-3 w-3 rounded-[2px] border border-border bg-card border-t-2 border-t-amber-500" aria-hidden="true" />
+                Extra legroom
+              </span>
+            </div>
 
-                {/* Horizontal seat grid positioned inside straight cylinder cabin zone */}
-                <div
-                  className="absolute z-10 flex items-center gap-2 overflow-hidden px-1"
-                  style={{ left: "13%", width: "68%", top: "24%", height: "52%" }}
-                >
-                  {layout.zones.map((zone, zoneIdx) => {
-                    const boarded = boardedByCabin[zone.cabin] ?? 0;
-                    const available = availableByCabin?.[zone.cabin];
-                    const stateMap = buildZoneSeatStates(zone, boarded, available);
-                    const seatSize =
-                      zone.seatType === "business-recliner" ? "h-[14px] w-[14px]" : "h-[11px] w-[11px]";
+            {/* Nose + Cockpit */}
+            <div className="mx-auto w-[280px]">
+              <FuselageNoseCap />
+            </div>
 
-                    return (
-                      <React.Fragment key={zone.cabin}>
-                        {zoneIdx > 0 && (
-                          <div
-                            aria-hidden="true"
-                            className="h-[82%] w-px shrink-0 bg-border"
-                          />
-                        )}
-                        <div
-                          data-testid={`cabin-zone-${zone.cabin}`}
-                          className="flex h-full items-center gap-[3px]"
-                        >
+            {/* Straight Fuselage Tube containing Amenities + Cabin Zones */}
+            <div
+              className="relative mx-auto w-[280px] border-x-[2.2px] bg-card py-2.5"
+              style={{ borderColor: "var(--cargo-hull-stroke)" }}
+            >
+              {/* Forward Galley / Lavatory */}
+              <AmenityStrip items={layout.frontAmenities} />
+
+              <div className="mt-2.5 space-y-3">
+                {layout.zones.map((zone, zoneIdx) => {
+                  const boarded = boardedByCabin[zone.cabin] ?? 0;
+                  const available = availableByCabin?.[zone.cabin];
+                  const stateMap = buildZoneSeatStates(zone, boarded, available);
+                  const seatSize =
+                    zone.seatType === "business-recliner" ? "h-9 w-9" : "h-[30px] w-[28px]";
+                  const midAmenity = layout.midAmenities?.[zoneIdx];
+
+                  return (
+                    <React.Fragment key={zone.cabin}>
+                      {midAmenity && (
+                        <div className="my-2.5 border-y border-border/60 py-2">
+                          <AmenityStrip items={midAmenity} />
+                        </div>
+                      )}
+
+                      <div data-testid={`cabin-zone-${zone.cabin}`} className="space-y-1">
+                        {/* Zone Header */}
+                        <div className="flex items-center justify-between px-4 text-[10px]">
+                          <span className="font-bold uppercase tracking-wider text-foreground">
+                            {zone.label}
+                          </span>
+                          <span className="tabular-nums text-muted-foreground">
+                            {Math.min(zone.totalSeats, Math.round(boarded))}/{zone.totalSeats} · {zone.pitchInches}&quot;
+                          </span>
+                        </div>
+
+                        {/* Column Letter Headers */}
+                        <div className="flex items-center justify-between px-1.5 text-[9.5px] font-semibold text-muted-foreground">
+                          <span className="w-4" aria-hidden="true" />
+                          <div className="flex flex-1 items-center justify-between px-1">
+                            {zone.columns.map((block, bIdx) => (
+                              <div key={bIdx} className="flex items-center gap-1">
+                                {block.map((letter) => (
+                                  <span
+                                    key={letter}
+                                    className={cn(
+                                      "text-center",
+                                      zone.seatType === "business-recliner" ? "w-9" : "w-[28px]",
+                                    )}
+                                  >
+                                    {letter}
+                                  </span>
+                                ))}
+                              </div>
+                            ))}
+                          </div>
+                          <span className="w-4" aria-hidden="true" />
+                        </div>
+
+                        {/* Seat Rows */}
+                        <div className="space-y-1.5 px-1.5">
                           {zone.rows.map((rowNum) => {
-                            const blocks = zone.rowOverrides?.[rowNum] ?? zone.pattern;
-                            const hasBreak = zone.breakBeforeRows?.includes(rowNum);
+                            const blocks = getRowColumns(zone, rowNum);
+                            const isExitBefore = zone.exitBeforeRows?.includes(rowNum);
+                            const isExtraLegroom = zone.extraLegroomRows?.includes(rowNum);
+                            const rightAmenity = zone.rowRightAmenity?.[rowNum];
 
                             return (
                               <React.Fragment key={rowNum}>
-                                {hasBreak && (
-                                  <div
-                                    aria-hidden="true"
-                                    className="mx-1 h-[76%] w-[2px] shrink-0 rounded-full bg-border"
-                                  />
-                                )}
+                                {isExitBefore && <ExitRowBanner />}
                                 <div
-                                  className="flex h-full flex-col justify-between py-[2px]"
-                                  title={`Row ${rowNum} (${zone.label})`}
+                                  className={cn(
+                                    "flex items-center justify-between",
+                                    isExtraLegroom && "pt-1.5",
+                                  )}
                                 >
-                                  {blocks.map((count, blockIdx) => (
-                                    <div key={blockIdx} className="flex flex-col gap-[1.5px]">
-                                      {Array.from({ length: count }).map((_, s) => {
-                                        const key = `${rowNum}-${blockIdx}-${s}`;
-                                        const seatState = stateMap.get(key) ?? "empty";
+                                  {/* Left Row Number */}
+                                  <span className="w-4 text-right text-[9.5px] font-semibold text-muted-foreground tabular-nums">
+                                    {rowNum}
+                                  </span>
+
+                                  {/* Seat Blocks */}
+                                  <div className="flex flex-1 items-center justify-between px-1">
+                                    {blocks.map((block, blockIdx) => {
+                                      // Optional small galley block replacing empty starboard half of row (e.g. A21N row 41)
+                                      if (
+                                        blockIdx === blocks.length - 1 &&
+                                        rightAmenity &&
+                                        block.every((l) => !l)
+                                      ) {
                                         return (
-                                          <SeatIcon
-                                            key={key}
-                                            seatType={zone.seatType}
-                                            state={seatState}
-                                            sizeClass={seatSize}
-                                            label={`Row ${rowNum} ${zone.label} seat (${seatState})`}
-                                            className="rounded-[2px] ring-[0.5px]"
-                                          />
+                                          <div
+                                            key={blockIdx}
+                                            className="flex h-[30px] w-[92px] items-center justify-center gap-1 rounded-md border border-border bg-muted/70 text-[9.5px] font-semibold text-muted-foreground"
+                                          >
+                                            {rightAmenity === "WC" ? (
+                                              <RiRestTimeLine className="h-3 w-3" aria-hidden="true" />
+                                            ) : (
+                                              <RiRestaurantLine className="h-3 w-3" aria-hidden="true" />
+                                            )}
+                                            <span>{rightAmenity === "WC" ? "WC" : "G"}</span>
+                                          </div>
                                         );
-                                      })}
-                                    </div>
-                                  ))}
+                                      }
+
+                                      return (
+                                        <div key={blockIdx} className="flex items-center gap-1">
+                                          {block.map((letter, seatIdx) => {
+                                            if (!letter) {
+                                              return (
+                                                <span
+                                                  key={`empty-${blockIdx}-${seatIdx}`}
+                                                  aria-hidden="true"
+                                                  className={cn("inline-block shrink-0", seatSize)}
+                                                />
+                                              );
+                                            }
+                                            const key = `${rowNum}-${blockIdx}-${seatIdx}`;
+                                            const seatState = stateMap.get(key) ?? "empty";
+                                            return (
+                                              <SeatIcon
+                                                key={key}
+                                                seatType={zone.seatType}
+                                                state={seatState}
+                                                seatLetter={letter}
+                                                extraLegroom={isExtraLegroom}
+                                                sizeClass={seatSize}
+                                                label={`Row ${rowNum}${letter} (${zone.label}, ${seatState})`}
+                                              />
+                                            );
+                                          })}
+                                        </div>
+                                      );
+                                    })}
+                                  </div>
+
+                                  {/* Right Row Number */}
+                                  <span className="w-4 text-left text-[9.5px] font-semibold text-muted-foreground tabular-nums">
+                                    {rowNum}
+                                  </span>
                                 </div>
                               </React.Fragment>
                             );
                           })}
                         </div>
-                      </React.Fragment>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {/* Concise legend (no clutter) */}
-              <div className="flex flex-wrap items-center gap-4 text-xs text-muted-foreground">
-                {layout.zones.map((z) => {
-                  const b = Math.max(0, Math.min(z.totalSeats, Math.round(boardedByCabin[z.cabin] ?? 0)));
-                  return (
-                    <span key={z.cabin} className="tabular-nums">
-                      <span className="font-semibold text-foreground">{z.label}:</span> {b}/{z.totalSeats} ({z.pitchInches}&quot; pitch)
-                    </span>
+                      </div>
+                    </React.Fragment>
                   );
                 })}
-                <span className="ml-auto flex items-center gap-3">
-                  <span className="inline-flex items-center gap-1.5">
-                    <SeatIcon seatType="economy" state="empty" sizeClass="h-3.5 w-3.5" />
-                    Empty
-                  </span>
-                  <span className="inline-flex items-center gap-1.5">
-                    <SeatIcon seatType="economy" state="occupied" sizeClass="h-3.5 w-3.5" />
-                    Seated
-                  </span>
-                </span>
+              </div>
+
+              {/* Aft Exit Doors + Galleys / Lavatories */}
+              <div className="mt-3 px-1.5">
+                <ExitRowBanner />
+              </div>
+              <div className="mt-2">
+                <AmenityStrip items={layout.aftAmenities} />
               </div>
             </div>
+
+            {/* Tail Cone */}
+            <div className="mx-auto w-[280px]">
+              <FuselageTailCap />
+            </div>
+
+            <p className="mt-2 text-center text-[11px] text-muted-foreground">
+              {layout.variantNote}
+            </p>
           </div>
         </TabsContent>
 
-        <TabsContent value="BELLY" className="pt-3">
+        {/* HORIZONTAL LOWER DECK BELLY HOLD */}
+        <TabsContent value="BELLY" className="pt-4">
           <div className="overflow-x-auto pb-2">
-            <div className="min-w-[820px] space-y-2">
+            <div className="min-w-[680px] space-y-2">
               <div
                 className="relative mx-auto w-full"
                 style={{ aspectRatio: layout.aspectRatio }}
               >
-                {renderHull(layout.icao, "LOWER")}
+                <A21NLowerHull />
 
                 {/* Forward Hold (BF) slots */}
                 <div
@@ -301,7 +487,7 @@ export function PaxCabinMap({
               <div className="flex flex-wrap items-center gap-4 text-xs text-muted-foreground tabular-nums">
                 <span className="inline-flex items-center gap-1.5 text-amber-700 dark:text-amber-400">
                   <RiBriefcase4Line className="h-3.5 w-3.5" aria-hidden="true" />
-                  {bagSlotsLocked} BAG locked ({totalBoarded * layout.belly.bagWeightPerPaxKg} kg)
+                  {bagSlotsLocked} BAG locked ({(totalBoarded * layout.belly.bagWeightPerPaxKg).toLocaleString("en-US")} kg)
                 </span>
                 <span>{openBellySlots} open for ANY cargo pallets</span>
               </div>

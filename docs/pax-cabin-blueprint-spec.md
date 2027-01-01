@@ -10,12 +10,14 @@
 
 Establish **one repeatable, data-driven template** for rendering passenger aircraft cabins (seats + occupied passenger state) and lower-deck belly holds (`BF` / `BA` with locked `BAG` + open `ANY` cargo slots), so adding new aircraft requires **zero new React UI components**.
 
-- **Built in this phase (reference implementation):**
-  - Reusable **seat & passenger micro-SVG library** (`frontend/public/airframes/seats/`) covering every seat type in Qatar Airways's fleet.
+- **Built in this phase (reference implementations):**
+  - Reusable **nose-UP seat & passenger micro-SVG library** (`frontend/public/airframes/seats/`) covering every seat type in Qatar Airways's fleet.
   - **Airbus A321neo-ACF (`A21N`)** CAD hull SVGs extracted from `aca32101-jul-2026.pdf` (p. 74 top-down outline; p. 109 `5 FWD + 5 AFT` belly holds).
-  - **Qatar Airways `12J / 165Y` (`177`-seat)** cabin layout config (rows `1–3` Business `2-2` recliner + rows `8–36` Economy `3-3` standard, matching the Qatar Airways A321 seat map PDF).
-  - Reusable `<PaxCabinMap />` component (`frontend/src/components/pax/PaxCabinMap.tsx`).
-  - **Executive-only Test UI** at **`/admin/pax-lab`** (`frontend/src/pages/admin/PaxCabinLab.tsx`) allowing Executives to inspect every seat SVG (empty vs. with pax seated) and interactively test `A21N` cabin boarding + belly `BAG` locking.
+  - **Vertical nose-UP `<PaxCabinMap />`** (`frontend/src/components/pax/PaxCabinMap.tsx`) matching airline seat map ergonomics (zero horizontal scroll or clipping on phones or desktop), with dynamic cockpit/wall/tail fuselage shell, row numbers, seat letters, exit markers, galleys, and lavatories — plus the horizontal **Lower Deck Belly Hold** tab (`BF 5 + BA 5`).
+  - **Two verified Qatar Airways layouts in `cabinLayouts.ts`:**
+    - **`A21N` (`236Y` All-Economy):** Ex-AirAsia A321neo-ACF Mirus Hawk LR slimline (`3-3`, rows `1–41`, row `13` skipped, extra legroom on `1, 19–20, 30`, row `41` = `41B/41C` beside aft galley).
+    - **`A321` (`12J / 165Y = 177`):** Classic two-class A321-200 (`12` Business recliners rows `1–3` `2-2` + `165` Economy rows `8–36` skipping row `13`, row `12` `[2,2]` and row `25` `[2,3]`).
+  - **Executive-only Test UI** at **`/admin/pax-lab`** (`frontend/src/pages/admin/PaxCabinLab.tsx`) with aircraft switcher (`A21N · 236Y` | `A321 · 12J/165Y`), all 6 seat micro-SVGs (Empty / With Pax / Capped), and side-by-side **Without Pax vs. With Pax** comparison.
 - **Deferred for team coders:**
   - Remaining passenger airframes: `A320`, `A319`, `A332`, `A333`, `A359`, `A35K`, `B788`, `B789`, `B77W`, `B77L`, `A388` (Main + Upper deck).
 

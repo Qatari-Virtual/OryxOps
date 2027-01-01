@@ -1,13 +1,13 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 28 32" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" data-seat-type="business-flatbed">
-  <!-- Privacy shell -->
-  <path d="M 3 12 C 3 5, 7 2.5, 14 2.5 C 21 2.5, 25 5, 25 12 L 25 27.5 C 25 28.6, 24.1 29.5, 23 29.5 L 5 29.5 C 3.9 29.5, 3 28.6, 3 27.5 Z" fill="currentColor" fill-opacity="0.06"/>
-  <!-- Contoured headrest -->
-  <rect x="6.5" y="4.8" width="15" height="5" rx="2.2" fill="currentColor" fill-opacity="0.18"/>
+  <!-- Privacy shell (facing UP) -->
+  <path d="M 3 4.5 C 3 3.4, 3.9 2.5, 5 2.5 L 23 2.5 C 24.1 2.5, 25 3.4, 25 4.5 L 25 20 C 25 27, 21 29.5, 14 29.5 C 7 29.5, 3 27, 3 20 Z" fill="currentColor" fill-opacity="0.06"/>
+  <!-- Foot ottoman at top -->
+  <line x1="7.5" y1="8.8" x2="20.5" y2="8.8" stroke-dasharray="2 1.5" stroke-opacity="0.45"/>
   <!-- Flatbed cushion -->
-  <rect x="6.5" y="10.5" width="15" height="17" rx="2"/>
+  <rect x="6.5" y="4.5" width="15" height="17" rx="2"/>
   <!-- Side console dividers -->
-  <line x1="6.5" y1="14" x2="3.2" y2="14" stroke-opacity="0.4"/>
-  <line x1="21.5" y1="14" x2="24.8" y2="14" stroke-opacity="0.4"/>
-  <!-- Foot ottoman line -->
-  <line x1="7.5" y1="22.8" x2="20.5" y2="22.8" stroke-dasharray="2 1.5" stroke-opacity="0.5"/>
+  <line x1="6.5" y1="18" x2="3.2" y2="18" stroke-opacity="0.4"/>
+  <line x1="21.5" y1="18" x2="24.8" y2="18" stroke-opacity="0.4"/>
+  <!-- Contoured headrest at bottom -->
+  <rect x="6.5" y="22.2" width="15" height="5" rx="2.2" fill="currentColor" fill-opacity="0.24"/>
 </svg>

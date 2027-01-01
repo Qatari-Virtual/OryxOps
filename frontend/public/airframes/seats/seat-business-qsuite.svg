@@ -1,12 +1,12 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 34 34" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" data-seat-type="business-qsuite">
-  <!-- Enclosed Qsuite door walls -->
+  <!-- Enclosed Qsuite door walls (facing UP) -->
   <path d="M 3 6 C 3 4.1, 4.6 2.5, 6.5 2.5 L 27.5 2.5 C 29.4 2.5, 31 4.1, 31 6 L 31 28 C 31 29.9, 29.4 31.5, 27.5 31.5 L 6.5 31.5 C 4.6 31.5, 3 29.9, 3 28 Z" fill="currentColor" fill-opacity="0.06"/>
   <!-- Sliding door gap indicator -->
-  <line x1="2.8" y1="12" x2="2.8" y2="21" stroke-width="2.6" stroke-opacity="0.35"/>
+  <line x1="31.2" y1="13" x2="31.2" y2="22" stroke-width="2.6" stroke-opacity="0.35"/>
   <!-- Side storage console -->
-  <rect x="23" y="5.5" width="5.5" height="23" rx="1.2" fill="currentColor" fill-opacity="0.1"/>
-  <!-- Wide suite seat + ottoman -->
-  <rect x="6" y="5.5" width="14.5" height="5" rx="2" fill="currentColor" fill-opacity="0.22"/>
-  <rect x="6" y="11.2" width="14.5" height="12.2" rx="2"/>
-  <rect x="6.5" y="24.5" width="13.5" height="4.2" rx="1.2" fill="currentColor" fill-opacity="0.12"/>
+  <rect x="5.5" y="5.5" width="5.5" height="23" rx="1.2" fill="currentColor" fill-opacity="0.1"/>
+  <!-- Ottoman at front (top) + wide suite seat + backrest at bottom -->
+  <rect x="14" y="5.3" width="13.5" height="4.2" rx="1.2" fill="currentColor" fill-opacity="0.12"/>
+  <rect x="13.5" y="10.6" width="14.5" height="12.2" rx="2"/>
+  <rect x="13.5" y="23.5" width="14.5" height="5" rx="2" fill="currentColor" fill-opacity="0.24"/>
 </svg>

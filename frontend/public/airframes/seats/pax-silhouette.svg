@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" data-icon="pax-silhouette">
-  <!-- Top-down seated passenger shoulders & head -->
-  <circle cx="12" cy="8.2" r="3.4"/>
-  <path d="M 5.6 17.8 C 5.6 14.3, 8.3 12.2, 12 12.2 C 15.7 12.2, 18.4 14.3, 18.4 17.8 C 18.4 18.7, 17.7 19.4, 16.8 19.4 L 7.2 19.4 C 6.3 19.4, 5.6 18.7, 5.6 17.8 Z"/>
+  <!-- Top-down seated passenger icon -->
+  <circle cx="12" cy="7.6" r="3.6"/>
+  <path d="M 5 18.2 C 5 14.3, 8 12, 12 12 C 16 12, 19 14.3, 19 18.2 C 19 19.2, 18.2 20, 17.2 20 L 6.8 20 C 5.8 20, 5 19.2, 5 18.2 Z"/>
 </svg>
