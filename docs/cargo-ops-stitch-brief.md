@@ -16,7 +16,7 @@
 - **Typography:**
   - UI Sans: `system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif`
   - Aviation Data / IDs / Timestamps / ICAO / Weights / FPM: **`font-mono` with `tabular-nums`**
-  - Accent Airport City Name (hero route cards): **`Playball` (`--font-artistic`)**
+  - Accent Airport City Name (hero route cards): **`El Messiri` (`--font-artistic`)**
 - **Themes:** Must support **both** Light Mode (`#fdf8f9`) and Dark Mode (`#0d0e12`).
 - **Elevation:** Soft hairline borders (`1px`), `rounded-xl` / `rounded-2xl`, subtle backdrop blur — avoid heavy generic drop shadows.
 

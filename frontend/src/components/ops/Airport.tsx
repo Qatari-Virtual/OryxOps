@@ -47,7 +47,7 @@ export function Airport({
   const width = compact ? "" : "max-w-[6.5rem] sm:max-w-none md:max-w-44";
   const codeText = compact ? "text-lg sm:text-2xl" : "text-2xl sm:text-3xl";
   const long = (city?.length ?? 0) > 10;
-  const cityText = compact ? "text-base leading-tight sm:text-xl sm:leading-none" : `mt-1 leading-tight ${long ? "text-lg sm:text-2xl" : "text-2xl"}`;
+  const cityText = compact ? "text-base leading-tight sm:text-lg sm:leading-tight" : `mt-1 leading-tight ${long ? "text-lg sm:text-2xl" : "text-2xl"}`;
 
   return (
     <div className={`min-w-0 ${width} ${arrival ? "justify-self-end text-right" : ""}`}>
