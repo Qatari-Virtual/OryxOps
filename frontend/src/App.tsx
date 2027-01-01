@@ -11,6 +11,7 @@ import { useOnline } from "./hooks/useOnline";
 import Layout from "./components/layout/Layout";
 import OfflineScreen from "./components/OfflineScreen";
 import Dashboard from "./pages/Dashboard";
+import MyStatistics from "./pages/MyStatistics";
 import Groups from "./pages/Groups";
 import GroupDetail from "./pages/GroupDetail";
 import RouteDatabase from "./pages/RouteDatabase";
@@ -219,6 +220,7 @@ export default function App() {
           <Route path="/live-fleet" element={<PilotAccessRoute><LiveFleet /></PilotAccessRoute>} />
           <Route path="/tracker" element={<PilotAccessRoute><Suspense fallback={null}><FleetTracker /></Suspense></PilotAccessRoute>} />
           <Route path="/fleet/:id" element={<PilotAccessRoute><AircraftDetail /></PilotAccessRoute>} />
+          <Route path="/statistics" element={<PilotAccessRoute><MyStatistics /></PilotAccessRoute>} />
           <Route path="/route-database" element={<PilotAccessRoute><RouteDatabase /></PilotAccessRoute>} />
           <Route path="/transfers" element={<PilotAccessRoute><Transfers /></PilotAccessRoute>} />
           <Route path="/handbook" element={<Handbook />} />

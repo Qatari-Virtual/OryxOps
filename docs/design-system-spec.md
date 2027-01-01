@@ -457,6 +457,7 @@ The authenticated shell exposes only the MVP pilot views plus one staff route (`
 | My Scheduled Flights | `/` | `RiFlightTakeoffLine` | Pilots with portal access |
 | Available Fleet | `/fleet` | `RiPlaneLine` | Pilots with portal access |
 | Live Fleet | `/live-fleet` | `RiGlobalLine` | Pilots with portal access |
+| My Statistics | `/statistics` | `RiBarChartBoxLine` | Pilots with portal access; last of the pilot group |
 | Cargo Map | `/cargo/map` | `RiEarthLine` | Pilots with portal access |
 | Guard Console | `/admin/track` | `RiShieldCheckLine` | Staff (`is_admin` or `is_executive`) |
 

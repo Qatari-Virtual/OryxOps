@@ -9,6 +9,7 @@ import {
   RiGridLine,
   RiTrophyLine,
   RiBarChart2Line,
+  RiBarChartBoxLine,
   RiFlightTakeoffLine,
   RiGlobalLine,
   RiMap2Line,
@@ -43,6 +44,7 @@ const pilotNavItems: NavItem[] = [
   { path: "/fleet", label: "Available Fleet", icon: RiPlaneLine },
   { path: "/live-fleet", label: "Live Fleet", icon: RiGlobalLine },
   { path: "/tracker", label: "Fleet Tracker", icon: RiMap2Line },
+  { path: "/statistics", label: "My Statistics", icon: RiBarChartBoxLine },
 ];
 
 const cargoNavItems: NavItem[] = [
