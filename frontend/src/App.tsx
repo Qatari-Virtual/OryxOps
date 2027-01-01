@@ -248,8 +248,8 @@ export default function App() {
           <Route path="/cargo/dispatch/:fleetId" element={<CargoDispatchRedirect />} />
           <Route path="/cargo/flights/:manifestId" element={<PilotAccessRoute><CargoFlightCenter /></PilotAccessRoute>} />
           <Route path="/cargo/admin" element={<CargoAdminRoute><CargoAdmin /></CargoAdminRoute>} />
-          <Route path="/vip" element={<PilotAccessRoute><VipBoard /></PilotAccessRoute>} />
-          <Route path="/vip/assignments/:assignmentId" element={<PilotAccessRoute><VipAssignmentCenter /></PilotAccessRoute>} />
+          <Route path="/vip" element={<VipAdminRoute><VipBoard /></VipAdminRoute>} />
+          <Route path="/vip/assignments/:assignmentId" element={<VipAdminRoute><VipAssignmentCenter /></VipAdminRoute>} />
           <Route path="/vip/admin" element={<VipAdminRoute><VipAdmin /></VipAdminRoute>} />
           {/* Old links, such as the removed /calendar, land on the home page */}
           <Route path="*" element={<Navigate to="/" replace />} />

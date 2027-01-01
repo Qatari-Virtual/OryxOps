@@ -155,15 +155,15 @@ function SidebarContent({ user, theme, navLabel, collapsed = false }: SidebarCon
             {isStaff && <NavLinks items={cargoAdminNavItems} collapsed={collapsed} />}
           </div>
         )}
-        {(hasPilotAccess || canManageVipAdmin) && (
+        {canManageVipAdmin && (
           <div className="pt-3 mt-3 border-t border-border space-y-1">
             {!collapsed && (
               <p className="px-3 pb-1 text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
                 VIP
               </p>
             )}
-            {hasPilotAccess && <NavLinks items={vipNavItems} collapsed={collapsed} />}
-            {canManageVipAdmin && <NavLinks items={vipAdminNavItems} collapsed={collapsed} />}
+            <NavLinks items={vipNavItems} collapsed={collapsed} />
+            <NavLinks items={vipAdminNavItems} collapsed={collapsed} />
           </div>
         )}
         {isStaff && (

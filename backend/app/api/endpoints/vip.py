@@ -21,7 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.fleet_ops import get_oryxgate_client
 from app.core.cargo_database import get_cargo_db
 from app.core.database import get_db
-from app.core.dependencies import get_current_pilot, get_current_vip_admin
+from app.core.dependencies import get_current_vip_admin
 from app.models.vip_models import (
     VipAircraftProfile,
     VipAssignment,
@@ -86,7 +86,7 @@ def _serialize_assignment(row: VipAssignment) -> VipAssignmentOut:
 @router.get("/board", response_model=VipBoardOut)
 async def get_vip_board(
     division: VipDivision | None = Query(default=None),
-    user: Any = Depends(get_current_pilot),
+    user: Any = Depends(get_current_vip_admin),
     db: AsyncSession = Depends(get_cargo_db),
     core_db: AsyncSession = Depends(get_db),
 ):
@@ -132,7 +132,7 @@ async def get_vip_board(
 async def claim_contract(
     contract_id: int,
     payload: VipClaimRequest,
-    user: Any = Depends(get_current_pilot),
+    user: Any = Depends(get_current_vip_admin),
     db: AsyncSession = Depends(get_cargo_db),
     core_db: AsyncSession = Depends(get_db),
 ):
@@ -154,7 +154,7 @@ async def claim_contract(
 @router.get("/assignments/{assignment_id}", response_model=VipAssignmentOut)
 async def get_assignment(
     assignment_id: int,
-    user: Any = Depends(get_current_pilot),
+    user: Any = Depends(get_current_vip_admin),
     db: AsyncSession = Depends(get_cargo_db),
 ):
     row = await vip_service.get_assignment_by_id(db, assignment_id)
@@ -167,7 +167,7 @@ async def get_assignment(
 async def add_fuel_stop(
     assignment_id: int,
     payload: VipFuelStopAddRequest,
-    user: Any = Depends(get_current_pilot),
+    user: Any = Depends(get_current_vip_admin),
     db: AsyncSession = Depends(get_cargo_db),
 ):
     try:
@@ -187,7 +187,7 @@ async def add_fuel_stop(
 async def remove_fuel_stop(
     assignment_id: int,
     leg_id: int,
-    user: Any = Depends(get_current_pilot),
+    user: Any = Depends(get_current_vip_admin),
     db: AsyncSession = Depends(get_cargo_db),
 ):
     try:
@@ -205,7 +205,7 @@ async def remove_fuel_stop(
 @router.post("/assignments/{assignment_id}/depart", response_model=VipAssignmentOut)
 async def depart_assignment(
     assignment_id: int,
-    user: Any = Depends(get_current_pilot),
+    user: Any = Depends(get_current_vip_admin),
     db: AsyncSession = Depends(get_cargo_db),
     oryxgate: OryxGateClient | None = Depends(get_oryxgate_client),
 ):
@@ -224,7 +224,7 @@ async def depart_assignment(
 @router.get("/assignments/{assignment_id}/briefing.pdf")
 async def download_briefing_pdf(
     assignment_id: int,
-    user: Any = Depends(get_current_pilot),
+    user: Any = Depends(get_current_vip_admin),
     db: AsyncSession = Depends(get_cargo_db),
 ):
     row = await vip_service.get_assignment_by_id(db, assignment_id)
@@ -242,7 +242,7 @@ async def download_briefing_pdf(
 @router.post("/assignments/{assignment_id}/cancel", response_model=VipAssignmentOut)
 async def cancel_assignment(
     assignment_id: int,
-    user: Any = Depends(get_current_pilot),
+    user: Any = Depends(get_current_vip_admin),
     db: AsyncSession = Depends(get_cargo_db),
 ):
     try:
@@ -260,7 +260,7 @@ async def cancel_assignment(
 async def get_pirep_suggestion(
     assignment_id: int,
     leg_id: int = Query(...),
-    user: Any = Depends(get_current_pilot),
+    user: Any = Depends(get_current_vip_admin),
     db: AsyncSession = Depends(get_cargo_db),
     oryxgate: OryxGateClient | None = Depends(get_oryxgate_client),
 ):
@@ -280,7 +280,7 @@ async def get_pirep_suggestion(
 async def submit_pirep(
     assignment_id: int,
     payload: VipPirepSubmitRequest,
-    user: Any = Depends(get_current_pilot),
+    user: Any = Depends(get_current_vip_admin),
     db: AsyncSession = Depends(get_cargo_db),
     core_db: AsyncSession = Depends(get_db),
     oryxgate: OryxGateClient | None = Depends(get_oryxgate_client),
@@ -306,7 +306,7 @@ async def submit_pirep(
 @router.post("/assignments/{assignment_id}/sync", response_model=VipAssignmentOut)
 async def sync_pirep(
     assignment_id: int,
-    user: Any = Depends(get_current_pilot),
+    user: Any = Depends(get_current_vip_admin),
     db: AsyncSession = Depends(get_cargo_db),
     core_db: AsyncSession = Depends(get_db),
 ):
@@ -323,7 +323,7 @@ async def sync_pirep(
 async def submit_feedback(
     assignment_id: int,
     payload: VipFeedbackCreate,
-    user: Any = Depends(get_current_pilot),
+    user: Any = Depends(get_current_vip_admin),
     db: AsyncSession = Depends(get_cargo_db),
 ):
     try:
