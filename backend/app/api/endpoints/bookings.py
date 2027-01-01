@@ -7,6 +7,7 @@ from sqlalchemy.orm import selectinload
 
 logger = logging.getLogger(__name__)
 
+from app.api.fleet_ops import get_oryxgate_client
 from app.core.database import get_db
 from app.core.dependencies import get_current_pilot, get_current_staff
 from app.models.live_models import (
@@ -29,7 +30,9 @@ from app.services.booking_service import (
     reconcile_all_payouts,
     rebook_delayed,
 )
+from app.services.guards import release_expired_claims
 from app.services.if_tracking_service import get_flight_progress
+from app.services.oryxgate import OryxGateClient
 from app.services.pilot_utils import get_pilot_avatar
 
 router = APIRouter(prefix="/bookings", tags=["bookings"])
@@ -118,9 +121,11 @@ async def list_bookings(
     group_id: int | None = Query(None),
     schedule_ids: str | None = Query(None),
     db: AsyncSession = Depends(get_db),
+    oryxgate: OryxGateClient = Depends(get_oryxgate_client),
 ):
     # Reconcile payouts globally for all pilots
     await reconcile_all_payouts(db)
+    await release_expired_claims(db, oryxgate)
 
     bookings = await get_bookings(db, pilot_id, schedule_id, status, group_id)
 
@@ -128,7 +133,7 @@ async def list_bookings(
         ids = [int(x) for x in schedule_ids.split(",") if x.strip()]
         bookings = [b for b in bookings if b.schedule_id in ids]
 
-    deadlines = await get_takeoff_deadlines(db, bookings)
+    deadlines = await get_takeoff_deadlines(oryxgate, bookings)
     items = [map_booking_to_out(b) for b in bookings]
     for item in items:
         if item.id in deadlines:
@@ -195,7 +200,9 @@ async def dispatch_booking_route(
     booking_id: int,
     db: AsyncSession = Depends(get_db),
     pilot: Pilot = Depends(get_current_pilot),
+    oryxgate: OryxGateClient = Depends(get_oryxgate_client),
 ):
+    await release_expired_claims(db, oryxgate, booking_id=booking_id)
     booking = await dispatch_booking(db, booking_id, pilot.id)
     if not booking:
         raise HTTPException(status_code=400, detail="Cannot dispatch flight or not authorized")

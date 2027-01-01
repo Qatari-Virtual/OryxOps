@@ -16,7 +16,6 @@ from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
-from app.models.guard_alert import GroundTakeoffMonitorState
 from app.models.live_models import (
     Aircraft,
     LiveAircraft,
@@ -25,14 +24,11 @@ from app.models.live_models import (
     Pilot,
 )
 from app.schemas.telemetry import ClaimAircraftData
-from app.services.assignment import (
-    _is_active_booking,
-    close_takeoff_monitors,
-    schedules_for_claim,
-)
+from app.services.assignment import schedules_for_claim
 from app.services.booking_limit import check_booking_limit, lock_claims
 from app.services.booking_service import AIRCRAFT_JSON_MAPPING
 from app.services.efb_service import calculate_flight_direction
+from app.services.guards import _is_active_booking, release_expired_claims, takeoff_deadline
 from app.services.oryxgate import (
     OryxGateClient,
     OryxGateConflictError,
@@ -219,8 +215,9 @@ async def _load_schedules(
 def _check_booking_window(first: LiveFlightSchedule, now: datetime) -> None:
     """Refuse a flight too far ahead: it would be released before it departs.
 
-    The deadline counts from the booking, here and in Oryxie's takeoff window monitor, which
-    also covers 1-leg bookings. The aircraft would also stay locked for every flight before it.
+    OryxGate's timer starts with the booking and has two limits, 6 hours at a hub and 12
+    elsewhere. The setting is the shorter one, so the window is safe at both. The aircraft would
+    also stay locked for every flight before it.
     """
     window_hours = settings.takeoff_deadline_hours - TAKEOFF_MARGIN_HOURS
     if first.scheduled_departure > now + timedelta(hours=window_hours):
@@ -413,38 +410,6 @@ async def _undo_in_oryxgate(
         logger.exception("Could not restore %s in OryxGate after a failed booking", aircraft_ref)
 
 
-async def _store_takeoff_deadline(
-    db: AsyncSession,
-    ac: LiveAircraft,
-    claim: ClaimAircraftData,
-    schedule: LiveFlightSchedule,
-    callsign: str,
-    pilot_if_user_id: str,
-    now: datetime,
-    limit_hours: int,
-) -> None:
-    """Upsert the monitor row read by ``enforce_takeoff_deadline_guard``."""
-    await db.merge(
-        GroundTakeoffMonitorState(
-            schedule_id=schedule.if_schedule_id or str(schedule.id),
-            aircraft_id=claim.aircraft_id,
-            registration=ac.registration,
-            callsign=callsign,
-            origin_icao=schedule.departure,
-            destination_icao=schedule.arrival,
-            parked_icao=ac.current_airport,
-            crew_json=json.dumps([pilot_if_user_id]),
-            assigned_since=now,
-            takeoff_limit_hours=limit_hours,
-            warning_sent=False,
-            warning_sent_at=None,
-            unassigned=False,
-            unassigned_at=None,
-            updated_at=now,
-        )
-    )
-
-
 async def create_schedule_booking(
     db: AsyncSession,
     oryxgate: OryxGateClient,
@@ -454,7 +419,8 @@ async def create_schedule_booking(
     """Book 1 or 2 consecutive staff schedules and claim their aircraft in OryxGate.
 
     The aircraft must be free or already claimed by this pilot. In that case the new booking
-    replaces the one made by the claim. Schedules are never created or moved here.
+    replaces the one made by the claim. Schedules are never created or moved here. The claim
+    also starts the takeoff timer in OryxGate.
     """
     if not 1 <= len(schedule_ids) <= MAX_LEGS:
         raise _error(status.HTTP_400_BAD_REQUEST, f"Select 1 or {MAX_LEGS} consecutive schedules")
@@ -467,10 +433,15 @@ async def create_schedule_booking(
 
     aircraft_ref = ""
     previous_schedule_id: str | None = None
-    # DATETIME columns have no fractional seconds, so drop them before deriving the deadline.
+    # DATETIME columns have no fractional seconds.
     now = datetime.now(timezone.utc).replace(tzinfo=None, microsecond=0)
-    limit_hours = settings.takeoff_deadline_hours
-    deadline = now + timedelta(hours=limit_hours) if len(schedule_ids) == 2 else None
+
+    wanted = await db.execute(
+        select(LiveFlightSchedule.aircraft_id).where(LiveFlightSchedule.id == schedule_ids[0])
+    )
+    await release_expired_claims(
+        db, oryxgate, pilot_id=pilot.id, aircraft_id=wanted.scalar_one_or_none()
+    )
 
     try:
         await lock_claims(db, pilot.id)
@@ -551,11 +522,6 @@ async def create_schedule_booking(
             # OryxGate reused the aircraft's active schedule, which now belongs to this leg.
             old_schedule.if_schedule_id = None
         first.if_schedule_id = first.if_schedule_id or claim.schedule_id
-        await close_takeoff_monitors(db, ac, now)
-        if deadline is not None:
-            await _store_takeoff_deadline(
-                db, ac, claim, first, callsign, pilot_if_user_id, now, limit_hours
-            )
         await db.commit()
     except Exception:
         # The upstream claim exists but the booking does not.
@@ -569,6 +535,7 @@ async def create_schedule_booking(
         )
         raise
 
+    deadline = await takeoff_deadline(oryxgate, claim.schedule_id)
     logger.info(
         "AUDIT booking_created aircraft_id=%s pilot_id=%s booking_ids=%s takeoff_deadline_at=%s",
         ac.id,

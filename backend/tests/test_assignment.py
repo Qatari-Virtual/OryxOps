@@ -50,6 +50,10 @@ class _FakeResult:
     def scalar_one_or_none(self):
         return self._items[0] if self._items else None
 
+    def all(self):
+        """Column rows, which only the check for expired claims reads (test_takeoff_guard.py)."""
+        return []
+
 
 class InMemoryAssignmentStore:
     """Thread/async-safe in-memory DB state simulating atomic row locking."""

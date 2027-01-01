@@ -22,14 +22,14 @@ type Filter = "all" | ConsoleAlert["type"];
 const FILTERS: Record<Filter, string> = {
   all: "All Alerts",
   stopped_at_tod: "Stopped at TOD",
-  takeoff_deadline_expired: "2-Leg Takeoff Expiry",
+  takeoff_deadline_expired: "Takeoff Expiry",
 };
 
-/** From the timestamp, so a cached alert does not restart its countdown. */
+/** From the timestamp, so a cached alert does not restart its countdown. Null without one. */
 const secondsLeft = (alert: ConsoleAlert) =>
   alert.escalatesAt
     ? Math.max(0, Math.floor((Date.parse(alert.escalatesAt) - Date.now()) / 1000))
-    : alert.secondsRemaining;
+    : null;
 
 function cooldownLeft(...remindedAt: (string | null | undefined)[]): number {
   const latest = Math.max(0, ...remindedAt.map((time) => (time ? Date.parse(time) : 0)));
@@ -85,7 +85,8 @@ export default function LiveTracker() {
 
   const alerts = (guards.data ?? [])
     .filter((alert): alert is ConsoleAlert => alert.type !== "idle_parked")
-    .sort((a, b) => secondsLeft(a) - secondsLeft(b) || a.registration.localeCompare(b.registration));
+    // Stopped flights have no countdown and need someone now, so they come first.
+    .sort((a, b) => (secondsLeft(a) ?? -1) - (secondsLeft(b) ?? -1) || a.registration.localeCompare(b.registration));
   const matching = (key: Filter) => alerts.filter((alert) => key === "all" || alert.type === key);
   const shown = matching(filter);
 

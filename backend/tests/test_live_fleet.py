@@ -12,6 +12,7 @@ from app.services.pilot_utils import ifc_avatar_url
 from app.api.fleet_ops import get_oryxgate_client, router as fleet_ops_router
 from app.core.database import get_db
 from app.core.dependencies import get_current_pilot
+from app.schemas.monitors import MonitorData, MonitorsData
 from app.schemas.telemetry import (
     ActiveScheduleData,
     FleetSchedulesData,
@@ -78,18 +79,23 @@ def schedule(schedule_id, registration, origin, destination, sequence, crew=()):
     )
 
 
-def monitor(schedule_id, registration, assigned_since, hours=6):
-    return SimpleNamespace(
+def monitor(schedule_id, registration, started, hours=6):
+    return MonitorData(
         schedule_id=schedule_id,
+        monitor_type="takeoff",
+        lifecycle="monitoring",
         registration=registration,
-        assigned_since=assigned_since,
-        takeoff_limit_hours=hours,
-        unassigned=False,
+        timer_started_at=started,
+        limit_hours=hours,
     )
 
 
-def get_live(live, *, schedules=(), stopped=(), db=None):
+def get_live(live, *, schedules=(), stopped=(), monitors=(), db=None):
+    async def get_monitors(lifecycle, limit):
+        return MonitorsData(monitors=[m for m in monitors if m.lifecycle == lifecycle])
+
     gate = SimpleNamespace(
+        get_monitors=get_monitors,
         get_live_fleet=AsyncMock(return_value=LiveFleetData(aircraft=list(live))),
         get_stopped_fleet=AsyncMock(return_value=StoppedFleetData(stopped_aircraft=list(stopped))),
         get_fleet_schedules=AsyncMock(return_value=FleetSchedulesData(schedules=list(schedules))),
@@ -327,25 +333,23 @@ class LiveFleetTests(unittest.TestCase):
     def test_claim_that_has_not_taken_off_has_its_deadline(self):
         claimed = NOW - timedelta(hours=4)
         parked = NOW - timedelta(hours=2)
-        db = FakeAsyncDB(GroundTakeoffMonitorState=[monitor("QR183", "A7ALA", claimed)])
+        monitors = [monitor("QR183", "A7ALA", claimed)]
         flights = [schedule("QR183", "A7-ALA", "OTHH", "LOWW", 1, crew=["a"])]
 
         item = by_registration(
             get_live(
                 [aircraft("A7-ALA", on_ground_since=f"{parked.isoformat()}Z")],
                 schedules=flights,
-                db=db,
+                monitors=monitors,
             )[0]
         )["A7-ALA"]
 
         self.assertEqual(item["claimed_since"], f"{claimed.isoformat()}Z")
-        # As Oryxie counts it: the window cannot start before the aircraft parked.
-        self.assertEqual(item["takeoff_deadline_at"], f"{(parked + timedelta(hours=6)).isoformat()}Z")
+        # As OryxGate enforces it, whenever the aircraft parked.
+        self.assertEqual(item["takeoff_deadline_at"], f"{(claimed + timedelta(hours=6)).isoformat()}Z")
 
     def test_no_claim_time_without_a_crew_or_in_the_air(self):
-        db = FakeAsyncDB(
-            GroundTakeoffMonitorState=[monitor("QR183", "A7-ALA", NOW), monitor("QR1", "A7-OUT", NOW)]
-        )
+        monitors = [monitor("QR183", "A7-ALA", NOW), monitor("QR1", "A7-OUT", NOW)]
         flights = [
             schedule("QR183", "A7-ALA", "OTHH", "LOWW", 1),
             schedule("QR1", "A7-OUT", "OTHH", "LOWW", 1, crew=["a"]),
@@ -355,7 +359,7 @@ class LiveFleetTests(unittest.TestCase):
             get_live(
                 [aircraft("A7-ALA"), aircraft("A7-OUT", on_ground=False)],
                 schedules=flights,
-                db=db,
+                monitors=monitors,
             )[0]
         )
 

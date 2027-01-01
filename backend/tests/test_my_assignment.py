@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import unittest
-from datetime import datetime
+from datetime import datetime, timezone
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -12,8 +12,8 @@ from app.api.fleet_ops import get_oryxgate_client, router
 from app.core.database import get_db
 from app.core.dependencies import get_current_pilot
 from app.services.my_assignment import _airports
-from app.models.guard_alert import GroundTakeoffMonitorState
 from app.models.live_models import Aircraft, Route
+from app.schemas.monitors import MonitorData, MonitorsData
 from app.schemas.telemetry import FleetSchedulesData, LiveFleetData, PilotFlightsData, StoppedFleetData
 from app.services.oryxgate import OryxGateError, OryxGateTimeoutError
 
@@ -42,8 +42,11 @@ class FakeDB:
 
 
 class MyAssignmentTests(unittest.TestCase):
-    def get(self, schedules=(), *, ifuserid=ME, error=None, fleet=(), rows=None, flights=(), flights_error=None, stopped=(), stopped_error=None):
+    def get(self, schedules=(), *, ifuserid=ME, error=None, fleet=(), rows=None, flights=(), flights_error=None, stopped=(), stopped_error=None, monitors=(), monitors_error=None):
         self.client = AsyncMock()
+        self.client.get_monitors.side_effect = monitors_error or (
+            lambda lifecycle, limit: MonitorsData(monitors=[m for m in monitors if m.lifecycle == lifecycle])
+        )
         if error:
             self.client.get_fleet_schedules.side_effect = error
         else:
@@ -150,20 +153,24 @@ class MyAssignmentTests(unittest.TestCase):
         self.assertIsNone(body["legs"][0]["duration_seconds"])
         self.assertIsNone(body["legs"][0]["destination_city"])
 
-    def test_two_legs_carry_the_takeoff_deadline(self):
-        rows = {
-            GroundTakeoffMonitorState: [
-                SimpleNamespace(assigned_since=datetime(2027, 1, 15, 8), takeoff_limit_hours=6)
-            ]
-        }
+    def test_assignments_carry_the_takeoff_deadline(self):
+        def timer(schedule_id, hour, **extra):
+            started = datetime(2027, 1, 15, hour, tzinfo=timezone.utc)
+            values = {"monitor_type": "takeoff", "lifecycle": "monitoring", "limit_hours": 6}
+            return MonitorData(schedule_id=schedule_id, timer_started_at=started, **{**values, **extra})
+
         two = [schedule("1", "OTHH", "EGLL"), schedule("2", "EGLL", "OTHH")]
 
-        body = self.get(two, rows=rows).json()["assignments"][0]
-        self.assertEqual(body["takeoff_deadline_at"], "2027-01-15T14:00:00Z")
+        def deadline(schedules, **kwargs):
+            return self.get(schedules, **kwargs).json()["assignments"][0]["takeoff_deadline_at"]
 
-        one = self.get(two[:1], rows=rows).json()["assignments"][0]
-        self.assertIsNone(one["takeoff_deadline_at"])
-        self.assertIsNone(self.get(two).json()["assignments"][0]["takeoff_deadline_at"])
+        timers = [timer("2", 9), timer("1", 8, lifecycle="warned"), timer("other", 1)]
+        self.assertEqual(deadline(two, monitors=timers), "2027-01-15T14:00:00Z")
+        self.assertEqual(deadline(two[:1], monitors=timers), "2027-01-15T14:00:00Z")
+        self.assertIsNone(deadline(two))
+        self.assertIsNone(deadline(two, monitors=[timer("1", 8, monitor_type="stopped")]))
+        self.assertIsNone(deadline(two, monitors=[timer("1", 8, limit_hours=None)]))
+        self.assertIsNone(deadline(two, monitors_error=OryxGateError("down")))
 
     def test_marks_the_stopped_leg_whether_or_not_the_track_was_read(self):
         two = [schedule("1", "OTHH", "EGLL"), schedule("2", "EGLL", "OTHH")]

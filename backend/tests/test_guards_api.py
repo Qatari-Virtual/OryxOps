@@ -1,7 +1,8 @@
+"""Staff guard alerts, read from and written to OryxGate's monitors (TASK-6.8, OPS-3)."""
+
 from __future__ import annotations
 
 import asyncio
-import json
 import unittest
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
@@ -10,349 +11,245 @@ from unittest.mock import AsyncMock, patch
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from app.api.guards import get_oryxgate_client, router as guards_router
+from app.api.fleet_ops import get_oryxgate_client
+from app.api.guards import remind_guard_pilot, router as guards_router
 from app.core.database import get_db
 from app.core.dependencies import get_current_pilot
-from app.models.guard_alert import GroundTakeoffMonitorState, StoppedFlightIncident
 from app.models.live_models import LiveAircraft, LiveFlightBooking, LiveFlightSchedule, Pilot
-from app.schemas.telemetry import ReleaseAircraftData
+from app.schemas.monitors import MonitorData, MonitorsData
+from app.schemas.telemetry import FleetSchedulesData
+from app.services.oryxgate import OryxGateError, OryxGateNotFoundError, OryxGateTimeoutError
+
+NOW = datetime.now(timezone.utc).replace(microsecond=0)
+WEBHOOK = "app.api.guards.send_fleet_log_webhook"
+REMIND = "/api/v1/guards/tod:sched-tod/remind"
+RELEASE = "/api/v1/guards/tod:sched-tod/force-release"
 
 
-class _FakeScalars:
-    def __init__(self, items):
-        self._items = items
-
-    def all(self):
-        return list(self._items)
-
-
-class _FakeResult:
-    def __init__(self, items=None, *, rowcount: int = 1):
-        self._items = items or []
-        self.rowcount = rowcount
-
-    def scalars(self):
-        return _FakeScalars(self._items)
-
-    def scalar_one_or_none(self):
-        return self._items[0] if self._items else None
-
-
-class FakeGuardsApiDB:
-    def __init__(
-        self,
-        *,
-        incidents=None,
-        monitors=None,
-        aircraft=None,
-        pilots=None,
-        schedules=None,
-        bookings=None,
-        staff_roles=None,
-        permissions=None,
-    ):
-        self.incidents = incidents or []
-        self.monitors = monitors or []
-        self.aircraft = aircraft or []
-        self.pilots = pilots or []
-        self.schedules = schedules or []
-        self.bookings = bookings or []
-        self.staff_roles = staff_roles or []
-        self.permissions = permissions or []
-        self.committed = False
-        self._lock = asyncio.Lock()
+class FakeDB:
+    def __init__(self, **tables):
+        self.tables = tables
+        self.commit = AsyncMock()
 
     async def execute(self, statement):
-        sql = str(statement)
-        if sql.startswith("UPDATE if_stopped_flight_incidents"):
-            params = statement.compile().params
-            sched_id = params.get("schedule_id_1")
-            new_ts = params.get("eta_warning_last_attempt_at")
-            new_sent = params.get("eta_warning_sent")
-            cutoff = params.get("eta_warning_last_attempt_at_1")
-            async with self._lock:
-                for inc in self.incidents:
-                    if inc.schedule_id == sched_id:
-                        if cutoff is not None and inc.eta_warning_last_attempt_at is not None:
-                            if inc.eta_warning_last_attempt_at > cutoff:
-                                return _FakeResult(rowcount=0)
-                        inc.eta_warning_last_attempt_at = new_ts
-                        inc.eta_warning_sent = new_sent
-                        return _FakeResult(rowcount=1)
-                return _FakeResult(rowcount=0)
-        if sql.startswith("UPDATE if_ground_takeoff_monitor_state"):
-            params = statement.compile().params
-            sched_id = params.get("schedule_id_1")
-            new_ts = params.get("warning_sent_at")
-            new_sent = params.get("warning_sent")
-            cutoff = params.get("warning_sent_at_1")
-            async with self._lock:
-                for mon in self.monitors:
-                    if mon.schedule_id == sched_id:
-                        if cutoff is not None and mon.warning_sent_at is not None:
-                            if mon.warning_sent_at > cutoff:
-                                return _FakeResult(rowcount=0)
-                        mon.warning_sent_at = new_ts
-                        mon.warning_sent = new_sent
-                        return _FakeResult(rowcount=1)
-                return _FakeResult(rowcount=0)
-        if "FROM if_stopped_flight_incidents" in sql:
-            return _FakeResult(self.incidents)
-        if "FROM if_ground_takeoff_monitor_state" in sql:
-            return _FakeResult(self.monitors)
-        if "FROM live_aircraft" in sql:
-            return _FakeResult(self.aircraft)
-        if "FROM pilots" in sql:
-            return _FakeResult(self.pilots)
-        if "FROM live_flight_schedule" in sql:
-            return _FakeResult(self.schedules)
-        if "FROM live_flight_bookings" in sql:
-            return _FakeResult(self.bookings)
-        if "FROM staff_roles" in sql:
-            return _FakeResult(self.staff_roles)
-        if "FROM permissions" in sql:
-            return _FakeResult(self.permissions)
-        return _FakeResult([])
-
-    async def commit(self):
-        self.committed = True
+        items = self.tables.get(statement.column_descriptions[0]["entity"].__name__, [])
+        return SimpleNamespace(
+            scalars=lambda: SimpleNamespace(all=lambda: list(items)),
+            scalar_one_or_none=lambda: next(iter(items), None),
+        )
 
 
-def _make_app(mock_client, db: FakeGuardsApiDB, *, pilot: Pilot) -> FastAPI:
-    app = FastAPI()
-    app.include_router(guards_router, prefix="/api")
-    app.dependency_overrides[get_current_pilot] = lambda: pilot
+class FakeGate:
+    def __init__(self, *monitors):
+        self.monitors = {m.schedule_id: m for m in monitors}
+        self.release_monitor = AsyncMock()
+        self.get_fleet_schedules = AsyncMock(
+            return_value=FleetSchedulesData.model_validate(
+                {
+                    "schedules": [
+                        {
+                            "id": "sched-tod",
+                            "callsign": "QR701",
+                            "origin_icao": "OTHH",
+                            "destination_icao": "KJFK",
+                            "crew": [{"user_id": "if-user-7"}],
+                        },
+                        {"id": "sched-to", "callsign": "QR1", "crew": [{"user_id": "if-user-9"}]},
+                    ]
+                }
+            )
+        )
 
-    async def _override_client():
-        yield mock_client
+    async def get_monitors(self, lifecycle, limit):
+        return MonitorsData(monitors=[m for m in self.monitors.values() if m.lifecycle == lifecycle])
 
-    async def _override_db():
-        yield db
+    async def get_monitor(self, schedule_id):
+        if schedule_id not in self.monitors:
+            raise OryxGateNotFoundError("No such monitor")
+        return self.monitors[schedule_id]
 
-    app.dependency_overrides[get_oryxgate_client] = _override_client
-    app.dependency_overrides[get_db] = _override_db
-    return app
+    async def ack_monitor(self, schedule_id, payload):
+        self.monitors[schedule_id].warning_sent_at = payload.warning_sent_at
+
+
+def _stopped(**extra):
+    values = {
+        "schedule_id": "sched-tod",
+        "monitor_type": "stopped",
+        "aircraft_id": "if-bab",
+        "registration": "A7-BAB",
+        "lifecycle": "warned",
+        "timer_started_at": NOW - timedelta(minutes=18),
+    }
+    return MonitorData(**{**values, **extra})
+
+
+def _takeoff(**extra):
+    values = {
+        "schedule_id": "sched-to",
+        "monitor_type": "takeoff",
+        "aircraft_id": "if-apa",
+        "registration": "A7-APA",
+        "lifecycle": "monitoring",
+        "timer_started_at": NOW - timedelta(hours=4),
+        "parked_icao": "OTHH",
+        "limit_hours": 6,
+    }
+    return MonitorData(**{**values, **extra})
 
 
 class GuardsApiTests(unittest.TestCase):
-    def test_get_guard_alerts_returns_active_alerts_with_countdowns(self):
-        now = datetime.now(timezone.utc)
-        inc = StoppedFlightIncident(
-            schedule_id="sched-tod-1",
-            aircraft_id="if-bab",
-            registration="A7-BAB",
-            callsign="QR701",
-            origin_icao="OTHH",
-            destination_icao="KJFK",
-            original_crew_json=json.dumps(["if-user-7"]),
-            stopped_since=(now - timedelta(minutes=18)).replace(tzinfo=None),
-            lifecycle="StoppedAlert",
+    def setUp(self):
+        self.pilot = Pilot(id=7, callsign="QRV007", ifuserid="if-user-7", discordid="111")
+        self.aircraft = LiveAircraft(
+            id=1, aircraft_type_id=1, registration="A7-BAB", if_aircraft_id="if-bab", current_pilot_id=7
         )
-        mon = GroundTakeoffMonitorState(
-            schedule_id="sched-to-1",
-            aircraft_id="if-apa",
-            registration="A7-APA",
-            callsign="QR001",
-            origin_icao="OTHH",
-            destination_icao="EGLL",
-            parked_icao="OTHH",
-            crew_json=json.dumps(["if-user-9"]),
-            assigned_since=(now - timedelta(hours=7)).replace(tzinfo=None),
-            takeoff_limit_hours=6,
-            unassigned=False,
+        self.booking = LiveFlightBooking(id=10, schedule_id=100, departure_pilot_id=7, status="booked")
+        self.db = FakeDB(
+            Pilot=[self.pilot, Pilot(id=9, callsign="QRV009", ifuserid="IF-USER-9", discordid="222")],
+            LiveAircraft=[self.aircraft],
+            LiveFlightSchedule=[LiveFlightSchedule(id=100, aircraft_id=1)],
+            LiveFlightBooking=[self.booking],
         )
-        pilots = [
-            Pilot(id=7, callsign="QRV007", ifuserid="if-user-7", discordid="111"),
-            Pilot(id=9, callsign="QRV009", ifuserid="if-user-9", discordid="222"),
-        ]
-        aircraft = [
-            LiveAircraft(id=1, aircraft_type_id=1, registration="A7-BAB", if_aircraft_id="if-bab", current_pilot_id=7),
-            LiveAircraft(id=2, aircraft_type_id=1, registration="A7-APA", if_aircraft_id="if-apa", current_pilot_id=9),
-        ]
-        db = FakeGuardsApiDB(incidents=[inc], monitors=[mon], aircraft=aircraft, pilots=pilots)
-        client = TestClient(_make_app(AsyncMock(), db, pilot=pilots[0]))
+        self.gate = FakeGate(_stopped(), _takeoff())
 
-        res = client.get("/api/v1/guards/alerts")
-        self.assertEqual(res.status_code, 200)
-        body = res.json()
-        self.assertEqual(body["count"], 2)
+    def client(self, pilot=None):
+        app = FastAPI()
+        app.include_router(guards_router, prefix="/api")
+        app.dependency_overrides[get_current_pilot] = lambda: pilot or self.pilot
+        app.dependency_overrides[get_oryxgate_client] = lambda: self.gate
+        app.dependency_overrides[get_db] = lambda: self.db
+        return TestClient(app)
 
-        by_type = {a["alert_type"]: a for a in body["alerts"]}
-        self.assertIn("stopped_at_tod", by_type)
-        self.assertEqual(by_type["stopped_at_tod"]["registration"], "A7-BAB")
-        self.assertEqual(by_type["stopped_at_tod"]["pilot_callsign"], "QRV007")
-        self.assertIsNotNone(by_type["stopped_at_tod"]["escalates_at"])
+    def alerts(self):
+        res = self.client().get("/api/v1/guards/alerts")
+        self.assertEqual(res.status_code, 200, res.text)
+        self.assertEqual(res.json()["count"], len(res.json()["alerts"]))
+        return {a["alert_type"]: a for a in res.json()["alerts"]}
 
-        self.assertIn("takeoff_deadline_expired", by_type)
-        self.assertEqual(by_type["takeoff_deadline_expired"]["registration"], "A7-APA")
-        self.assertEqual(by_type["takeoff_deadline_expired"]["pilot_callsign"], "QRV009")
+    def test_alerts_come_from_oryxgates_open_monitors(self):
+        alerts = self.alerts()
 
-    def test_remind_enforces_10_minute_cooldown_and_returns_429(self):
-        now = datetime.now(timezone.utc)
-        inc = StoppedFlightIncident(
-            schedule_id="sched-tod-1",
-            aircraft_id="if-bab",
-            registration="A7-BAB",
-            callsign="QR701",
-            origin_icao="OTHH",
-            destination_icao="KJFK",
-            original_crew_json=json.dumps(["if-user-7"]),
-            stopped_since=(now - timedelta(minutes=18)).replace(tzinfo=None),
-            lifecycle="StoppedAlert",
-            eta_warning_last_attempt_at=None,
+        stopped = alerts["stopped_at_tod"]
+        self.assertEqual(
+            (stopped["alert_id"], stopped["registration"], stopped["pilot_id"], stopped["pilot_callsign"]),
+            ("tod:sched-tod", "A7-BAB", 7, "QRV007"),
         )
-        pilot = Pilot(id=7, callsign="QRV007", ifuserid="if-user-7", discordid="111")
-        ac = LiveAircraft(id=1, aircraft_type_id=1, registration="A7-BAB", if_aircraft_id="if-bab", current_pilot_id=7)
-        db = FakeGuardsApiDB(incidents=[inc], aircraft=[ac], pilots=[pilot])
-        client = TestClient(_make_app(AsyncMock(), db, pilot=pilot))
+        self.assertIsNone(stopped["escalates_at"])
 
-        with patch("app.api.guards.send_fleet_log_webhook", new=AsyncMock(return_value=True)) as webhook_mock:
-            first = client.post("/api/v1/guards/tod:sched-tod-1/remind")
-            self.assertEqual(first.status_code, 200)
-            self.assertTrue(first.json()["sent"])
-            webhook_mock.assert_awaited_once()
+        takeoff = alerts["takeoff_deadline_expired"]
+        self.assertEqual((takeoff["alert_id"], takeoff["pilot_callsign"]), ("takeoff:sched-to", "QRV009"))
+        self.assertEqual(datetime.fromisoformat(takeoff["escalates_at"]), NOW + timedelta(hours=2))
+        self.assertTrue(7100 < takeoff["seconds_remaining"] <= 7200)
 
-            second = client.post("/api/v1/guards/tod:sched-tod-1/remind")
-            self.assertEqual(second.status_code, 429)
-            webhook_mock.assert_awaited_once()
+    def test_closed_monitors_are_not_alerts(self):
+        self.gate = FakeGate(_stopped(lifecycle="claimed"), _takeoff(lifecycle="unassigned"))
+        self.assertEqual(self.alerts(), {})
+        self.gate.get_fleet_schedules.assert_not_awaited()
 
-    def test_remind_resets_cooldown_and_returns_502_when_webhook_fails(self):
-        now = datetime.now(timezone.utc)
-        inc = StoppedFlightIncident(
-            schedule_id="sched-tod-1",
-            aircraft_id="if-bab",
-            registration="A7-BAB",
-            callsign="QR701",
-            origin_icao="OTHH",
-            destination_icao="KJFK",
-            original_crew_json=json.dumps(["if-user-7"]),
-            stopped_since=(now - timedelta(minutes=18)).replace(tzinfo=None),
-            lifecycle="StoppedAlert",
-            eta_warning_last_attempt_at=None,
-        )
-        pilot = Pilot(id=7, callsign="QRV007", ifuserid="if-user-7", discordid="111")
-        ac = LiveAircraft(id=1, aircraft_type_id=1, registration="A7-BAB", if_aircraft_id="if-bab", current_pilot_id=7)
-        db = FakeGuardsApiDB(incidents=[inc], aircraft=[ac], pilots=[pilot])
-        client = TestClient(_make_app(AsyncMock(), db, pilot=pilot))
+    def test_alerts_survive_a_failed_crew_lookup(self):
+        self.gate.get_fleet_schedules.side_effect = OryxGateError("down")
+        alerts = self.alerts()
+        self.assertEqual(alerts["stopped_at_tod"]["pilot_callsign"], "QRV007")
+        self.assertIsNone(alerts["takeoff_deadline_expired"]["pilot_callsign"])
 
-        with patch("app.api.guards.send_fleet_log_webhook", new=AsyncMock(return_value=False)):
-            res_fail = client.post("/api/v1/guards/tod:sched-tod-1/remind")
-            self.assertEqual(res_fail.status_code, 502)
-            self.assertIsNone(inc.eta_warning_last_attempt_at)
+    def test_the_pilot_of_an_ended_claim_has_no_say_in_the_next_flight(self):
+        # Pilot 7 still holds our claim, but OryxGate gave the flight to pilot 9.
+        self.gate.get_fleet_schedules.return_value.schedules[0].crew[0].user_id = "if-user-9"
+        self.assertEqual(self.alerts()["stopped_at_tod"]["pilot_callsign"], "QRV009")
+        with patch(WEBHOOK, AsyncMock(return_value=True)) as webhook:
+            self.assertEqual(self.client().post(REMIND).status_code, 200)
+        self.assertIn("222", webhook.await_args.args[1])
+        self.db.tables.update(StaffRole=[], Permission=[])
+        self.assertEqual(self.client().post(RELEASE).status_code, 403)
+        self.gate.release_monitor.assert_not_awaited()
 
-        with patch("app.api.guards.send_fleet_log_webhook", new=AsyncMock(return_value=True)):
-            res_ok = client.post("/api/v1/guards/tod:sched-tod-1/remind")
-            self.assertEqual(res_ok.status_code, 200)
-            self.assertIsNotNone(inc.eta_warning_last_attempt_at)
+        self.gate.get_fleet_schedules.return_value.schedules[0].crew = []
+        self.assertIsNone(self.alerts()["stopped_at_tod"]["pilot_callsign"])
 
-    def test_concurrent_remind_only_sends_once(self):
-        now = datetime.now(timezone.utc)
-        inc = StoppedFlightIncident(
-            schedule_id="sched-tod-1",
-            aircraft_id="if-bab",
-            registration="A7-BAB",
-            callsign="QR701",
-            origin_icao="OTHH",
-            destination_icao="KJFK",
-            original_crew_json=json.dumps(["if-user-7"]),
-            stopped_since=(now - timedelta(minutes=18)).replace(tzinfo=None),
-            lifecycle="StoppedAlert",
-            eta_warning_last_attempt_at=None,
-        )
-        pilot = Pilot(id=7, callsign="QRV007", ifuserid="if-user-7", discordid="111")
-        ac = LiveAircraft(id=1, aircraft_type_id=1, registration="A7-BAB", if_aircraft_id="if-bab", current_pilot_id=7)
-        db = FakeGuardsApiDB(incidents=[inc], aircraft=[ac], pilots=[pilot])
+    def test_our_claim_counts_when_oryxgate_cannot_name_the_crew(self):
+        self.gate.get_fleet_schedules.side_effect = OryxGateError("down")
+        self.assertEqual(self.client().post(RELEASE).status_code, 200)
 
-        async def _slow_webhook(*args, **kwargs):
+    def test_gateway_failures(self):
+        for error, code in ((OryxGateError("down"), 502), (OryxGateTimeoutError("slow"), 504)):
+            self.gate.get_monitors = AsyncMock(side_effect=error)
+            self.assertEqual(self.client().get("/api/v1/guards/alerts").status_code, code)
+            self.gate.get_monitor = AsyncMock(side_effect=error)
+            self.assertEqual(self.client().post(REMIND).status_code, code)
+            self.assertEqual(self.client().post(RELEASE).status_code, code)
+
+    def test_unknown_closed_or_mismatched_alert_is_404(self):
+        for alert_id in ("tod:nope", "tod:sched-to"):
+            self.assertEqual(self.client().post(f"/api/v1/guards/{alert_id}/remind").status_code, 404)
+        self.gate = FakeGate(_stopped(lifecycle="resolved"))
+        self.assertEqual(self.client().post(REMIND).status_code, 404)
+
+    def test_remind_tells_oryxgate_and_waits_ten_minutes(self):
+        with patch(WEBHOOK, AsyncMock(return_value=True)) as webhook:
+            self.assertEqual(self.client().post(REMIND).status_code, 200)
+            message = webhook.await_args.args[1]
+            self.assertIn("A7-BAB (QR701)", message)
+            self.assertIn("OTHH -> KJFK", message)
+            self.assertIn("111", message)
+            self.assertIsNotNone(self.alerts()["stopped_at_tod"]["last_reminded_at"])
+
+            self.assertEqual(self.client().post(REMIND).status_code, 429)
+            webhook.assert_awaited_once()
+
+            self.gate.monitors["sched-tod"].warning_sent_at = NOW - timedelta(minutes=11)
+            self.assertEqual(self.client().post(REMIND).status_code, 200)
+
+    def test_failed_reminder_starts_no_cooldown(self):
+        with patch(WEBHOOK, AsyncMock(return_value=False)):
+            self.assertEqual(self.client().post(REMIND).status_code, 502)
+        self.assertIsNone(self.gate.monitors["sched-tod"].warning_sent_at)
+
+    def test_reminder_counts_as_sent_when_oryxgate_cannot_store_it(self):
+        self.gate.ack_monitor = AsyncMock(side_effect=OryxGateError("down"))
+        with patch(WEBHOOK, AsyncMock(return_value=True)):
+            self.assertEqual(self.client().post(REMIND).status_code, 200)
+
+    def test_concurrent_reminders_send_one(self):
+        async def slow_webhook(*_):
             await asyncio.sleep(0.05)
             return True
 
-        async def _run():
-            from app.api.guards import remind_guard_pilot
+        async def run():
+            calls = [
+                remind_guard_pilot("tod:sched-tod", _pilot=self.pilot, db=self.db, oryxgate=self.gate)
+                for _ in range(2)
+            ]
+            return await asyncio.gather(*calls, return_exceptions=True)
 
-            return await asyncio.gather(
-                remind_guard_pilot("tod:sched-tod-1", _pilot=pilot, db=db),
-                remind_guard_pilot("tod:sched-tod-1", _pilot=pilot, db=db),
-                return_exceptions=True,
-            )
+        with patch(WEBHOOK, AsyncMock(side_effect=slow_webhook)) as webhook:
+            results = asyncio.run(run())
+        self.assertEqual([getattr(r, "status_code", 200) for r in results], [200, 429])
+        webhook.assert_awaited_once()
 
-        with patch("app.api.guards.send_fleet_log_webhook", new=AsyncMock(side_effect=_slow_webhook)) as webhook_mock:
-            results = asyncio.run(_run())
+    def test_only_staff_or_the_pilot_can_force_release(self):
+        stranger = Pilot(id=99, callsign="QRV099", ifuserid="if-user-99")
+        self.assertEqual(self.client(stranger).post(RELEASE).status_code, 403)
+        self.gate.release_monitor.assert_not_awaited()
+        self.assertEqual(self.aircraft.current_pilot_id, 7)
 
-        successes = [r for r in results if not isinstance(r, Exception)]
-        errors = [r for r in results if isinstance(r, Exception)]
-        self.assertEqual(len(successes), 1)
-        self.assertEqual(len(errors), 1)
-        self.assertEqual(getattr(errors[0], "status_code", None), 429)
-        webhook_mock.assert_awaited_once()
+        res = self.client(Pilot(id=1, callsign="QRV001", ifuserid="if-user-1")).post(RELEASE)
+        self.assertEqual((res.status_code, res.json()["status"]), (200, "AVAILABLE"))
+        self.gate.release_monitor.assert_awaited_once_with("sched-tod", reason="force_release")
+        self.assertIsNone(self.aircraft.current_pilot_id)
+        self.assertEqual(self.booking.status, "released")
+        self.db.commit.assert_awaited()
 
-    def test_force_release_rejects_unauthorized_403_and_frees_for_valid_callers(self):
-        now = datetime.now(timezone.utc)
-        inc = StoppedFlightIncident(
-            schedule_id="sched-tod-1",
-            aircraft_id="if-bab",
-            registration="A7-BAB",
-            callsign="QR701",
-            origin_icao="OTHH",
-            destination_icao="KJFK",
-            original_crew_json=json.dumps(["if-user-7"]),
-            stopped_since=(now - timedelta(minutes=20)).replace(tzinfo=None),
-            lifecycle="StoppedAlert",
-        )
-        assigned_pilot = Pilot(id=7, callsign="QRV007", ifuserid="if-user-7")
-        other_pilot = Pilot(id=99, callsign="QRV099", ifuserid="if-user-99")
-        staff_pilot = Pilot(id=1, callsign="QRV001", ifuserid="if-user-1")
+    def test_force_release_clears_our_claim_when_oryxgate_already_did(self):
+        self.gate.release_monitor.side_effect = OryxGateNotFoundError("gone")
+        self.assertEqual(self.client().post(RELEASE).status_code, 200)
+        self.assertEqual(self.booking.status, "released")
 
-        ac = LiveAircraft(id=1, aircraft_type_id=1, registration="A7-BAB", if_aircraft_id="if-bab", current_pilot_id=7)
-        sched = LiveFlightSchedule(
-            id=100,
-            aircraft_id=1,
-            departure="OTHH",
-            arrival="KJFK",
-            scheduled_departure=now,
-            scheduled_arrival=now + timedelta(hours=14),
-            created_by=7,
-            week_start=now.date(),
-        )
-        booking = LiveFlightBooking(id=10, schedule_id=100, departure_pilot_id=7, status="dispatched")
+    def test_failed_force_release_keeps_our_claim(self):
+        self.gate.release_monitor.side_effect = OryxGateError("down")
+        self.assertEqual(self.client().post(RELEASE).status_code, 502)
+        self.assertEqual((self.aircraft.current_pilot_id, self.booking.status), (7, "booked"))
 
-        mock_gate = AsyncMock()
-        mock_gate.release_aircraft.return_value = ReleaseAircraftData(
-            aircraft_id="if-bab",
-            registration="A7-BAB",
-            released_schedule_id="sched-tod-1",
-            status="AVAILABLE",
-        )
 
-        # Unauthorized pilot -> 403
-        db_unauth = FakeGuardsApiDB(
-            incidents=[inc],
-            aircraft=[ac],
-            pilots=[assigned_pilot, other_pilot],
-            schedules=[sched],
-            bookings=[booking],
-        )
-        res_403 = TestClient(_make_app(mock_gate, db_unauth, pilot=other_pilot)).post(
-            "/api/v1/guards/tod:sched-tod-1/force-release"
-        )
-        self.assertEqual(res_403.status_code, 403)
-        self.assertEqual(ac.current_pilot_id, 7)
-        mock_gate.release_aircraft.assert_not_awaited()
-
-        # Staff caller -> 200 and clears lock/booking
-        db_staff = FakeGuardsApiDB(
-            incidents=[inc],
-            aircraft=[ac],
-            pilots=[assigned_pilot, staff_pilot],
-            schedules=[sched],
-            bookings=[booking],
-        )
-        res_200 = TestClient(_make_app(mock_gate, db_staff, pilot=staff_pilot)).post(
-            "/api/v1/guards/tod:sched-tod-1/force-release"
-        )
-        self.assertEqual(res_200.status_code, 200)
-        self.assertEqual(res_200.json()["status"], "AVAILABLE")
-        self.assertIsNone(ac.current_pilot_id)
-        self.assertEqual(booking.status, "released")
-        self.assertEqual(inc.lifecycle, "completed")
-        mock_gate.release_aircraft.assert_awaited_once()
+if __name__ == "__main__":
+    unittest.main()

@@ -128,7 +128,7 @@ export default function Dashboard() {
           <div className="space-y-10">
             {booked.map(({ current, statuses, airborne, stopped }, index) => (
               <div key={current.registration} className="space-y-4">
-                {current.takeoffDeadlineAt && current.legs.length >= 2 && !airborne && !stopped && (
+                {current.takeoffDeadlineAt && !airborne && !stopped && (
                   <TakeoffTimer deadline={current.takeoffDeadlineAt} />
                 )}
                 <FlightAssignment

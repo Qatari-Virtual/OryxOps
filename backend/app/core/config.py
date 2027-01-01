@@ -24,8 +24,6 @@ class Settings(BaseSettings):
     # Hours a pilot has to take off after booking 2 legs. Flights open for booking 1 hour
     # less than this before departure, so 1 would leave nothing to book.
     takeoff_deadline_hours: int = Field(default=6, ge=2)
-    # How often expired deadlines are enforced; 0 turns enforcement off.
-    takeoff_guard_interval_seconds: int = Field(default=60, ge=0)
     # Aircraft a pilot can hold at once. Keep it the same as Oryxie's MAX_BOOKED_AIRCRAFT.
     max_booked_aircraft: int = Field(default=3, ge=1)
 

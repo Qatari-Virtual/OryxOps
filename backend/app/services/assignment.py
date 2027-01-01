@@ -8,17 +8,16 @@ import math
 import re
 from functools import partial
 from datetime import datetime, timezone
-from types import SimpleNamespace
 
 from fastapi import HTTPException, status
 from pydantic import BaseModel
 from sqlalchemy import or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.guard_alert import GroundTakeoffMonitorState
 from app.models.live_models import LiveAircraft, LiveFlightBooking, LiveFlightSchedule, Pilot
 from app.schemas.telemetry import OrganizationScheduleData
 from app.services.booking_limit import check_booking_limit, lock_claims
+from app.services.guards import _is_active_booking, release_expired_claims
 from app.services.round_trips import TAKEOVER_AFTER_SECONDS, round_trips
 from app.services.oryxgate import (
     OryxGateClient,
@@ -29,11 +28,6 @@ from app.services.oryxgate import (
 )
 
 logger = logging.getLogger(__name__)
-
-_INACTIVE_BOOKING_STATUSES = frozenset(
-    {"cancelled", "completed", "no_show", "reassigned", "released", "auto_released"}
-)
-
 
 class ClaimAirframeRequest(BaseModel):
     schedule_id: int | str | None = None
@@ -90,15 +84,6 @@ async def _resolve_aircraft(db: AsyncSession, aircraft_id: str) -> LiveAircraft:
         status_code=status.HTTP_404_NOT_FOUND,
         detail=f"Aircraft '{aircraft_id}' not found",
     )
-
-
-def _is_active_booking(booking: LiveFlightBooking) -> bool:
-    status_norm = (booking.status or "").strip().lower()
-    if status_norm in _INACTIVE_BOOKING_STATUSES:
-        return False
-    if booking.released_at is not None:
-        return False
-    return booking.departure_pilot_id is not None or booking.arrival_pilot_id is not None
 
 
 _RETRY_AFTER = re.compile(r"retry_after=([\d.]+)s")
@@ -298,8 +283,10 @@ async def claim_airframe(
             detail="Pilot Infinite Flight user ID is required to claim an airframe",
         )
 
-    await lock_claims(db, pilot.id)
     ac = await _resolve_aircraft(db, aircraft_id)
+    await release_expired_claims(db, oryxgate, pilot_id=pilot.id, aircraft_id=ac.id)
+    # After the line above, whose commits would end the lock.
+    await lock_claims(db, pilot.id)
 
     schedules_res = await db.execute(
         select(LiveFlightSchedule)
@@ -413,19 +400,6 @@ async def claim_airframe(
     )
 
 
-async def close_takeoff_monitors(db: AsyncSession, ac: LiveAircraft, now: datetime) -> None:
-    """Close the aircraft's open takeoff monitors so an old deadline cannot hit a later booking."""
-    naive_now = now.astimezone(timezone.utc).replace(tzinfo=None) if now.tzinfo else now
-    matches = [GroundTakeoffMonitorState.registration == ac.registration]
-    if ac.if_aircraft_id:
-        matches.append(GroundTakeoffMonitorState.aircraft_id == ac.if_aircraft_id)
-    await db.execute(
-        update(GroundTakeoffMonitorState)
-        .where(or_(*matches), GroundTakeoffMonitorState.unassigned.is_(False))
-        .values(unassigned=True, unassigned_at=naive_now, updated_at=naive_now)
-    )
-
-
 async def _clear_local_claim(
     db: AsyncSession,
     ac: LiveAircraft,
@@ -433,7 +407,6 @@ async def _clear_local_claim(
     now: datetime,
 ) -> None:
     ac.current_pilot_id = None
-    await close_takeoff_monitors(db, ac, now)
     schedules_res = await db.execute(
         select(LiveFlightSchedule).where(LiveFlightSchedule.aircraft_id == ac.id)
     )
@@ -542,10 +515,6 @@ async def release_airframe(
 
     if ac is None:
         registration = gate_res.registration or registration_or_id.upper()
-        await close_takeoff_monitors(
-            db, SimpleNamespace(registration=registration, if_aircraft_id=gate_res.aircraft_id), now
-        )
-        await db.commit()
         logger.info(
             "AUDIT airframe_released registration=%s pilot_id=%s reason=%s",
             registration,

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import csv
-from datetime import datetime, timedelta
 from functools import lru_cache
 from pathlib import Path
 
@@ -11,9 +10,10 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.guard_alert import GroundTakeoffMonitorState
 from app.models.live_models import Aircraft, Pilot, Route
+from app.schemas.monitors import MonitorData
 from app.schemas.telemetry import OrganizationScheduleData
+from app.services.guards import deadline_of, open_takeoff_monitors
 from app.services.oryxgate import OryxGateClient, OryxGateError
 
 AIRPORTS_CSV = Path(__file__).resolve().parents[1] / "assets" / "airports.csv"
@@ -43,7 +43,7 @@ class AssignmentOut(BaseModel):
     aircraft_icao: str | None = None
     aircraft_name: str | None = None
     livery_name: str | None = None
-    # Two legs or more, until the takeoff guard closes its monitor (ISO 8601 UTC)
+    # Two legs or more, until OryxGate closes the takeoff timer (ISO 8601 UTC)
     takeoff_deadline_at: str | None = None
     legs: list[AssignmentLegOut] = Field(default_factory=list)
 
@@ -127,24 +127,12 @@ async def _route_duration(db: AsyncSession, leg: OrganizationScheduleData) -> in
     return match.duration if match else None
 
 
-async def _takeoff_deadline(
-    db: AsyncSession, legs: list[OrganizationScheduleData]
+def _takeoff_deadline(
+    monitors: dict[str, MonitorData], legs: list[OrganizationScheduleData]
 ) -> str | None:
-    """The deadline the takeoff guard enforces on a multi-leg assignment."""
-    if len(legs) < 2:
-        return None
-    result = await db.execute(
-        select(GroundTakeoffMonitorState).where(
-            GroundTakeoffMonitorState.schedule_id.in_([leg.id for leg in legs if leg.id]),
-            GroundTakeoffMonitorState.unassigned.is_(False),
-        )
-    )
-    deadlines = [
-        monitor.assigned_since + timedelta(hours=int(monitor.takeoff_limit_hours))
-        for monitor in result.scalars().all()
-    ]
-    # Stored as naive UTC.
-    return f"{min(deadlines).isoformat()}Z" if deadlines else None
+    """The deadline OryxGate enforces on these legs."""
+    deadlines = [deadline_of(monitors[leg.id]) for leg in legs if leg.id in monitors]
+    return min((f"{deadline.isoformat()}Z" for deadline in deadlines if deadline), default=None)
 
 
 async def _active_takeoff(oryxgate: OryxGateClient, if_user_id: str):
@@ -234,6 +222,7 @@ async def get_my_assignment(
     flight = await _active_takeoff(oryxgate, (pilot.ifuserid or "").strip())
 
     stopped = await _stopped_flights(oryxgate)
+    monitors = await open_takeoff_monitors(oryxgate)
 
     assignments = []
     for registration, schedules in by_registration.items():
@@ -250,7 +239,7 @@ async def get_my_assignment(
                 aircraft_icao=aircraft.icao if aircraft else None,
                 aircraft_name=aircraft.name if aircraft else None,
                 livery_name=aircraft.liveryname if aircraft else None,
-                takeoff_deadline_at=await _takeoff_deadline(db, legs),
+                takeoff_deadline_at=_takeoff_deadline(monitors, legs),
                 legs=[await _leg_out(db, leg, flight, leg is left) for leg in legs],
             )
         )

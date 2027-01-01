@@ -1,4 +1,3 @@
-import asyncio
 import logging
 from contextlib import asynccontextmanager
 
@@ -12,27 +11,9 @@ logger = logging.getLogger("uvicorn")
 
 origins = [origin.strip().strip("'\"") for origin in settings.cors_origins.split(",") if origin.strip()]
 
-_takeoff_guard_task: asyncio.Task | None = None
-
-
-async def _takeoff_guard_loop():
-    """Release 2-leg bookings that did not take off before their deadline."""
-    from app.core.database import async_session
-    from app.services.guards import enforce_takeoff_deadline_guard
-    from app.services.oryxgate import OryxGateClient
-
-    while True:
-        try:
-            async with async_session() as db, OryxGateClient() as oryxgate:
-                await enforce_takeoff_deadline_guard(db, oryxgate)
-        except Exception as exc:
-            logger.error(f"Takeoff deadline guard failed: {exc}")
-        await asyncio.sleep(settings.takeoff_guard_interval_seconds)
-
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    global _takeoff_guard_task
     # Safe DB constraint relaxation for group-free operations
     try:
         from app.core.database import async_session
@@ -44,19 +25,7 @@ async def lifespan(app: FastAPI):
     except Exception as e:
         logger.warning(f"Note on ALTER TABLE group_id: {e}")
 
-    _takeoff_guard_task = None
-    if settings.oryxgate_api_token and settings.takeoff_guard_interval_seconds:
-        _takeoff_guard_task = asyncio.create_task(_takeoff_guard_loop())
-        logger.info("Takeoff deadline guard started")
-    else:
-        logger.warning("Takeoff deadline guard is off: no OryxGate token, or the interval is 0")
     yield
-    if _takeoff_guard_task is not None:
-        _takeoff_guard_task.cancel()
-        try:
-            await _takeoff_guard_task
-        except asyncio.CancelledError:
-            pass
 
 
 app = FastAPI(title="QRV Live API", version="0.1.0", lifespan=lifespan)
