@@ -432,6 +432,13 @@ class FlightLogStatisticsSource(StatisticsSource):
             },
         )
 
+    async def fleet_legs(self, db: AsyncSession, label: str, start: date, end: date) -> _Window:
+        """Every live-fleet leg of one window, for figures with no previous period."""
+        period = ResolvedPeriod(
+            label=label, start=start, end=end, prev_start=start, prev_end=start - timedelta(days=1)
+        )
+        return await self._window(db, period, StatsFilters())
+
     @staticmethod
     def _page(
         window: _Window,

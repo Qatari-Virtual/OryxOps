@@ -1,15 +1,18 @@
 import * as React from "react";
 
+import { CountBars } from "@/components/charts/CountBars";
+import { Heatmap } from "@/components/charts/Heatmap";
 import { Page, Section, Stat } from "@/components/layout/Page";
 import { RoutePair, routeSplit } from "@/components/ops/RoutePair";
 import { Card } from "@/components/ui/card";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
+import { calendar, streaks, weekdayTotals, type ActivityDay } from "@/lib/activity";
 import { useGetMyStatisticsQuery, type FlightRecord, type MyStatistics } from "@/store/api/myStatisticsApi";
 
+// The flight log is not read further back than 180 days.
 const PERIODS: [string, string][] = [
-  ["all", "All time"],
-  ["year", "This year"],
+  ["last_180_days", "Last 180 days"],
   ["last_90_days", "Last 90 days"],
   ["last_30_days", "Last 30 days"],
 ];
@@ -51,18 +54,70 @@ function RecordRow({ label, record }: { label: string; record: FlightRecord }) {
   );
 }
 
+/** Every day of the period as a square, darker with more flights. */
+function Activity({ days }: { days: ActivityDay[] }) {
+  const { columns, rows } = calendar(days);
+  const { active, longest } = streaks(days);
+  return (
+    <Section title="Activity" note={`${active} active days, best streak ${longest}`}>
+      <Card className="px-4 py-3">
+        <Heatmap
+          label="Flights by day (UTC)"
+          startAtEnd
+          // A month name runs over the next weeks and does not widen its own.
+          columns={columns.map((month, week) => (
+            <span key={week} className="block w-5 whitespace-nowrap text-left">
+              {month}
+            </span>
+          ))}
+          rows={rows.map((row) => ({
+            label: row.label,
+            cells: row.cells.map(
+              (day) => day && { value: day.flights, description: `${day.date}: ${flights(day.flights)}, ${day.hours} h` },
+            ),
+          }))}
+        />
+      </Card>
+    </Section>
+  );
+}
+
+function Chart({ title, note, ...bars }: { title: string; note?: string } & React.ComponentProps<typeof CountBars>) {
+  return (
+    <Section title={title} note={note}>
+      <Card className="px-4 py-3">
+        <CountBars {...bars} />
+      </Card>
+    </Section>
+  );
+}
+
 function Figures({ data }: { data: MyStatistics }) {
   const named = (items: MyStatistics["top_aircraft"]) => items.map((i) => ({ label: i.name, flights: i.flights }));
   return (
     <>
       <div className="grid grid-cols-2 gap-4 sm:grid-cols-3">
         <Stat label="Flights" value={data.flights} />
-        <Stat label="Credited hours" value={data.credited_hours} />
+        <Stat label="Flight hours" value={data.hours} />
         <Stat label="Average flight" value={`${data.average_hours} h`} />
         <Stat label="Routes" value={data.routes} />
         <Stat label="Airports" value={data.airports} />
-        <Stat label="Fuel used" value={data.fuel_used.toLocaleString("en-GB")} />
+        <Stat label="Aircraft types" value={data.aircraft_types} />
       </div>
+      <Activity days={data.days} />
+      <Chart
+        title="Flight hours by month"
+        categoryLabel="Month"
+        valueLabel="Hours"
+        data={data.months.map((m) => ({
+          label: new Date(`${m.month}-01T00:00:00Z`).toLocaleDateString("en-GB", {
+            month: "short",
+            year: "2-digit",
+            timeZone: "UTC",
+          }),
+          value: m.hours,
+        }))}
+      />
       <Ranking
         title="Top routes"
         items={data.top_routes.map((r) => ({
@@ -75,6 +130,20 @@ function Figures({ data }: { data: MyStatistics }) {
       <Ranking title="Top aircraft" items={named(data.top_aircraft)} />
       <Ranking title="Top airports" items={named(data.top_airports)} />
       <Ranking title="Top registrations" items={named(data.top_registrations)} />
+      <Chart
+        title="Flights by weekday"
+        note="UTC"
+        categoryLabel="Weekday"
+        valueLabel="Flights"
+        data={weekdayTotals(data.days)}
+      />
+      <Chart
+        title="Departure times"
+        note="UTC"
+        categoryLabel="Hour"
+        valueLabel="Departures"
+        data={data.departure_hours.map((value, hour) => ({ label: `${String(hour).padStart(2, "0")}h`, value }))}
+      />
       {data.longest && data.shortest && (
         <Section title="Records">
           <Card className="divide-y divide-border px-4">
@@ -83,24 +152,21 @@ function Figures({ data }: { data: MyStatistics }) {
           </Card>
         </Section>
       )}
-      <Ranking
-        title="By month"
-        items={data.months.map((m) => ({
-          label: new Date(`${m.month}-01T00:00:00Z`).toLocaleDateString("en-GB", {
-            month: "short",
-            year: "numeric",
-            timeZone: "UTC",
-          }),
-          flights: m.flights,
-        }))}
-      />
     </>
   );
 }
 
 export default function MyStatisticsPage() {
-  const [period, setPeriod] = React.useState("all");
-  const { currentData, isError } = useGetMyStatisticsQuery(period);
+  const [period, setPeriod] = React.useState("last_180_days");
+  const { currentData, isError, refetch } = useGetMyStatisticsQuery(period);
+
+  // Infinite Flight figures may not be shown once they are an hour old.
+  const expires = currentData?.expires_at;
+  React.useEffect(() => {
+    if (!expires) return;
+    const timer = setTimeout(refetch, Math.max(10_000, Date.parse(expires) - Date.now()));
+    return () => clearTimeout(timer);
+  }, [expires, refetch]);
 
   return (
     <Page
@@ -126,10 +192,23 @@ export default function MyStatisticsPage() {
         </p>
       ) : !currentData ? (
         <Skeleton className="h-40 w-full" />
-      ) : currentData.flights === 0 ? (
-        <p className="text-sm text-muted-foreground">No approved flights in this period.</p>
+      ) : !currentData.linked ? (
+        <p className="text-sm text-muted-foreground">
+          Your Infinite Flight account is not linked to your Crew Center profile.
+        </p>
       ) : (
-        <Figures data={currentData} />
+        <>
+          {!currentData.complete && (
+            <p className="text-sm text-amber-600 dark:text-amber-400">
+              Some aircraft logs could not be read, so figures may be low.
+            </p>
+          )}
+          {currentData.flights === 0 ? (
+            <p className="text-sm text-muted-foreground">No Live Fleet flights in this period.</p>
+          ) : (
+            <Figures data={currentData} />
+          )}
+        </>
       )}
     </Page>
   );
