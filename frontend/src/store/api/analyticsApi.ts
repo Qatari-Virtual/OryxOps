@@ -103,6 +103,7 @@ export interface MapRoute {
   departure: string;
   arrival: string;
   flights: number;
+  return_flights: number;
   /** `[longitude, latitude]` */
   from: [number, number];
   to: [number, number];

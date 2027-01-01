@@ -24,6 +24,7 @@ from app.services.statistics import (
     StatisticsRangeRefused,
     StatisticsSourceUnavailable,
     StatsFilters,
+    city_pair,
     get_statistics_source,
     resolve_period,
 )
@@ -98,14 +99,30 @@ async def read_route_map(
     else:
         raise HTTPException(400, "Unknown source.")
 
+    # One line for both directions of a route.
+    pairs: dict[tuple[str, str], list[int]] = {}  # flights, of which return
+    for (departure, arrival), flights in counts.items():
+        pair = city_pair(departure, arrival)
+        figures = pairs.setdefault(pair, [0, 0])
+        figures[0] += flights
+        if departure == pair[1]:
+            figures[1] += flights
+
     items, unplaced = [], 0
-    for (departure, arrival), flights in sorted(counts.items(), key=lambda i: (-i[1], i[0])):
+    for (departure, arrival), (flights, returned) in sorted(pairs.items(), key=lambda i: (-i[1][0], i[0])):
         start, end = _point(departure), _point(arrival)
         if start is None or end is None:
             unplaced += flights
             continue
         items.append(
-            {"departure": departure, "arrival": arrival, "flights": flights, "from": start, "to": end}
+            {
+                "departure": departure,
+                "arrival": arrival,
+                "flights": flights,
+                "return_flights": returned,
+                "from": start,
+                "to": end,
+            }
         )
     fetched_at = meta.get("fetched_at")
     return {

@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { RiCloseLine, RiEqualizerLine } from "@remixicon/react";
 import { skipToken } from "@reduxjs/toolkit/query";
 
+import { RoutePair, routeSplit } from "@/components/ops/RoutePair";
 import { FREQUENCY_COLORS, RouteMap } from "@/components/staff/RouteMap";
 import { Choice, useStatsFilters } from "@/components/staff/stats";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -149,21 +150,32 @@ export default function RouteMapPage() {
             <article aria-label={routeKey(chosen)} className="space-y-2">
               <div className="flex items-start justify-between gap-2">
                 <div>
-                  <h2 className="text-xl font-black leading-none tracking-tight">{routeKey(chosen)}</h2>
+                  <h2 className="text-xl leading-none tracking-tight">
+                    <RoutePair departure={chosen.departure} arrival={chosen.arrival} />
+                  </h2>
                   <p className="mt-1 text-sm font-semibold tabular-nums text-muted-foreground">
                     {flightsText(chosen.flights)} · {Math.round(nauticalMiles(chosen.from, chosen.to))} nm
                   </p>
+                  <p className="text-xs tabular-nums text-muted-foreground">{routeSplit(chosen)}</p>
                 </div>
                 <Button variant="ghost" size="icon" aria-label="Close" onClick={() => setSelected("")}>
                   <RiCloseLine className="size-4" aria-hidden="true" />
                 </Button>
               </div>
-              <Link
-                to={`/staff/planner?dep=${chosen.departure}&to=${chosen.arrival}`}
-                className={buttonVariants({ variant: "outline", size: "sm" })}
-              >
-                Schedule this route
-              </Link>
+              <div className="flex flex-wrap gap-2">
+                <Link
+                  to={`/staff/planner?dep=${chosen.departure}&to=${chosen.arrival}`}
+                  className={buttonVariants({ variant: "outline", size: "sm" })}
+                >
+                  Schedule this route
+                </Link>
+                <Link
+                  to={`/staff/planner?dep=${chosen.arrival}&to=${chosen.departure}`}
+                  className={buttonVariants({ variant: "outline", size: "sm" })}
+                >
+                  Schedule return leg
+                </Link>
+              </div>
             </article>
           ) : (
             <ul className="min-h-0 md:overflow-y-auto">
@@ -177,7 +189,9 @@ export default function RouteMapPage() {
                     }}
                     className="flex w-full items-center justify-between gap-2 rounded-xl px-2 py-1.5 text-sm hover:bg-muted/60 focus-visible:outline-2 focus-visible:outline-ring"
                   >
-                    <span className="font-black tracking-tight">{routeKey(route)}</span>
+                    <span className="tracking-tight">
+                      <RoutePair departure={route.departure} arrival={route.arrival} />
+                    </span>
                     <span className="text-xs font-semibold tabular-nums text-muted-foreground">
                       {flightsText(route.flights)}
                     </span>

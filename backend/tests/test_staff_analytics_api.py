@@ -40,7 +40,9 @@ class AnalyticsTests(StaffStatsTestCase):
     def test_route_map_places_routes(self):
         body = self.stats("/routes/map").json()
         route = next(i for i in body["items"] if (i["departure"], i["arrival"]) == ("OTHH", "EGLL"))
-        self.assertEqual(route["flights"], 2)
+        # Two flights out and one back, on one line.
+        self.assertEqual((route["flights"], route["return_flights"]), (3, 1))
+        self.assertNotIn(("EGLL", "OTHH"), [(i["departure"], i["arrival"]) for i in body["items"]])
         self.assertGreater(route["from"][0], 50)  # longitude first
         self.assertEqual(self.stats("/routes/map", hour_from=6, hour_to=9).status_code, 400)
 

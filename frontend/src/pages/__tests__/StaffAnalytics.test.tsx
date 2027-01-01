@@ -72,14 +72,14 @@ describe("Route Map", () => {
   it("lists the routes and opens one with a planner link", async () => {
     mockBackend({
       "routes/map": {
-        items: [{ departure: "OTHH", arrival: "EGLL", flights: 5, from: [51.6, 25.3], to: [-0.5, 51.5] }],
+        items: [{ departure: "OTHH", arrival: "EGLL", flights: 5, return_flights: 2, from: [51.6, 25.3], to: [-0.5, 51.5] }],
         total: 1,
         complete: true,
         expires_at: null,
       },
     });
     renderPage(<RouteMapPage />);
-    const row = await screen.findByRole("button", { name: /OTHH-EGLL/ });
+    const row = await screen.findByRole("button", { name: /OTHH\s*and\s*EGLL/ });
     // The key says what the line colours stand for.
     expect(screen.getByRole("group", { name: "Line colour" })).toHaveTextContent(/^Fewer\d+ flights?$/);
     fireEvent.click(row);
@@ -87,6 +87,11 @@ describe("Route Map", () => {
       "href",
       "/staff/planner?dep=OTHH&to=EGLL",
     );
+    expect(screen.getByRole("link", { name: "Schedule return leg" })).toHaveAttribute(
+      "href",
+      "/staff/planner?dep=EGLL&to=OTHH",
+    );
+    expect(screen.getByText("3 to EGLL, 2 to OTHH")).toBeInTheDocument();
   });
 
   it("asks the flight log only once a departure time is picked", async () => {
