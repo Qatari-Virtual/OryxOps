@@ -3,7 +3,7 @@ import { useState, useEffect } from "react";
 import { Routes, Route, Navigate, useLocation } from "react-router-dom";
 import { RiLockLine } from "@remixicon/react";
 import { useAppDispatch, useAppSelector } from "./store/hooks";
-import { canAccessCargoAdmin, canManageVipAdmin, hasPilotAccess, isAdmin, isStaff } from "./lib/access";
+import { canAccessCargoAdmin, canManageVipAdmin, hasPilotAccess, isAdmin, isExecutive, isStaff } from "./lib/access";
 import { fetchMe, isRefusal, logout } from "./store/slices/authSlice";
 import { fetchAircraftSpecs } from "./store/slices/aircraftSlice";
 
@@ -49,6 +49,7 @@ import AdminAircraft from "./pages/admin/AircraftPage";
 import AdminTransfers from "./pages/admin/TransfersPage";
 import AdminWaves from "./pages/admin/WavesPage";
 import AdminSettings from "./pages/admin/SettingsPage";
+import PaxCabinLab from "./pages/admin/PaxCabinLab";
 import IFCallback from "./pages/IFCallback";
 
 function AuthInitializer({ children }: { children: React.ReactNode }) {
@@ -193,6 +194,16 @@ function AdminRoute({ children }: { children: React.ReactNode }) {
   return <>{children}</>;
 }
 
+function ExecutiveRoute({ children }: { children: React.ReactNode }) {
+  const { user } = useAppSelector((state) => state.auth);
+
+  if (!isExecutive(user)) {
+    return <Navigate to="/" replace />;
+  }
+
+  return <>{children}</>;
+}
+
 
 export default function App() {
   return (
@@ -243,6 +254,7 @@ export default function App() {
           <Route path="/admin/waves" element={<AdminRoute><AdminWaves /></AdminRoute>} />
           <Route path="/admin/settings" element={<AdminRoute><AdminSettings /></AdminRoute>} />
           <Route path="/admin/fleet" element={<AdminRoute><FleetRegistry /></AdminRoute>} />
+          <Route path="/admin/pax-lab" element={<ExecutiveRoute><PaxCabinLab /></ExecutiveRoute>} />
           <Route path="/cargo" element={<PilotAccessRoute><CargoFleet /></PilotAccessRoute>} />
           <Route path="/cargo/map" element={<PilotAccessRoute><Suspense fallback={null}><CargoMap /></Suspense></PilotAccessRoute>} />
           <Route path="/cargo/warehouse" element={<Navigate replace to="/cargo/map" />} />

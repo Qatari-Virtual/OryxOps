@@ -21,6 +21,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import type { FlightStatus } from "@/components/ui/status-pill";
+import { A33FLowerDeckHull, A33FMainDeckHull } from "./A33FDeckHull";
 import { B77FLowerDeckHull, B77FMainDeckHull } from "./B77FDeckHull";
 import { getCargoAssetUrl } from "@/store/api/cargoApi";
 import { cn } from "@/lib/utils";
@@ -639,18 +640,29 @@ export default function B77FDeckMap({
     return Array.from(counts.entries());
   }, [deck.loaded_pallets]);
 
+  const isA33F =
+    deck.fleet.type_icao.toUpperCase() === "A33F" ||
+    deck.fleet.type_icao.toUpperCase() === "A332F";
+  const mainPairCount = isA33F ? 18 : 26;
+  const mainPairCols = isA33F ? 9 : 13;
+  const lowerHalf = isA33F ? 4 : 5;
+  const hullAspectRatio = isA33F ? "439 / 77" : "352 / 63";
+
   const topRowSlots = React.useMemo(
-    () => mainSlots.slice(0, 26).filter((_, idx) => idx % 2 === 0),
-    [mainSlots],
+    () => mainSlots.slice(0, mainPairCount).filter((_, idx) => idx % 2 === 0),
+    [mainSlots, mainPairCount],
   );
   const bottomRowSlots = React.useMemo(
-    () => mainSlots.slice(0, 26).filter((_, idx) => idx % 2 === 1),
-    [mainSlots],
+    () => mainSlots.slice(0, mainPairCount).filter((_, idx) => idx % 2 === 1),
+    [mainSlots, mainPairCount],
   );
-  const tailSlotCode = mainSlots[26] ?? null;
+  const tailSlots = React.useMemo(
+    () => mainSlots.slice(mainPairCount),
+    [mainSlots, mainPairCount],
+  );
 
-  const lowerFwdSlots = lowerSlots.slice(0, 5);
-  const lowerAftSlots = lowerSlots.slice(5, 10);
+  const lowerFwdSlots = lowerSlots.slice(0, lowerHalf);
+  const lowerAftSlots = lowerSlots.slice(lowerHalf, lowerHalf * 2);
   const [activeDeck, setActiveDeck] = React.useState<"MAIN" | "LOWER">("MAIN");
 
   const mainOccupiedCount = React.useMemo(
@@ -683,8 +695,11 @@ export default function B77FDeckMap({
     if (startIdx + span > deckList.length) {
       return `Needs ${span} contiguous slots; does not fit starting at ${slotCode}`;
     }
-    if (slotCode.startsWith("LD-") && deckList.length === 10 && startIdx < 5 && startIdx + span > 5) {
-      return `Cannot span across the wingbox between LD-05 and LD-06`;
+    if (slotCode.startsWith("LD-") && (deckList.length === 8 || deckList.length === 10)) {
+      const half = deckList.length / 2;
+      if (startIdx < half && startIdx + span > half) {
+        return `Cannot span across the wingbox between LD-${String(half).padStart(2, "0")} and LD-${String(half + 1).padStart(2, "0")}`;
+      }
     }
     const targetFootprint = deckList.slice(startIdx, startIdx + span);
     const collision = targetFootprint.find((code) => {
@@ -1134,27 +1149,31 @@ export default function B77FDeckMap({
                           : "mx-auto w-full",
                     )}
                     style={{
-                      aspectRatio: "352 / 63",
+                      aspectRatio: hullAspectRatio,
                       ...(isCompactLayout
                         ? { width: "100%" }
                         : {}),
                     }}
                   >
-                    <B77FMainDeckHull />
+                    {isA33F ? <A33FMainDeckHull /> : <B77FMainDeckHull />}
 
               <div
                 className="absolute z-10 flex items-center gap-1"
-                style={{ left: "12.6%", width: "62.6%", top: "27.5%", height: "45%" }}
+                style={
+                  isA33F
+                    ? { left: "14.7%", width: "68.5%", top: "27.7%", height: "44.8%" }
+                    : { left: "12.6%", width: "62.6%", top: "27.5%", height: "45%" }
+                }
               >
                 <div
-                  className="grid h-full flex-1 gap-1"
+                  className={cn("grid h-full gap-1", isA33F ? "w-[74.3%]" : "flex-1")}
                   style={{
-                    gridTemplateColumns: "repeat(13, minmax(0, 1fr))",
+                    gridTemplateColumns: `repeat(${mainPairCols}, minmax(0, 1fr))`,
                     gridTemplateRows: "repeat(2, minmax(0, 1fr))",
                   }}
                 >
                   {(() => {
-                    const gridSlots = mainSlots.slice(0, 26);
+                    const gridSlots = mainSlots.slice(0, mainPairCount);
                     const hiddenSlots = new Set<string>();
                     const mergedRects = new Map<
                       string,
@@ -1228,31 +1247,39 @@ export default function B77FDeckMap({
                   })()}
                 </div>
 
-                {tailSlotCode && (
-                  <div className="flex h-[56%] w-[6.9%] shrink-0 items-center">
-                    <DeckSlotButton
-                      slotCode={tailSlotCode}
-                      occupant={slotOccupancy.get(tailSlotCode)}
-                      isSelected={Boolean(
-                        slotOccupancy.get(tailSlotCode)?.pallet.pallet_id === selectedPalletId,
-                      )}
-                      isHovered={hoveredSlot === tailSlotCode}
-                      blockedReason={getBlockedReason(tailSlotCode)}
-                      hasActiveDrag={Boolean(draggingPallet)}
-                      isArmedMode={isArmedMode}
-                      isDueHere={isPalletDueHere(slotOccupancy.get(tailSlotCode)?.pallet)}
-                      dimWhenNotDue={dimNonDue}
-                      enlarged={isEnlarged || isCompactLayout}
-                      onSelect={onSelectPallet}
-                      onDragStartPallet={handleDragStartPallet}
-                      onDragEndPallet={() => {
-                        setInternalDrag(null);
-                        setHoveredSlot(null);
-                        onDragEndLoadedPallet?.();
-                      }}
-                      onHoverSlot={setHoveredSlot}
-                      onDropSlot={handleDropSlot}
-                    />
+                {tailSlots.length > 0 && (
+                  <div
+                    className={cn(
+                      "flex h-[56%] shrink-0 items-center",
+                      isA33F ? "grid w-[24.7%] grid-cols-4 gap-1" : "w-[6.9%]",
+                    )}
+                  >
+                    {tailSlots.map((code) => (
+                      <DeckSlotButton
+                        key={code}
+                        slotCode={code}
+                        occupant={slotOccupancy.get(code)}
+                        isSelected={Boolean(
+                          slotOccupancy.get(code)?.pallet.pallet_id === selectedPalletId,
+                        )}
+                        isHovered={hoveredSlot === code}
+                        blockedReason={getBlockedReason(code)}
+                        hasActiveDrag={Boolean(draggingPallet)}
+                        isArmedMode={isArmedMode}
+                        isDueHere={isPalletDueHere(slotOccupancy.get(code)?.pallet)}
+                        dimWhenNotDue={dimNonDue}
+                        enlarged={isEnlarged || isCompactLayout}
+                        onSelect={onSelectPallet}
+                        onDragStartPallet={handleDragStartPallet}
+                        onDragEndPallet={() => {
+                          setInternalDrag(null);
+                          setHoveredSlot(null);
+                          onDragEndLoadedPallet?.();
+                        }}
+                        onHoverSlot={setHoveredSlot}
+                        onDropSlot={handleDropSlot}
+                      />
+                    ))}
                   </div>
                 )}
               </div>
@@ -1321,18 +1348,22 @@ export default function B77FDeckMap({
                         : "mx-auto w-full",
                   )}
                   style={{
-                    aspectRatio: "352 / 63",
+                    aspectRatio: hullAspectRatio,
                     ...(isCompactLayout
                       ? { width: "100%" }
                       : {}),
                   }}
                 >
-                  <B77FLowerDeckHull />
+                  {isA33F ? <A33FLowerDeckHull /> : <B77FLowerDeckHull />}
 
-                  {/* Forward Lower Hold (BF: L1–L5) */}
+                  {/* Forward Lower Hold (BF) */}
                   <div
-                    className="absolute z-10 grid grid-cols-5 gap-1"
-                    style={{ left: "14.1%", width: "24.1%", top: "28.5%", height: "38.5%" }}
+                    className={cn("absolute z-10 grid gap-1", isA33F ? "grid-cols-4" : "grid-cols-5")}
+                    style={
+                      isA33F
+                        ? { left: "17.9%", width: "20.3%", top: "30.9%", height: "33.8%" }
+                        : { left: "14.1%", width: "24.1%", top: "28.5%", height: "38.5%" }
+                    }
                   >
                     {(() => {
                       const hidden = new Set<string>();
@@ -1382,10 +1413,14 @@ export default function B77FDeckMap({
                     })()}
                   </div>
 
-                  {/* Aft Lower Hold (BA: L6–L10) */}
+                  {/* Aft Lower Hold (BA) */}
                   <div
-                    className="absolute z-10 grid grid-cols-5 gap-1"
-                    style={{ left: "49.4%", width: "23.6%", top: "28.5%", height: "38.5%" }}
+                    className={cn("absolute z-10 grid gap-1", isA33F ? "grid-cols-4" : "grid-cols-5")}
+                    style={
+                      isA33F
+                        ? { left: "55.6%", width: "17.1%", top: "30.9%", height: "33.8%" }
+                        : { left: "49.4%", width: "23.6%", top: "28.5%", height: "38.5%" }
+                    }
                   >
                     {(() => {
                       const hidden = new Set<string>();

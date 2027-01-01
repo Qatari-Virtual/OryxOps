@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" data-seat-type="economy">
+  <!-- Backrest -->
+  <rect x="4" y="2.5" width="16" height="4.5" rx="1.6" fill="currentColor" fill-opacity="0.16"/>
+  <!-- Seat cushion -->
+  <rect x="4.5" y="7.5" width="15" height="12.5" rx="2"/>
+  <!-- Left & right armrests -->
+  <rect x="2" y="8" width="2.2" height="11" rx="1" fill="currentColor" fill-opacity="0.12"/>
+  <rect x="19.8" y="8" width="2.2" height="11" rx="1" fill="currentColor" fill-opacity="0.12"/>
+</svg>

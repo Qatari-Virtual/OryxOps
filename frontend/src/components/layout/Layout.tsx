@@ -68,6 +68,7 @@ const staffNavItems: NavItem[] = [
 
 const adminNavItems: NavItem[] = [
   { path: "/admin/settings", label: "Settings", icon: RiSettings3Line },
+  { path: "/admin/pax-lab", label: "Pax Cabin Lab", icon: RiGridLine },
 ];
 
 const cargoAdminNavItems: NavItem[] = [

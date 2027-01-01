@@ -48,8 +48,9 @@ def effective_deck_rule(tier_deck_rule: str, template_deck_rule: str | None, is_
 def expand_slot_footprint(slot_code: str, slots_required: int, deck_slots: list[str]) -> list[str]:
     """Return the contiguous slots occupied starting at slot_code for oversized cargo.
 
-    For the B77F lower deck (10 slots), BF (LD-01..LD-05) and BA (LD-06..LD-10) are
-    separated by the physical wingbox gap, so footprints cannot straddle LD-05 -> LD-06.
+    For lower decks (B77F: 10 slots split LD-01..LD-05 / LD-06..LD-10;
+    A33F: 8 slots split LD-01..LD-04 / LD-05..LD-08), BF and BA are separated
+    by the physical wingbox gap, so footprints cannot straddle the midpoint.
     """
     if slots_required <= 1:
         return [slot_code]
@@ -63,14 +64,12 @@ def expand_slot_footprint(slot_code: str, slots_required: int, deck_slots: list[
             f"Pallet requiring {slots_required} slots does not fit starting at {slot_code}"
         )
     footprint = deck_slots[start_idx:end_idx]
-    if (
-        slot_deck(slot_code) == "LOWER"
-        and len(deck_slots) == 10
-        and start_idx < 5 < end_idx
-    ):
-        raise ValueError(
-            f"Pallet requiring {slots_required} slots cannot span across the wingbox between LD-05 and LD-06"
-        )
+    if slot_deck(slot_code) == "LOWER" and len(deck_slots) in (8, 10):
+        half = len(deck_slots) // 2
+        if start_idx < half < end_idx:
+            raise ValueError(
+                f"Pallet requiring {slots_required} slots cannot span across the wingbox between LD-{half:02d} and LD-{half + 1:02d}"
+            )
     return footprint
 
 
