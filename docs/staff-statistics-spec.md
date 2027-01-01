@@ -210,8 +210,9 @@ Paged and CSV.
 
 ### 3.2 `GET /api/v1/staff/stats/routes/gaps`
 
-Never or least flown routes, taken from the `routes` table (every matching route row appears,
-even with no PIREP at all). `codeshare` filters the route rows themselves; `airport` limits the
+Never or least flown QR routes, taken from the `routes` table (every matching route row whose
+`fltnum` contains `QR` or `QTR` appears, even with no PIREP at all; other airlines' flight
+numbers are left out). `codeshare` filters the route rows themselves; `airport` limits the
 **route rows listed** to routes departing or arriving at that airport (not just their PIREP
 aggregates); the other filters apply to the PIREP aggregates.
 

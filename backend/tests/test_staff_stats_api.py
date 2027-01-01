@@ -409,35 +409,30 @@ class StaffStatsTestCase(unittest.TestCase):
 
     def test_route_gaps_never_and_least_flown(self):
         body = self.stats("/routes/gaps").json()
-        self.assertEqual(body["total"], 5)
+        self.assertEqual(body["total"], 4)  # route 103 (XX77) is not a QR route
         # Order: the never-flown route first, then 1-flight routes by credited
         # hours ascending, then the 2-flight pair whose aggregate is carried by
         # both route rows 101 and 105.
-        self.assertEqual([i["route_id"] for i in body["items"]], [104, 103, 102, 101, 105])
+        self.assertEqual([i["route_id"] for i in body["items"]], [104, 102, 101, 105])
         never = body["items"][0]
         self.assertEqual(never["flights"], 0)
         self.assertEqual(never["prev_flights"], 0)
         self.assertEqual(never["ever_flown"], False)  # OMAA->OTHH never flown at all
-        omdb = body["items"][1]
-        self.assertEqual(omdb["flights"], 1)
-        self.assertAlmostEqual(omdb["credited_hours"], 1.0)
-        self.assertTrue(omdb["codeshare"])  # route 103 is codeshare
-        self.assertEqual(omdb["prev_flights"], 1)  # q2 flew OTHH->OMDB in November
-        egll = body["items"][2]
+        egll = body["items"][1]
         self.assertEqual(egll["flights"], 1)
         self.assertAlmostEqual(egll["credited_hours"], 2.0)
         self.assertEqual(egll["ever_flown"], True)
-        r101 = body["items"][3]
+        r101 = body["items"][2]
         self.assertEqual(r101["flights"], 2)
         self.assertAlmostEqual(r101["credited_hours"], 4.7)
         self.assertFalse(r101["codeshare"])
-        r105 = body["items"][4]
+        r105 = body["items"][3]
         self.assertEqual(r105["flights"], 2)
         self.assertTrue(r105["codeshare"])
 
     def test_route_gaps_codeshare_filter_on_route_rows(self):
         body = self.stats("/routes/gaps", codeshare="codeshare").json()
-        self.assertEqual({i["route_id"] for i in body["items"]}, {103, 105})
+        self.assertEqual({i["route_id"] for i in body["items"]}, {105})
         body = self.stats("/routes/gaps", codeshare="own").json()
         self.assertEqual({i["route_id"] for i in body["items"]}, {101, 102, 104})
 

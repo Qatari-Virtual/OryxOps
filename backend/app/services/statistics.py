@@ -307,7 +307,7 @@ class StatisticsSource(ABC):
         page: int,
         page_size: int,
     ) -> FigurePage:
-        """Never or least flown routes, taken from the ``routes`` table."""
+        """Never or least flown QR routes, taken from the ``routes`` table."""
 
     @abstractmethod
     async def flights_per_day(
@@ -685,7 +685,12 @@ class PirepStatisticsSource(StatisticsSource):
         page: int,
         page_size: int,
     ) -> FigurePage:
-        route_stmt = select(Route).order_by(Route.id)
+        # Only QR flight numbers; `fltnum` may list several, comma-separated.
+        route_stmt = (
+            select(Route)
+            .where(or_(Route.fltnum.ilike("%QR%"), Route.fltnum.ilike("%QTR%")))
+            .order_by(Route.id)
+        )
         if filters.codeshare == "own":
             route_stmt = route_stmt.where(Route.codeshare == 0)
         elif filters.codeshare == "codeshare":

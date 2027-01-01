@@ -369,7 +369,7 @@ async def get_route_gaps(
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=100),
 ):
-    """Never or least flown routes, taken from the routes table, least flown first."""
+    """Never or least flown QR routes, taken from the routes table, least flown first."""
     source_obj, period_obj, filters = await _resolve_inputs(
         source_name=source,
         period_label=period,
