@@ -101,6 +101,64 @@ async def admin_list_cargo_assets(
 # =============================================================================
 # Pilot Endpoints
 # =============================================================================
+_AIRPORT_FULL_META_CACHE: dict[str, dict] | None = None
+
+
+def _load_full_airport_meta() -> dict[str, dict]:
+    """Load lat, lon, city, and ISO country from backend/app/assets/airports.csv (cached)."""
+    global _AIRPORT_FULL_META_CACHE
+    if _AIRPORT_FULL_META_CACHE is not None:
+        return _AIRPORT_FULL_META_CACHE
+    import csv
+    from pathlib import Path
+
+    csv_path = Path(__file__).resolve().parents[2] / "assets" / "airports.csv"
+    meta: dict[str, dict] = {}
+    if csv_path.exists():
+        with csv_path.open("r", encoding="utf-8") as f:
+            for row in csv.DictReader(f):
+                icao = (row.get("ident") or row.get("icao") or "").strip().upper()
+                if not icao:
+                    continue
+                try:
+                    lat = float(row.get("latitude_deg") or "")
+                    lon = float(row.get("longitude_deg") or "")
+                except ValueError:
+                    continue
+                city = (row.get("municipality") or row.get("name") or icao).strip()
+                country = (row.get("iso_country") or "").strip().upper()
+                meta[icao] = {"city": city, "country": country, "lat": lat, "lon": lon}
+    _AIRPORT_FULL_META_CACHE = meta
+    return meta
+
+
+@router.get("/airports/meta")
+async def get_cargo_airports_meta(
+    db: AsyncSession = Depends(get_cargo_db),
+):
+    """Return active cargo airports enriched with live lat/lon/city/country from airports.csv."""
+    rows = (
+        await db.execute(select(CargoAirport).where(CargoAirport.is_active.is_(True)))
+    ).scalars().all()
+    csv_meta = _load_full_airport_meta()
+    result = []
+    for ap in rows:
+        info = csv_meta.get(ap.icao.upper())
+        if not info:
+            continue
+        result.append(
+            {
+                "icao": ap.icao.upper(),
+                "tier": ap.tier,
+                "city": info["city"],
+                "country": info["country"],
+                "lat": info["lat"],
+                "lon": info["lon"],
+            }
+        )
+    return result
+
+
 @router.get("/warehouse", response_model=CargoWarehouseResponse)
 async def list_warehouse_pallets(
     origin_icao: str | None = None,

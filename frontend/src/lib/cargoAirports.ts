@@ -493,10 +493,25 @@ export const CARGO_AIRPORTS: Record<string, CargoAirportMeta> = {
   }
 };
 
+const LIVE_AIRPORT_META: Record<string, CargoAirportMeta> = {};
+
+/** Merge live backend `/api/cargo/airports/meta` rows into the lookup cache (overrides static snapshot). */
+export function registerCargoAirportMeta(items: CargoAirportMeta[]): void {
+  for (const item of items) {
+    if (!item?.icao) continue;
+    LIVE_AIRPORT_META[item.icao.toUpperCase()] = {
+      ...item,
+      icao: item.icao.toUpperCase(),
+      country: (item.country || "").toUpperCase(),
+    };
+  }
+}
+
 export const CARGO_AIRPORT_LIST: CargoAirportMeta[] = Object.values(CARGO_AIRPORTS);
 
 export function getCargoAirportMeta(icao: string): CargoAirportMeta | null {
-  return CARGO_AIRPORTS[icao.toUpperCase()] ?? null;
+  const key = icao.toUpperCase();
+  return LIVE_AIRPORT_META[key] ?? CARGO_AIRPORTS[key] ?? null;
 }
 
 /** Returns a crisp PNG country flag URL (`flagcdn.com`) for a known cargo airport ICAO. */

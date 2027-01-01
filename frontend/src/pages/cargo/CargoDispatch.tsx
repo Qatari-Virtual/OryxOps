@@ -6,7 +6,6 @@ import {
   RiCheckLine,
   RiCloseLine,
   RiDownloadLine,
-  RiFileList3Line,
   RiFlightLandLine,
   RiFlightTakeoffLine,
   RiMagicLine,
@@ -15,7 +14,6 @@ import {
   RiUploadLine,
 } from "@remixicon/react";
 import B77FDeckMap, { type DeckViewMode } from "@/components/cargo/B77FDeckMap";
-import ManifestNotocSheet from "@/components/cargo/ManifestNotocSheet";
 import PalletInspector from "@/components/cargo/PalletInspector";
 import WarehouseBayGrid, {
   AirportLocationBadge,
@@ -46,7 +44,6 @@ import {
   getCargoAssetUrl,
   useClaimCargoFleetMutation,
   useGetCargoDeckQuery,
-  useGetCargoManifestDetailQuery,
   useLazyListWarehousePalletsQuery,
   useListWarehousePalletsQuery,
   useLoadCargoOntoDeckMutation,
@@ -314,13 +311,6 @@ export default function CargoDispatch({ mode: opMode = "load" }: { mode?: "load"
 
   const isLoadingMorePages =
     extraPagesState.key === page1Key && extraPagesState.loading;
-
-  const [manifestSheetOpen, setManifestSheetOpen] = React.useState(false);
-  const manifestId = deck?.manifest?.id ?? 0;
-
-  const { data: manifestDetail } = useGetCargoManifestDetailQuery(manifestId, {
-    skip: !manifestSheetOpen || manifestId <= 0,
-  });
 
   const [claimCargoFleet, { isLoading: isClaiming }] = useClaimCargoFleetMutation();
   const [releaseCargoFleet, { isLoading: isReleasing }] = useReleaseCargoFleetMutation();
@@ -641,18 +631,6 @@ export default function CargoDispatch({ mode: opMode = "load" }: { mode?: "load"
           className="h-8 w-8 px-0"
         >
           <RiRefreshLine className="h-3.5 w-3.5" aria-hidden="true" />
-        </Button>
-
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          aria-label="Open Loadsheet and NOTOC"
-          onClick={() => setManifestSheetOpen(true)}
-          className="h-8 gap-1.5 px-2.5 text-xs"
-        >
-          <RiFileList3Line className="h-3.5 w-3.5" aria-hidden="true" />
-          <span className="max-sm:hidden">Loadsheet</span>
         </Button>
 
         <Button
@@ -1143,16 +1121,6 @@ export default function CargoDispatch({ mode: opMode = "load" }: { mode?: "load"
           )}
         </SheetContent>
       </Sheet>
-
-      {/* Loadsheet & NOTOC Slide-Over Preview Sheet */}
-      <ManifestNotocSheet
-        open={manifestSheetOpen}
-        onOpenChange={setManifestSheetOpen}
-        deck={deck}
-        manifestDetail={manifestDetail ?? null}
-        captainCallsign={pilotCallsign}
-        isDeparting={false}
-      />
     </div>
   );
 }

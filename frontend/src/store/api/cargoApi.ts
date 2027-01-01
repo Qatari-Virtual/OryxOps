@@ -1,4 +1,5 @@
 import { cleanQueryParams, oryxOpsApi } from "./oryxOpsApi";
+import type { CargoAirportMeta } from "../../lib/cargoAirports";
 
 const CARGO_ASSET_BASE = `${import.meta.env.VITE_API_URL || "/api"}/cargo/assets`;
 import type {
@@ -34,6 +35,11 @@ export function getCargoAssetUrl(imageId: string): string {
 
 export const cargoApi = oryxOpsApi.injectEndpoints({
   endpoints: (builder) => ({
+    getCargoAirportsMeta: builder.query<CargoAirportMeta[], void>({
+      query: () => "/cargo/airports/meta",
+      providesTags: [{ type: "CargoAdmin", id: "AIRPORTS" }],
+    }),
+
     listWarehousePallets: builder.query<CargoWarehouseResponse, CargoWarehouseQuery | void>({
       query: (params) => ({
         url: "/cargo/warehouse",
@@ -385,6 +391,7 @@ export const cargoApi = oryxOpsApi.injectEndpoints({
 });
 
 export const {
+  useGetCargoAirportsMetaQuery,
   useListWarehousePalletsQuery,
   useLazyListWarehousePalletsQuery,
   useReservePalletMutation,

@@ -179,9 +179,18 @@ export default function PaperManifestSheet({
   const ldPallets = pallets.filter((p) => p.current_slot_code?.startsWith("LD-"));
   const mdWeightKg = mdPallets.reduce((sum, p) => sum + p.weight_kg, 0);
   const ldWeightKg = ldPallets.reduce((sum, p) => sum + p.weight_kg, 0);
-  const totalKg = manifestDetail?.total_weight_kg ?? deck.total_weight_kg;
+  const totalKg =
+    (manifestDetail?.total_weight_kg && manifestDetail.total_weight_kg > 0
+      ? manifestDetail.total_weight_kg
+      : 0) ||
+    (deck.total_weight_kg && deck.total_weight_kg > 0 ? deck.total_weight_kg : 0) ||
+    mdWeightKg + ldWeightKg;
   const totalLbs =
-    manifestDetail?.total_weight_lbs ?? deck.total_weight_lbs ?? Math.round(totalKg * 2.20462);
+    manifestDetail?.total_weight_lbs && manifestDetail.total_weight_lbs > 0
+      ? manifestDetail.total_weight_lbs
+      : deck.total_weight_lbs && deck.total_weight_lbs > 0
+        ? deck.total_weight_lbs
+        : Math.round(totalKg * 2.20462);
   const maxPayloadKg = deck.max_payload_kg || deck.fleet.profile?.max_payload_kg || 102000;
   const payloadPct = Math.min(100, Math.round((totalKg / Math.max(1, maxPayloadKg)) * 100));
 
@@ -194,7 +203,7 @@ export default function PaperManifestSheet({
   ).toUpperCase();
   const originIcao = (manifest?.origin_icao ?? deck.fleet.current_icao).toUpperCase();
   const rawDest = (destinationOverride?.trim() || manifest?.destination_icao || "").toUpperCase();
-  const destIcao = rawDest && rawDest !== originIcao ? rawDest : rawDest || "TBD";
+  const destIcao = rawDest && rawDest !== originIcao ? rawDest : "TBD";
   const manifestNo = manifest ? `#${String(manifest.id).padStart(4, "0")}` : "—";
 
   const [copied, setCopied] = React.useState(false);
@@ -362,19 +371,19 @@ export default function PaperManifestSheet({
             Cargo Loadsheet
           </h3>
 
-          <div className="overflow-x-auto border border-[var(--paper-rule)]">
+          <div className="overflow-x-auto border border-[var(--paper-rule)] print:overflow-visible">
             <table
               data-testid="paper-loadsheet-table"
-              className="w-full border-collapse text-left text-xs"
+              className="w-full border-collapse text-left text-xs print:table-fixed print:text-[10px]"
             >
               <thead>
                 <tr className="border-b-2 border-[var(--paper-rule-strong)] bg-[var(--paper-surface)] font-mono text-[10px] uppercase tracking-wider text-[var(--paper-muted)]">
-                  <th className="w-14 px-3.5 py-2 font-bold">Qty</th>
-                  <th className="px-3.5 py-2 font-bold">Cargo Type</th>
-                  <th className="px-3.5 py-2 font-bold">Product Tier</th>
-                  <th className="px-3.5 py-2 font-bold">Deck / Slots</th>
-                  <th className="px-3.5 py-2 text-right font-bold">Total Weight</th>
-                  <th className="w-24 px-3.5 py-2 font-bold">SHC</th>
+                  <th className="w-12 px-2 py-2 font-bold sm:w-14 sm:px-3.5 print:w-10 print:px-1.5">Qty</th>
+                  <th className="px-2 py-2 font-bold sm:px-3.5 print:px-1.5">Cargo Type</th>
+                  <th className="px-2 py-2 font-bold sm:px-3.5 print:px-1.5">Product Tier</th>
+                  <th className="px-2 py-2 font-bold sm:px-3.5 print:px-1.5">Deck / Slots</th>
+                  <th className="px-2 py-2 text-right font-bold sm:px-3.5 print:w-20 print:px-1.5">Total Weight</th>
+                  <th className="w-16 px-2 py-2 font-bold sm:w-24 sm:px-3.5 print:w-14 print:px-1.5">SHC</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[var(--paper-rule)]">
@@ -389,23 +398,23 @@ export default function PaperManifestSheet({
                   </tr>
                 ) : (
                   groups.map((g) => (
-                    <tr key={g.key}>
-                      <td className="px-3.5 py-2.5 font-mono font-extrabold tabular-nums text-[var(--paper-ink)]">
+                    <tr key={g.key} className="print:break-inside-avoid">
+                      <td className="px-2 py-2 font-mono font-extrabold tabular-nums text-[var(--paper-ink)] sm:px-3.5 sm:py-2.5 print:px-1.5">
                         {g.qty}&times;
                       </td>
-                      <td className="px-3.5 py-2.5 font-semibold text-[var(--paper-ink)]">
+                      <td className="px-2 py-2 font-semibold text-[var(--paper-ink)] sm:px-3.5 sm:py-2.5 print:break-words print:px-1.5">
                         {g.displayName}
                       </td>
-                      <td className="px-3.5 py-2.5 font-mono text-[11px] text-[var(--paper-muted)]">
+                      <td className="px-2 py-2 font-mono text-[11px] text-[var(--paper-muted)] sm:px-3.5 sm:py-2.5 print:break-words print:px-1.5">
                         {g.tierName}
                       </td>
-                      <td className="px-3.5 py-2.5 font-mono text-[11px] font-semibold text-[var(--paper-ink)]">
+                      <td className="px-2 py-2 font-mono text-[11px] font-semibold text-[var(--paper-ink)] sm:px-3.5 sm:py-2.5 print:break-words print:px-1.5">
                         {formatCompactSlots(g.slots)}
                       </td>
-                      <td className="px-3.5 py-2.5 text-right font-mono font-bold tabular-nums text-[var(--paper-ink)]">
+                      <td className="px-2 py-2 text-right font-mono font-bold tabular-nums text-[var(--paper-ink)] sm:px-3.5 sm:py-2.5 print:px-1.5">
                         {g.totalWeightKg.toLocaleString("en-US")} kg
                       </td>
-                      <td className="px-3.5 py-2.5 font-mono text-[11px]">
+                      <td className="px-2 py-2 font-mono text-[11px] sm:px-3.5 sm:py-2.5 print:px-1.5">
                         {g.shcCodes.length > 0 ? (
                           <span
                             className={

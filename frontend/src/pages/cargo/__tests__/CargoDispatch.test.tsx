@@ -371,7 +371,7 @@ describe("CargoDispatch (TASK-C4.7)", () => {
     renderCargoDispatch("1");
 
     // 1. The deck bar holds aircraft identity; actions sit on the page above it
-    expect(await screen.findByRole("button", { name: /Loadsheet/i })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Loadsheet/i })).not.toBeInTheDocument();
     expect(await screen.findByRole("button", { name: /^Release$/i })).toBeInTheDocument();
     expect(await screen.findByRole("heading", { name: /Equine Air Stall/i })).toBeInTheDocument();
 
@@ -436,14 +436,7 @@ describe("CargoDispatch (TASK-C4.7)", () => {
       );
     });
 
-    // 5. Open Loadsheet & NOTOC Sheet (read-only preview) — no duplicate depart form inside sheet
-    fireEvent.click(screen.getByRole("button", { name: /Loadsheet/i }));
-    expect(await screen.findByText(/AIR CARGO MANIFEST/i)).toBeInTheDocument();
-    expect(screen.getByText(/NOTOC — Special Loads & Limits/i)).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /Confirm Load \/ Depart/i })).not.toBeInTheDocument();
-
-    // Close sheet and click Dispatch (2) -> /cargo/flights/:manifestId
-    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+    // 5. Click Depart with 2 -> /cargo/flights/:manifestId (manifest generates on depart)
     fireEvent.click(screen.getByRole("button", { name: /Depart with 2/i }));
     expect(await screen.findByTestId("flight-center-route")).toBeInTheDocument();
   });

@@ -1363,7 +1363,7 @@ export default function CargoFlightCenter({
       )}
 
       {/* ===================== PAPER AIR CARGO MANIFEST & NOTOC ===================== */}
-      {!isCompletedStage && deck && (
+      {!isLoadingStage && !isCompletedStage && deck && (
         <PaperManifestSheet
           deck={deck}
           manifestDetail={manifest}
