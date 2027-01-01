@@ -460,13 +460,57 @@ async def unreserve_pallet(
     return pallet
 
 
-async def claim_fleet(
-    db: AsyncSession, fleet_id: int, pilot_id: int, copilot_pilot_id: int | None = None
-) -> CargoFleet:
-    settings_map = await load_settings_map(db)
-    othh_hours = int(settings_map.get("claim_timeout_othh_hours", 6))
-    outstation_hours = int(settings_map.get("claim_timeout_outstation_hours", 12))
+async def _assert_can_claim_virtual_fleet(
+    db: AsyncSession,
+    fleet: CargoFleet,
+    pilot_id: int,
+    *,
+    main_db: AsyncSession | None = None,
+) -> None:
+    """Enforce: one person can only claim 1 VIRTUAL cargo plane at a time (except Executives)."""
+    if fleet.mode != "VIRTUAL":
+        return
 
+    if main_db is not None:
+        from app.core.dependencies import is_executive_pilot
+        from app.models.live_models import Pilot
+
+        pilot = (
+            await main_db.execute(select(Pilot).where(Pilot.id == pilot_id))
+        ).scalar_one_or_none()
+        if pilot is not None and await is_executive_pilot(main_db, pilot):
+            return
+
+    existing = (
+        await db.execute(
+            select(CargoFleet)
+            .where(
+                CargoFleet.id != fleet.id,
+                CargoFleet.mode == "VIRTUAL",
+                CargoFleet.status.in_(("CLAIMED", "IN_FLIGHT")),
+                CargoFleet.claimed_by_pilot_id == pilot_id,
+            )
+            .limit(1)
+        )
+    ).scalar_one_or_none()
+    if existing is not None:
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                f"You already have a virtual cargo aircraft claimed ({existing.registration}). "
+                "Release or complete it before claiming another."
+            ),
+        )
+
+
+async def claim_fleet(
+    db: AsyncSession,
+    fleet_id: int,
+    pilot_id: int,
+    copilot_pilot_id: int | None = None,
+    *,
+    main_db: AsyncSession | None = None,
+) -> CargoFleet:
     fleet = (
         await db.execute(
             select(CargoFleet).where(CargoFleet.id == fleet_id).with_for_update()
@@ -486,13 +530,14 @@ async def claim_fleet(
             detail="Co-pilot assignment on a single leg is only allowed in LIVE mode",
         )
 
+    await _assert_can_claim_virtual_fleet(db, fleet, pilot_id, main_db=main_db)
+
     now = datetime.utcnow()
-    timeout_hours = othh_hours if fleet.current_icao == "OTHH" else outstation_hours
     fleet.status = "CLAIMED"
     fleet.claimed_by_pilot_id = pilot_id
     fleet.claimed_by_copilot_id = copilot_pilot_id if fleet.mode == "LIVE" else None
     fleet.claimed_at = now
-    fleet.claim_expires_at = now + timedelta(hours=timeout_hours)
+    fleet.claim_expires_at = None
 
     await db.commit()
     await db.refresh(fleet)
@@ -1794,10 +1839,6 @@ async def complete_manifest(
             fleet.claimed_at = None
             fleet.claim_expires_at = None
         else:
-            settings_map = await load_settings_map(db)
-            othh_hours = int(settings_map.get("claim_timeout_othh_hours", 6))
-            outstation_hours = int(settings_map.get("claim_timeout_outstation_hours", 12))
-            timeout_hours = othh_hours if arr_icao == "OTHH" else outstation_hours
             fleet.status = "CLAIMED"
             fleet.claimed_by_pilot_id = next_leg.departure_pilot_id
             fleet.claimed_by_copilot_id = (
@@ -1806,7 +1847,7 @@ async def complete_manifest(
                 else None
             )
             fleet.claimed_at = now
-            fleet.claim_expires_at = now + timedelta(hours=timeout_hours)
+            fleet.claim_expires_at = None
     else:
         fleet.status = "READY"
         fleet.claimed_by_pilot_id = None
@@ -2145,18 +2186,13 @@ async def claim_open_leg(
         fleet = (
             await db.execute(select(CargoFleet).where(CargoFleet.id == leg.fleet_id).with_for_update())
         ).scalar_one()
-        settings_map = await load_settings_map(db)
-        timeout_hours = (
-            int(settings_map.get("claim_timeout_othh_hours", 6))
-            if fleet.current_icao == "OTHH"
-            else int(settings_map.get("claim_timeout_outstation_hours", 12))
-        )
+        await _assert_can_claim_virtual_fleet(db, fleet, pilot_id, main_db=main_db)
         now = datetime.utcnow()
         fleet.status = "CLAIMED"
         fleet.claimed_by_pilot_id = pilot_id
         fleet.claimed_by_copilot_id = None
         fleet.claimed_at = now
-        fleet.claim_expires_at = now + timedelta(hours=timeout_hours)
+        fleet.claim_expires_at = None
 
     await db.commit()
     await db.refresh(leg)
@@ -2289,27 +2325,8 @@ async def run_cleanup(db: AsyncSession) -> dict[str, int]:
             )
         )
 
-    # 3. Auto-release expired aircraft claims (preserving CARRIED_OVER through-cargo)
-    exp_fleet = list(
-        (
-            await db.execute(
-                select(CargoFleet).where(
-                    CargoFleet.status == "CLAIMED",
-                    CargoFleet.claim_expires_at.is_not(None),
-                    CargoFleet.claim_expires_at < now,
-                )
-            )
-        )
-        .scalars()
-        .all()
-    )
-    for fl in exp_fleet:
-        await _release_loading_manifest_safely(db, fl, None, "Claim timer expired")
-        fl.status = "READY"
-        fl.claimed_by_pilot_id = None
-        fl.claimed_by_copilot_id = None
-        fl.claimed_at = None
-        fl.claim_expires_at = None
+    # 3. Leg/claim time limits are disabled — claimed aircraft are never auto-released.
+    exp_fleet: list[CargoFleet] = []
 
     # 4. Delete DELIVERED / EXPIRED pallets older than retention_months from COALESCE(delivered_at, updated_at)
     cutoff = now - timedelta(days=retention_months * 30)

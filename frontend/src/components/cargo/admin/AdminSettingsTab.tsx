@@ -49,6 +49,11 @@ const SETTING_LABELS: Record<string, string> = {
   dg_spawn_chance: "Dangerous Goods Chance",
 };
 
+const DEPRECATED_SETTING_KEYS = new Set([
+  "claim_timeout_othh_hours",
+  "claim_timeout_outstation_hours",
+]);
+
 function formatLabel(settingKey: string): string {
   if (SETTING_LABELS[settingKey]) return SETTING_LABELS[settingKey];
   return settingKey
@@ -92,9 +97,12 @@ export default function AdminSettingsTab() {
   } | null>(null);
 
   const filteredSettings = useMemo(() => {
+    const active = settings.filter(
+      (item) => !DEPRECATED_SETTING_KEYS.has(item.setting_key),
+    );
     const q = searchTerm.trim().toLowerCase();
-    if (!q) return settings;
-    return settings.filter((item) => {
+    if (!q) return active;
+    return active.filter((item) => {
       const label = formatLabel(item.setting_key).toLowerCase();
       return (
         item.setting_key.toLowerCase().includes(q) ||

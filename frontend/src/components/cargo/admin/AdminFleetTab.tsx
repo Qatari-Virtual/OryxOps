@@ -98,13 +98,6 @@ function mapFleetStatusToPill(status: FleetStatus): FlightStatus {
   }
 }
 
-function formatUtcShort(iso: string | null): string {
-  if (!iso) return "";
-  const parsed = new Date(iso);
-  if (Number.isNaN(parsed.getTime())) return iso;
-  return parsed.toISOString().slice(0, 16).replace("T", " ") + "Z";
-}
-
 function extractErrorMessage(err: unknown, fallback: string): string {
   if (err && typeof err === "object") {
     const data = (err as { data?: { detail?: unknown; message?: string } }).data;
@@ -414,12 +407,7 @@ export default function AdminFleetTab() {
                     </TableCell>
                     <TableCell mono className="text-xs text-muted-foreground">
                       {frame.claimed_by_pilot_id !== null ? (
-                        <span>
-                          Pilot #{frame.claimed_by_pilot_id}
-                          {frame.claim_expires_at
-                            ? ` · ${formatUtcShort(frame.claim_expires_at)}`
-                            : ""}
-                        </span>
+                        <span>Pilot #{frame.claimed_by_pilot_id}</span>
                       ) : (
                         <span className="font-sans">Unclaimed</span>
                       )}

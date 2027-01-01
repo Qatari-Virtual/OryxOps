@@ -1050,5 +1050,110 @@ class TestCargoPirepAndMultiLeg(unittest.TestCase):
         self.assertEqual([e.event_type for e in events_all], ["DELIVERED", "UNLOADED_OPEN"])
 
 
+class TestCargoVirtualClaimLimitAndNoTimer(unittest.TestCase):
+    class _Res:
+        def __init__(self, obj=None, rows=None):
+            self._obj = obj
+            self._rows = rows if rows is not None else []
+
+        def scalar_one_or_none(self):
+            return self._obj
+
+        def scalars(self):
+            return self
+
+        def all(self):
+            return self._rows
+
+    def test_non_executive_blocked_from_second_virtual_claim(self):
+        import asyncio
+        from types import SimpleNamespace
+        from unittest.mock import AsyncMock, patch
+        from fastapi import HTTPException
+        from app.services.cargo_service import claim_fleet
+
+        target_fleet = SimpleNamespace(
+            id=2,
+            registration="A7-BFE",
+            mode="VIRTUAL",
+            status="READY",
+            current_icao="OTHH",
+            claimed_by_pilot_id=None,
+            claimed_by_copilot_id=None,
+            claimed_at=None,
+            claim_expires_at=None,
+        )
+        existing_claim = SimpleNamespace(id=1, registration="A7-BFD")
+        pilot = SimpleNamespace(id=42, callsign="QRV420")
+
+        cargo_db = AsyncMock()
+        cargo_db.execute = AsyncMock(
+            side_effect=[self._Res(target_fleet), self._Res(existing_claim)]
+        )
+        main_db = AsyncMock()
+        main_db.execute = AsyncMock(return_value=self._Res(pilot))
+
+        with patch("app.core.dependencies.is_executive_pilot", new=AsyncMock(return_value=False)):
+            with self.assertRaises(HTTPException) as ctx:
+                asyncio.run(claim_fleet(cargo_db, 2, 42, main_db=main_db))
+        self.assertEqual(ctx.exception.status_code, 409)
+        self.assertIn("A7-BFD", ctx.exception.detail)
+
+    def test_executive_allowed_second_virtual_claim_with_no_expiry(self):
+        import asyncio
+        from types import SimpleNamespace
+        from unittest.mock import AsyncMock, patch
+        from app.services.cargo_service import claim_fleet
+
+        target_fleet = SimpleNamespace(
+            id=2,
+            registration="A7-BFE",
+            mode="VIRTUAL",
+            status="READY",
+            current_icao="OTHH",
+            claimed_by_pilot_id=None,
+            claimed_by_copilot_id=None,
+            claimed_at=None,
+            claim_expires_at=None,
+        )
+        pilot = SimpleNamespace(id=1, callsign="QRV001")
+
+        cargo_db = AsyncMock()
+        cargo_db.execute = AsyncMock(return_value=self._Res(target_fleet))
+        cargo_db.commit = AsyncMock()
+        cargo_db.refresh = AsyncMock()
+        main_db = AsyncMock()
+        main_db.execute = AsyncMock(return_value=self._Res(pilot))
+
+        with patch("app.core.dependencies.is_executive_pilot", new=AsyncMock(return_value=True)):
+            result = asyncio.run(claim_fleet(cargo_db, 2, 1, main_db=main_db))
+
+        self.assertEqual(result.status, "CLAIMED")
+        self.assertEqual(result.claimed_by_pilot_id, 1)
+        self.assertIsNone(result.claim_expires_at)
+
+    def test_run_cleanup_never_auto_releases_claims(self):
+        import asyncio
+        from unittest.mock import AsyncMock, MagicMock, patch
+        from app.services.cargo_service import run_cleanup
+
+        del_res = MagicMock()
+        del_res.rowcount = 0
+        cargo_db = AsyncMock()
+        cargo_db.execute = AsyncMock(
+            side_effect=[
+                self._Res(rows=[]),  # expired reservations
+                self._Res(rows=[]),  # expired pallets
+                del_res,             # old pallets delete
+            ]
+        )
+        cargo_db.commit = AsyncMock()
+
+        with patch("app.services.cargo_service.load_settings_map", new=AsyncMock(return_value={"retention_months": "6"})):
+            summary = asyncio.run(run_cleanup(cargo_db))
+
+        self.assertEqual(summary["claims_auto_released"], 0)
+
+
 if __name__ == "__main__":
     unittest.main()

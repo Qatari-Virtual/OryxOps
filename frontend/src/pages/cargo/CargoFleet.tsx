@@ -58,23 +58,13 @@ function stateOf(frame: CargoFleetOut): State | null {
   return null;
 }
 
-function formatClaimExpiry(iso: string | null): string | null {
-  if (!iso) return null;
-  const normalized = /(?:Z|[+-]\d{2}:?\d{2})$/i.test(iso) ? iso : `${iso}Z`;
-  const diffMs = new Date(normalized).getTime() - Date.now();
-  if (diffMs <= 0) return "Expired";
-  const mins = Math.floor(diffMs / 60000);
-  const h = Math.floor(mins / 60);
-  const m = mins % 60;
-  return `${h}h ${String(m).padStart(2, "0")}m left`;
-}
-
 function claimErrorMessage(error: unknown): string {
   const { status, data } = error as { status?: unknown; data?: { detail?: unknown } };
+  if (typeof data?.detail === "string" && data.detail.trim().length > 0) {
+    return data.detail;
+  }
   if (status === 409) return "Another pilot claimed this freighter first.";
-  return typeof data?.detail === "string"
-    ? data.detail
-    : "Could not claim this aircraft. Try again shortly.";
+  return "Could not claim this aircraft. Try again shortly.";
 }
 
 function ActiveCargoFlightCard({ frame }: { frame: CargoFleetOut }) {
@@ -205,7 +195,6 @@ function FleetRow({
 }) {
   const { data: deck } = useGetCargoDeckQuery(frame.id);
   const state = stateOf(frame);
-  const expiry = frame.status === "CLAIMED" ? formatClaimExpiry(frame.claim_expires_at) : null;
   const city = getCargoAirportMeta(frame.current_icao)?.city;
   const flagUrl = getCargoFlagUrl(frame.current_icao);
 
@@ -242,7 +231,6 @@ function FleetRow({
               <span className={cn("inline-flex items-center gap-1 font-semibold", state.tone)}>
                 <state.icon className="size-4" aria-hidden="true" />
                 {state.label}
-                {expiry && ` \u00b7 ${expiry}`}
               </span>
             )}
           </p>

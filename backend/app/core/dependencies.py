@@ -61,6 +61,23 @@ def is_cargo_full_admin(pilot) -> bool:
     return is_cargo_full_admin_pilot(pilot)
 
 
+async def is_executive_pilot(db: AsyncSession, pilot) -> bool:
+    """Return True if pilot is a global admin (QRV001-QRV004) or holds Executive staff level."""
+    if is_global_admin_pilot(pilot):
+        return True
+    from app.models.live_models import StaffRole
+
+    role_res = await db.execute(
+        select(StaffRole.id)
+        .where(
+            StaffRole.user_id == pilot.id,
+            StaffRole.level == "Executive",
+        )
+        .limit(1)
+    )
+    return role_res.scalar_one_or_none() is not None
+
+
 async def get_current_cargo_admin(
     pilot=Depends(get_current_pilot),
     db: AsyncSession = Depends(get_db),

@@ -10,7 +10,6 @@ import {
   RiFlightTakeoffLine,
   RiMagicLine,
   RiRefreshLine,
-  RiTimeLine,
   RiUploadLine,
 } from "@remixicon/react";
 import B77FDeckMap, { type DeckViewMode } from "@/components/cargo/B77FDeckMap";
@@ -80,18 +79,6 @@ function formatDispatchError(error: unknown, fallback: string): string {
     return `Conflict: ${message}`;
   }
   return message;
-}
-
-function formatClaimCountdown(iso: string | null, status: string): string {
-  if (status === "IN_FLIGHT") return "In Flight";
-  if (!iso) return "Unclaimed";
-  const normalized = /(?:Z|[+-]\d{2}:?\d{2})$/i.test(iso) ? iso : `${iso}Z`;
-  const diffMs = new Date(normalized).getTime() - Date.now();
-  if (diffMs <= 0) return "Expired";
-  const totalMins = Math.floor(diffMs / 60000);
-  const hours = Math.floor(totalMins / 60);
-  const mins = totalMins % 60;
-  return `${hours}h ${String(mins).padStart(2, "0")}m`;
 }
 
 function DispatchSkeleton() {
@@ -571,7 +558,6 @@ export default function CargoDispatch({ mode: opMode = "load" }: { mode?: "load"
   }
 
   const { fleet, manifest } = deck;
-  const claimCountdown = formatClaimCountdown(fleet.claim_expires_at, fleet.status);
   const loadedCount = deck.loaded_pallets.length;
   const dueCount = deck.loaded_pallets.filter(
     (p) => p.destination_icao.toUpperCase() === currentAirportIcao.toUpperCase(),
@@ -579,15 +565,12 @@ export default function CargoDispatch({ mode: opMode = "load" }: { mode?: "load"
 
   const headerBarContent = (
     <div className="flex flex-wrap items-center justify-between gap-2">
-      <span
-        title="Time left on the claim"
-        className={cn(
-          "inline-flex items-center gap-1.5 text-sm tabular-nums",
-          claimCountdown === "Expired" ? "text-destructive" : "text-muted-foreground",
-        )}
-      >
-        <RiTimeLine className="size-4" aria-hidden="true" />
-        {claimCountdown}
+      <span className="inline-flex items-center gap-1.5 text-sm text-muted-foreground">
+        {fleet.status === "IN_FLIGHT"
+          ? "In Flight"
+          : fleet.status === "CLAIMED"
+            ? "Claimed"
+            : "Unclaimed"}
       </span>
 
       <div className="flex flex-wrap items-center gap-1.5">

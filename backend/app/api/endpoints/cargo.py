@@ -294,9 +294,12 @@ async def claim_cargo_fleet(
     body: CargoClaimRequest | None = None,
     pilot=Depends(get_current_pilot),
     db: AsyncSession = Depends(get_cargo_db),
+    main_db: AsyncSession = Depends(get_db),
 ):
     copilot_id = body.copilot_pilot_id if body else None
-    return await cargo_service.claim_fleet(db, fleet_id, pilot.id, copilot_id)
+    return await cargo_service.claim_fleet(
+        db, fleet_id, pilot.id, copilot_id, main_db=main_db
+    )
 
 
 @router.post("/fleet/{fleet_id}/release", response_model=CargoFleetOut)
