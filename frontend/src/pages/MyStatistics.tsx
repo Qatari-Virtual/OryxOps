@@ -7,9 +7,9 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Skeleton } from "@/components/ui/skeleton";
 import { useGetMyStatisticsQuery, type FlightRecord, type MyStatistics } from "@/store/api/myStatisticsApi";
 
+// The flight log is not read further back than 180 days.
 const PERIODS: [string, string][] = [
-  ["all", "All time"],
-  ["year", "This year"],
+  ["last_180_days", "Last 180 days"],
   ["last_90_days", "Last 90 days"],
   ["last_30_days", "Last 30 days"],
 ];
@@ -57,11 +57,11 @@ function Figures({ data }: { data: MyStatistics }) {
     <>
       <div className="grid grid-cols-2 gap-4 sm:grid-cols-3">
         <Stat label="Flights" value={data.flights} />
-        <Stat label="Credited hours" value={data.credited_hours} />
+        <Stat label="Flight hours" value={data.hours} />
         <Stat label="Average flight" value={`${data.average_hours} h`} />
         <Stat label="Routes" value={data.routes} />
         <Stat label="Airports" value={data.airports} />
-        <Stat label="Fuel used" value={data.fuel_used.toLocaleString("en-GB")} />
+        <Stat label="Aircraft types" value={data.aircraft_types} />
       </div>
       <Ranking
         title="Top routes"
@@ -99,8 +99,16 @@ function Figures({ data }: { data: MyStatistics }) {
 }
 
 export default function MyStatisticsPage() {
-  const [period, setPeriod] = React.useState("all");
-  const { currentData, isError } = useGetMyStatisticsQuery(period);
+  const [period, setPeriod] = React.useState("last_180_days");
+  const { currentData, isError, refetch } = useGetMyStatisticsQuery(period);
+
+  // Infinite Flight figures may not be shown once they are an hour old.
+  const expires = currentData?.expires_at;
+  React.useEffect(() => {
+    if (!expires) return;
+    const timer = setTimeout(refetch, Math.max(10_000, Date.parse(expires) - Date.now()));
+    return () => clearTimeout(timer);
+  }, [expires, refetch]);
 
   return (
     <Page
@@ -126,10 +134,23 @@ export default function MyStatisticsPage() {
         </p>
       ) : !currentData ? (
         <Skeleton className="h-40 w-full" />
-      ) : currentData.flights === 0 ? (
-        <p className="text-sm text-muted-foreground">No approved flights in this period.</p>
+      ) : !currentData.linked ? (
+        <p className="text-sm text-muted-foreground">
+          Your Infinite Flight account is not linked to your Crew Center profile.
+        </p>
       ) : (
-        <Figures data={currentData} />
+        <>
+          {!currentData.complete && (
+            <p className="text-sm text-amber-600 dark:text-amber-400">
+              Some aircraft logs could not be read, so figures may be low.
+            </p>
+          )}
+          {currentData.flights === 0 ? (
+            <p className="text-sm text-muted-foreground">No Live Fleet flights in this period.</p>
+          ) : (
+            <Figures data={currentData} />
+          )}
+        </>
       )}
     </Page>
   );

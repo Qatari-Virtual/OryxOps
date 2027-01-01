@@ -1,64 +1,68 @@
-"""My Statistics (docs/my-statistics-spec.md), on the staff statistics fixtures."""
+"""My Statistics (docs/my-statistics-spec.md), on the flight-log fixtures."""
 
 from __future__ import annotations
 
 import unittest
-from datetime import date
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from app.api.my_statistics import router
-from app.core.dependencies import get_current_access
-from tests import test_staff_stats_api as fixtures
+from app.core.dependencies import get_current_access, get_current_pilot
+from tests import test_flight_log_stats as fixtures
 
-
-class Access:
-    def __init__(self, allowed: bool):
-        self.has_pilot_access = allowed
+TODAY = fixtures.NOW.date()
 
 
 class MyStatisticsTests(unittest.TestCase):
     # Borrow the fixtures without inheriting, which would run the staff tests again.
-    setUp = fixtures.StaffStatsTestCase.setUp
-    tearDown = fixtures.StaffStatsTestCase.tearDown
-    _add_pireps = fixtures.StaffStatsTestCase._add_pireps
-    _add_rows = fixtures.StaffStatsTestCase._add_rows
-    make_client = fixtures.StaffStatsTestCase.make_client
+    setUp = fixtures.FlightLogBase.setUp
+    tearDown = fixtures.FlightLogBase.tearDown
+    gateway_client = fixtures.FlightLogBase.gateway_client
 
-    def get(self, pilot_id: int = 2, allowed: bool = True, **params):
-        client = self.make_client(pilot_id=pilot_id)
-        client.app.include_router(router, prefix="/api")
-        client.app.dependency_overrides[get_current_access] = lambda: Access(allowed)
-        with patch("app.api.my_statistics._utc_today", return_value=date(2026, 12, 30)):
-            return client.get("/api/v1/me/statistics", params=params)
+    def get(self, if_user_id=fixtures.CAPTAIN.upper(), allowed=True, **params):
+        app = self.client.app
+        app.include_router(router, prefix="/api")
+        app.dependency_overrides[get_current_pilot] = lambda: SimpleNamespace(id=2, ifuserid=if_user_id)
+        app.dependency_overrides[get_current_access] = lambda: SimpleNamespace(has_pilot_access=allowed)
+        with patch("app.api.my_statistics._utc_today", return_value=TODAY):
+            return self.client.get("/api/v1/me/statistics", params=params)
 
-    def test_counts_only_the_pilots_own_accepted_flights(self):
-        body = self.get().json()
-        # Rows 2, 4 and 11; the pending and rejected ones are left out.
-        self.assertEqual(body["flights"], 3)
-        self.assertEqual(body["credited_hours"], 5.5)
-        self.assertEqual(body["top_routes"][0], {"departure": "OTHH", "arrival": "EGLL", "flights": 3, "return_flights": 2})
-        self.assertEqual((body["routes"], body["airports"]), (1, 2))
-        self.assertEqual(body["top_aircraft"], [{"name": "Airbus A359", "flights": 3}])
-        self.assertEqual(body["top_registrations"], [{"name": "A7-APA", "flights": 3}])
-        self.assertEqual(body["longest"]["hours"], 2.0)
-        self.assertEqual(body["shortest"]["hours"], 1.5)
+    def test_counts_only_the_pilots_own_fleet_flights(self):
+        response = self.get()
+        self.assertEqual(response.headers["cache-control"], "no-store")
+        body = response.json()
+        # f1, f2, f4 and f5; f3 was cancelled, the others have no captain.
+        self.assertEqual((body["flights"], body["hours"]), (4, 15.0))
+        self.assertEqual(
+            body["top_routes"], [{"departure": "OTHH", "arrival": "EGLL", "flights": 4, "return_flights": 1}]
+        )
+        self.assertEqual(body["top_registrations"], [{"name": "A7-APA", "flights": 4}])
+        self.assertEqual(body["top_aircraft"], [{"name": "Airbus A359", "flights": 4}])
+        self.assertEqual((body["longest"]["hours"], body["shortest"]["hours"]), (5.0, 2.0))
+        self.assertEqual([m["month"] for m in body["months"]], ["2026-11", "2026-12"])
+        self.assertTrue(body["complete"])
+        self.assertEqual(self.requests[0].url.path, "/api/v1/fleet/flights")
 
-    def test_period_and_months(self):
-        body = self.get(period="last_30_days").json()
-        self.assertEqual(body["flights"], 2)
-        all_time = self.get().json()["months"]
-        self.assertEqual([m["month"] for m in all_time], ["2026-11", "2026-12"])
-        self.assertEqual([m["flights"] for m in all_time], [1, 2])
+    def test_pilot_with_no_flights(self):
+        body = self.get(if_user_id="someone-else").json()
+        self.assertEqual((body["flights"], body["longest"], body["months"]), (0, None, []))
 
-    def test_no_flights(self):
-        body = self.get(pilot_id=5).json()
-        self.assertEqual(body["flights"], 0)
-        self.assertIsNone(body["longest"])
-        self.assertEqual(body["months"], [])
+    def test_missing_aircraft_marks_the_figures_incomplete(self):
+        self.sweep["complete"] = False
+        self.sweep["missing_aircraft"] = [
+            {"aircraft_id": "if-A7-APC", "registration": "A7-APC", "reason": "rate_limited"}
+        ]
+        self.assertFalse(self.get().json()["complete"])
 
-    def test_refuses_unknown_period_and_no_access(self):
-        self.assertEqual(self.get(period="forever").status_code, 400)
+    def test_unlinked_account_reads_no_flight_log(self):
+        self.assertEqual(self.get(if_user_id=None).json(), {"linked": False})
+        self.assertEqual(self.requests, [])
+
+    def test_refusals(self):
+        self.assertEqual(self.get(period="all").status_code, 400)
         self.assertEqual(self.get(allowed=False).status_code, 403)
+        self.gateway_status = 500
+        self.assertEqual(self.get().status_code, 503)
 
 
 if __name__ == "__main__":

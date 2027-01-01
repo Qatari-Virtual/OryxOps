@@ -1,23 +1,24 @@
 # My Statistics
 
-A pilot's own flying history: most flown routes, aircraft and airports. Route `/statistics`, the last item of the pilot group in the sidebar. Visible to pilots with portal access.
+A pilot's own Infinite Flight **Live Fleet** flying: most flown routes, aircraft and airports. Route `/statistics`, the last item of the pilot group in the sidebar. Visible to pilots with portal access.
+
+Only Live Fleet flights count. Crew Center PIREPs are not used, because they include regular (non-fleet) flights.
 
 ## API
 
-`GET /api/v1/me/statistics?period=all|year|last_90_days|last_30_days` (default `all`).
+`GET /api/v1/me/statistics?period=last_30_days|last_90_days|last_180_days` (default `last_180_days`).
 
-- Returns figures for the signed-in pilot only. It takes no pilot id. 403 without portal access, 400 for another period.
-- Source: the pilot's own accepted PIREPs (`pireps.status = 1`). Every row the pilot filed is one of their flights, as in the staff pilot leaderboard ([staff-statistics-spec.md](staff-statistics-spec.md)).
-- Periods are UTC and end today. `year` is the calendar year to date.
-- Hours are credited hours: `pireps.flighttime` includes the multiplier. Longest and shortest flight use the same figure; rows without a flight time are left out of both.
-- `flights`, `credited_hours`, `average_hours`, `fuel_used`, `airports`, `routes`: totals. `airports` and `routes` are counts of different ones.
-- Both directions of a route count as one, as in the staff route ranking: `departure` is OTHH, else the first code A to Z, and `return_flights` is how many of `flights` went from `arrival` to `departure`. `routes` counts such pairs.
-- `top_routes`, `top_aircraft`, `top_airports`, `top_registrations`: up to 5 each, most flown first, ties by name. Aircraft are grouped by type name, so liveries of one type count together. A flight counts for its departure and its arrival airport. A registration is a fleet aircraft whose registration is the flight number or ends it.
-- `longest`, `shortest`: one flight each, or null.
-- `months`: the last 12 months at most, oldest first, from the first flight in the period to the current month, empty months included.
-
-Transferred hours and flights are stored only as totals and are not included.
+- Returns figures for the signed-in pilot only. It takes no pilot id. 403 without portal access, 400 for another period, 503 when the flight log cannot be read.
+- Source: the fleet flight log, through the same sweep, cache and data rules as [staff-statistics-spec.md](staff-statistics-spec.md) section 8: nothing is stored or logged, and the response carries `Cache-Control: no-store`. Periods end today (UTC) and reach back at most 180 days.
+- A flight is the pilot's when `pilots.ifuserid` (case-insensitive) is in its crew or pilot times. Cancelled and crashed flights are not counted; flights still in the air are.
+- `linked` is false, with no figures, when the pilot has no `ifuserid`.
+- `flights`, `hours` (the pilot's own time in control), `average_hours`, `airports`, `routes`, `aircraft_types`: totals. The last three count different ones.
+- `top_routes`, `top_aircraft`, `top_airports`, `top_registrations`: up to 5 each, most flown first, ties by name. Aircraft are grouped by type name. A flight counts for its departure and its arrival airport.
+- Both directions of a route count as one, as in the staff route ranking: `departure` is OTHH, else the first code A to Z, and `return_flights` is how many of `flights` went from `arrival` to `departure`.
+- `longest`, `shortest`: by the pilot's time in control, among landed flights with any; or null.
+- `months`: from the first flight in the period to the current month, empty months included.
+- `complete` is false when an aircraft's log was not fully read. `fetched_at`, `expires_at` (`fetched_at` + 1 hour).
 
 ## Page
 
-`Page` titled "My Statistics" with the period select as its action. Sections: totals, Top routes, Top aircraft, Top airports, Top registrations (hidden when empty), Records, By month. With no accepted PIREPs in the period: "No approved flights in this period." Follows [ui-patterns.md](ui-patterns.md).
+`Page` titled "My Statistics" with the period select as its action. Sections: totals, Top routes, Top aircraft, Top airports, Top registrations, Records, By month; empty ones are hidden. No flights: "No Live Fleet flights in this period." Not linked: says the Infinite Flight account is not linked. Incomplete: says some figures may be low. Figures are read again at `expires_at`. Follows [ui-patterns.md](ui-patterns.md).

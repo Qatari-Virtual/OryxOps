@@ -7,10 +7,13 @@ import { oryxOpsApi } from "@/store/api/oryxOpsApi";
 import MyStatistics from "../MyStatistics";
 
 const figures = {
+  linked: true,
+  complete: true,
+  expires_at: null,
   flights: 3,
-  credited_hours: 5.5,
+  hours: 5.5,
   average_hours: 1.8,
-  fuel_used: 12000,
+  aircraft_types: 1,
   airports: 2,
   routes: 2,
   top_routes: [{ departure: "OTHH", arrival: "EGLL", flights: 3, return_flights: 2 }],
@@ -19,7 +22,7 @@ const figures = {
   top_registrations: [],
   longest: { departure: "EGLL", arrival: "OTHH", date: "2026-12-12", hours: 2 },
   shortest: { departure: "OTHH", arrival: "EGLL", date: "2026-12-10", hours: 1.5 },
-  months: [{ month: "2026-12", flights: 2, credited_hours: 3.5 }],
+  months: [{ month: "2026-12", flights: 2, hours: 3.5 }],
 };
 
 function renderPage(body: object, status = 200) {
@@ -50,9 +53,19 @@ describe("My Statistics", () => {
     expect(screen.queryByRole("region", { name: "Top registrations" })).toBeNull();
   });
 
-  it("says when there are no approved flights", async () => {
+  it("says when there are no Live Fleet flights", async () => {
     renderPage({ ...figures, flights: 0 });
-    expect(await screen.findByText("No approved flights in this period.")).toBeTruthy();
+    expect(await screen.findByText("No Live Fleet flights in this period.")).toBeTruthy();
+  });
+
+  it("says when the account is not linked", async () => {
+    renderPage({ linked: false });
+    expect(await screen.findByText(/not linked/)).toBeTruthy();
+  });
+
+  it("warns when the flight log is incomplete", async () => {
+    renderPage({ ...figures, complete: false });
+    expect(await screen.findByText(/figures may be low/)).toBeTruthy();
   });
 
   it("reports a failed load", async () => {

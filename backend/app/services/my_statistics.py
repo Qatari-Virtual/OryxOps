@@ -1,19 +1,24 @@
-"""A pilot's own figures from their accepted PIREPs (docs/my-statistics-spec.md)."""
+"""A pilot's own Live Fleet figures from the flight log (docs/my-statistics-spec.md).
+
+Infinite Flight data: calculated on request, never stored or logged.
+"""
 
 from __future__ import annotations
 
 from collections import Counter
-from datetime import date
+from datetime import date, timedelta
 
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.live_models import Aircraft, LiveAircraft, Pirep
-from app.services.statistics import ACCEPTED_STATUS, _credited_hours, city_pair, resolve_period
+from app.services.statistics import city_pair, get_statistics_source
 
-PERIODS = ("all", "year", "last_90_days", "last_30_days")
+PERIODS = {"last_30_days": 30, "last_90_days": 90, "last_180_days": 180}
+DEFAULT_PERIOD = "last_180_days"
 TOP_SHOWN = 5
-MONTHS_SHOWN = 12
+
+
+def _hours(seconds: float) -> float:
+    return round(seconds / 3600.0, 1)
 
 
 def _top(counts: Counter) -> list[tuple]:
@@ -24,92 +29,76 @@ def _named(counts: Counter) -> list[dict]:
     return [{"name": name, "flights": flights} for name, flights in _top(counts)]
 
 
-def _record(row) -> dict:
+def _record(leg, seconds: float) -> dict:
     return {
-        "departure": row.departure,
-        "arrival": row.arrival,
-        "date": row.date,
-        "hours": _credited_hours(row.flighttime),
+        "departure": leg.origin,
+        "arrival": leg.destination,
+        "date": leg.departed.date(),
+        "hours": _hours(seconds),
     }
 
 
-def _months(rows, today: date) -> list[dict]:
-    dated = [row for row in rows if row.date and row.date <= today]
-    if not dated:
+def _months(flown: list, today: date) -> list[dict]:
+    if not flown:
         return []
-    first = min(row.date for row in dated)
-    # Months as one running number, so stepping over a year end is plain addition.
-    current = today.year * 12 + today.month - 1
-    start = max(first.year * 12 + first.month - 1, current - MONTHS_SHOWN + 1)
     flights: Counter = Counter()
     seconds: Counter = Counter()
-    for row in dated:
-        number = row.date.year * 12 + row.date.month - 1
+    # Months as one running number, so stepping over a year end is plain addition.
+    for leg, own in flown:
+        number = leg.departed.year * 12 + leg.departed.month - 1
         flights[number] += 1
-        seconds[number] += row.flighttime or 0
+        seconds[number] += own
     return [
         {
             "month": f"{number // 12}-{number % 12 + 1:02d}",
             "flights": flights[number],
-            "credited_hours": _credited_hours(seconds[number]),
+            "hours": _hours(seconds[number]),
         }
-        for number in range(start, current + 1)
+        for number in range(min(flights), today.year * 12 + today.month)
     ]
 
 
-async def my_statistics(db: AsyncSession, pilot_id: int, period: str, today: date) -> dict:
+async def my_statistics(db: AsyncSession, if_user_id: str | None, period: str, today: date) -> dict:
     if period not in PERIODS:
-        raise ValueError(f"unknown period '{period}'; expected one of {PERIODS}")
-    clauses = [Pirep.pilotid == pilot_id, Pirep.status == ACCEPTED_STATUS]
-    if period != "all":
-        window = resolve_period(period, today)
-        clauses += [Pirep.date >= window.start, Pirep.date <= window.end]
-    rows = (
-        await db.execute(
-            select(
-                Pirep.departure,
-                Pirep.arrival,
-                Pirep.date,
-                Pirep.flighttime,
-                Pirep.fuelused,
-                Pirep.flightnum,
-                Aircraft.name.label("aircraft"),
-            )
-            .outerjoin(Aircraft, Aircraft.id == Pirep.aircraftid)
-            .where(*clauses)
-            .order_by(Pirep.date, Pirep.id)
-        )
-    ).all()
-    registrations = [
-        registration.upper()
-        for registration in (await db.execute(select(LiveAircraft.registration))).scalars()
-    ]
+        raise ValueError(f"unknown period '{period}'; expected one of {tuple(PERIODS)}")
+    user_id = (if_user_id or "").strip().lower()
+    if not user_id:
+        return {"linked": False}
+
+    start = today - timedelta(days=PERIODS[period] - 1)
+    window = await get_statistics_source("if_flight_log").fleet_legs(db, period, start, today)
+    flown = [(leg, leg.pilots[user_id]) for leg in window.legs if user_id in leg.pilots]
 
     routes: Counter = Counter()
     returns: Counter = Counter()
     aircraft: Counter = Counter()
     airports: Counter = Counter()
     airframes: Counter = Counter()
-    for row in rows:
-        if row.departure and row.arrival:
-            pair = city_pair(row.departure, row.arrival)
+    for leg, _ in flown:
+        if leg.origin and leg.destination:
+            pair = city_pair(leg.origin, leg.destination)
             routes[pair] += 1
-            returns[pair] += row.departure == pair[1]
-        airports.update({code for code in (row.departure, row.arrival) if code})
-        if row.aircraft:
-            aircraft[row.aircraft] += 1
-        number = (row.flightnum or "").strip().upper()
-        airframes.update(r for r in registrations if number == r or number.endswith(f" {r}"))
+            returns[pair] += leg.origin == pair[1]
+        airports.update({code for code in (leg.origin, leg.destination) if code})
+        if leg.aircraft is not None:
+            aircraft[leg.aircraft.name] += 1
+            airframes[leg.aircraft.registration] += 1
 
-    seconds = sum(row.flighttime or 0 for row in rows)
-    timed = [row for row in rows if row.flighttime]
+    total = sum(own for _, own in flown)
+    landed = sorted(
+        ((leg, own) for leg, own in flown if own and leg.arrived), key=lambda item: (item[1], item[0].departed)
+    )
     return {
-        "flights": len(rows),
-        "credited_hours": _credited_hours(seconds),
-        "average_hours": _credited_hours(seconds / len(timed)) if timed else 0.0,
-        "fuel_used": sum(row.fuelused or 0 for row in rows),
+        "linked": True,
+        "complete": window.meta["complete"] and not window.history_incomplete,
+        "fetched_at": window.meta["fetched_at"],
+        "expires_at": window.meta["expires_at"],
+        "flights": len(flown),
+        "hours": _hours(total),
+        "average_hours": _hours(total / len(flown)) if flown else 0.0,
         "airports": len(airports),
         "routes": len(routes),
+        "aircraft_types": len(aircraft),
         "top_routes": [
             {"departure": d, "arrival": a, "flights": n, "return_flights": returns[(d, a)]}
             for (d, a), n in _top(routes)
@@ -117,7 +106,7 @@ async def my_statistics(db: AsyncSession, pilot_id: int, period: str, today: dat
         "top_aircraft": _named(aircraft),
         "top_airports": _named(airports),
         "top_registrations": _named(airframes),
-        "longest": _record(max(timed, key=lambda row: row.flighttime)) if timed else None,
-        "shortest": _record(min(timed, key=lambda row: row.flighttime)) if timed else None,
-        "months": _months(rows, today),
+        "longest": _record(*landed[-1]) if landed else None,
+        "shortest": _record(*landed[0]) if landed else None,
+        "months": _months(flown, today),
     }

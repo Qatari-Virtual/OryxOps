@@ -14,20 +14,24 @@ export interface FlightRecord {
   hours: number;
 }
 
+/** Only `linked` is sent when the Infinite Flight account is not linked. */
 export interface MyStatistics {
+  linked: boolean;
+  complete: boolean;
+  expires_at: string | null;
   flights: number;
-  credited_hours: number;
+  hours: number;
   average_hours: number;
-  fuel_used: number;
   airports: number;
   routes: number;
+  aircraft_types: number;
   top_routes: { departure: string; arrival: string; flights: number; return_flights: number }[];
   top_aircraft: NamedCount[];
   top_airports: NamedCount[];
   top_registrations: NamedCount[];
   longest: FlightRecord | null;
   shortest: FlightRecord | null;
-  months: { month: string; flights: number; credited_hours: number }[];
+  months: { month: string; flights: number; hours: number }[];
 }
 
 export const myStatisticsApi = oryxOpsApi.injectEndpoints({
