@@ -537,11 +537,42 @@ async def remove_fuel_stop(
 # ---------------------------------------------------------------------------
 # Depart & Cancel Lifecycle
 # ---------------------------------------------------------------------------
+async def run_vip_cleanup(db: AsyncSession) -> dict[str, int]:
+    """Purge expired unassigned contracts older than `retention_months` (default 3)."""
+    settings_map = await load_vip_settings(db)
+    months = max(1, setting_int(settings_map, "retention_months", 3))
+    cutoff = datetime.utcnow() - timedelta(days=months * 30)
+
+    stale = (
+        await db.execute(
+            select(VipContract).where(
+                VipContract.status.in_(("EXPIRED", "ARCHIVED")),
+                VipContract.updated_at < cutoff,
+            )
+        )
+    ).scalars().all()
+
+    deleted = 0
+    for c in stale:
+        linked = (
+            await db.execute(
+                select(VipAssignment.id).where(VipAssignment.contract_id == c.id).limit(1)
+            )
+        ).scalar_one_or_none()
+        if linked is None:
+            await db.delete(c)
+            deleted += 1
+
+    await db.commit()
+    return {"deleted_contracts": deleted, "retention_months": months}
+
+
 async def depart_vip_assignment(
     db: AsyncSession,
     *,
     pilot_id: int,
     assignment_id: int,
+    oryxgate: Any | None = None,
 ) -> VipAssignment:
     assignment = await get_assignment_by_id(db, assignment_id)
     if assignment is None or assignment.pilot_id != pilot_id:
@@ -558,6 +589,23 @@ async def depart_vip_assignment(
     next_leg.departed_at = now
     if assignment.mode == "VIRTUAL" and not next_leg.schedule_id:
         next_leg.schedule_id = f"v-vip-{assignment.id}-{next_leg.leg_number}"
+    elif assignment.mode == "LIVE" and not next_leg.schedule_id and oryxgate is not None:
+        live_ac_id = assignment.fleet.live_aircraft_id if assignment.fleet else None
+        create_fn = getattr(oryxgate, "create_timeless_schedule", None)
+        if live_ac_id and callable(create_fn):
+            try:
+                res = await create_fn(
+                    aircraft_id=live_ac_id,
+                    origin=next_leg.origin_icao,
+                    destination=next_leg.destination_icao,
+                    callsign=assignment.callsign_used,
+                    flight_number=assignment.flight_number,
+                )
+                if isinstance(res, dict) and res.get("id"):
+                    next_leg.schedule_id = str(res["id"])
+            except Exception:
+                # Non-fatal so dispatch never blocks on transient OryxGate issues
+                pass
 
     assignment.status = "IN_FLIGHT"
     if assignment.fleet is not None:

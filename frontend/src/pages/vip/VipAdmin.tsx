@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { RiPlayLine } from "@remixicon/react";
+import { RiDeleteBin6Line, RiPlayLine } from "@remixicon/react";
 import { Page, Section, Stat } from "@/components/layout/Page";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -13,19 +13,35 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { VipAirportsTab } from "@/components/vip/admin/VipAirportsTab";
 import { VipEventCreatorTab } from "@/components/vip/admin/VipEventCreatorTab";
 import { VipFeedbackTab } from "@/components/vip/admin/VipFeedbackTab";
 import { VipFleetTab } from "@/components/vip/admin/VipFleetTab";
 import { VipSettingsTab } from "@/components/vip/admin/VipSettingsTab";
 import {
   useGetVipAdminOverviewQuery,
+  useRunVipCleanupMutation,
   useRunVipGeneratorMutation,
 } from "@/store/api/vipAdminApi";
 
 export default function VipAdmin() {
   const { data: overview, isLoading, isError, refetch } = useGetVipAdminOverviewQuery();
   const [runGenerator, { isLoading: generating }] = useRunVipGeneratorMutation();
+  const [runCleanup, { isLoading: cleaning }] = useRunVipCleanupMutation();
   const [banner, setBanner] = useState<{ kind: "ok" | "err"; msg: string } | null>(null);
+
+  const handleRunCleanup = async () => {
+    setBanner(null);
+    try {
+      const res = await runCleanup().unwrap();
+      setBanner({
+        kind: "ok",
+        msg: `Cleaned up ${res.deleted_contracts} expired contract(s) older than ${res.retention_months} month(s).`,
+      });
+    } catch {
+      setBanner({ kind: "err", msg: "VIP cleanup failed." });
+    }
+  };
 
   const handleRunGenerator = async () => {
     setBanner(null);
@@ -45,10 +61,16 @@ export default function VipAdmin() {
       title="VIP Admin"
       className="max-w-5xl"
       actions={
-        <Button size="sm" onClick={handleRunGenerator} disabled={generating}>
-          <RiPlayLine className="mr-1.5 h-4 w-4" aria-hidden="true" />
-          {generating ? "Generating..." : "Run Generator Now"}
-        </Button>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button size="sm" variant="outline" onClick={handleRunCleanup} disabled={cleaning}>
+            <RiDeleteBin6Line className="mr-1.5 h-4 w-4" aria-hidden="true" />
+            {cleaning ? "Cleaning..." : "Run Cleanup"}
+          </Button>
+          <Button size="sm" onClick={handleRunGenerator} disabled={generating}>
+            <RiPlayLine className="mr-1.5 h-4 w-4" aria-hidden="true" />
+            {generating ? "Generating..." : "Run Generator Now"}
+          </Button>
+        </div>
       }
     >
       {banner && (
@@ -69,6 +91,7 @@ export default function VipAdmin() {
           <TabsTrigger value="overview">Overview</TabsTrigger>
           <TabsTrigger value="creator">Create Event</TabsTrigger>
           <TabsTrigger value="fleet">Fleet</TabsTrigger>
+          <TabsTrigger value="airports">Airports</TabsTrigger>
           <TabsTrigger value="settings">Settings</TabsTrigger>
           <TabsTrigger value="feedback">Feedback</TabsTrigger>
         </TabsList>
@@ -148,6 +171,10 @@ export default function VipAdmin() {
 
         <TabsContent value="fleet" className="mt-4">
           <VipFleetTab />
+        </TabsContent>
+
+        <TabsContent value="airports" className="mt-4">
+          <VipAirportsTab />
         </TabsContent>
 
         <TabsContent value="settings" className="mt-4">

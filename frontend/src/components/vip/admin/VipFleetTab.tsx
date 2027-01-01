@@ -1,7 +1,18 @@
 import { useState } from "react";
-import { RiAlertLine, RiFlightTakeoffLine } from "@remixicon/react";
+import { RiAddLine, RiAlertLine, RiFlightTakeoffLine } from "@remixicon/react";
 import { HoldToConfirmButton } from "@/components/kokonut/hold-to-confirm";
+import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   Table,
@@ -12,17 +23,26 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import {
+  useCreateVipFleetMutation,
   useForceReleaseVipFleetMutation,
   useListVipAdminFleetQuery,
   useUpdateVipFleetMutation,
 } from "@/store/api/vipAdminApi";
-import type { VipFleetMode } from "@/types/vip";
+import type { VipDivision, VipFleetMode } from "@/types/vip";
 
 export function VipFleetTab() {
   const { data: fleet, isLoading, isError, refetch } = useListVipAdminFleetQuery();
+  const [createFleet, { isLoading: creating }] = useCreateVipFleetMutation();
   const [updateFleet] = useUpdateVipFleetMutation();
   const [forceRelease] = useForceReleaseVipFleetMutation();
   const [actionError, setActionError] = useState<string | null>(null);
+  const [open, setOpen] = useState(false);
+  const [reg, setReg] = useState("");
+  const [callsignSuffix, setCallsignSuffix] = useState("");
+  const [division, setDivision] = useState<VipDivision>("AMIRI");
+  const [typeIcao, setTypeIcao] = useState("A319");
+  const [mode, setMode] = useState<VipFleetMode>("VIRTUAL");
+  const [currentIcao, setCurrentIcao] = useState("OTHH");
 
   if (isLoading) {
     return <Skeleton className="h-64 w-full rounded-2xl" />;
@@ -56,8 +76,120 @@ export function VipFleetTab() {
     }
   };
 
+  const handleAddTail = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setActionError(null);
+    try {
+      await createFleet({
+        registration: reg.trim().toUpperCase(),
+        callsign_suffix: callsignSuffix.trim() || null,
+        division,
+        type_icao: typeIcao.trim().toUpperCase(),
+        mode,
+        current_icao: currentIcao.trim().toUpperCase() || "OTHH",
+      }).unwrap();
+      setReg("");
+      setCallsignSuffix("");
+      setOpen(false);
+    } catch (err: unknown) {
+      setActionError((err as { data?: { detail?: string } })?.data?.detail || "Failed to add aircraft.");
+    }
+  };
+
   return (
     <div className="space-y-3">
+      <div className="flex items-center justify-between gap-2">
+        <p className="text-sm tabular-nums text-muted-foreground">{fleet.length} aircraft</p>
+        <Dialog open={open} onOpenChange={setOpen}>
+          <DialogTrigger asChild>
+            <Button size="sm">
+              <RiAddLine className="mr-1.5 h-4 w-4" aria-hidden="true" />
+              Add Tail
+            </Button>
+          </DialogTrigger>
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle>Add VIP Aircraft</DialogTitle>
+              <DialogDescription>Register a new Amiri or Executive tail.</DialogDescription>
+            </DialogHeader>
+            <form onSubmit={handleAddTail} className="space-y-3 py-1">
+              <div className="grid grid-cols-2 gap-2">
+                <label className="space-y-1 text-sm">
+                  <span className="font-medium">Registration</span>
+                  <Input
+                    required
+                    value={reg}
+                    onChange={(e) => setReg(e.target.value.toUpperCase())}
+                    placeholder="A7-VIP"
+                  />
+                </label>
+                <label className="space-y-1 text-sm">
+                  <span className="font-medium">Callsign Suffix</span>
+                  <Input
+                    value={callsignSuffix}
+                    onChange={(e) => setCallsignSuffix(e.target.value)}
+                    placeholder="AMIRI 11"
+                  />
+                </label>
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <label className="space-y-1 text-sm">
+                  <span className="font-medium">Division</span>
+                  <select
+                    value={division}
+                    onChange={(e) => setDivision(e.target.value as VipDivision)}
+                    className="flex h-10 w-full rounded-xl border border-border bg-background px-2 text-sm"
+                  >
+                    <option value="AMIRI">AMIRI</option>
+                    <option value="EXECUTIVE">EXECUTIVE</option>
+                  </select>
+                </label>
+                <label className="space-y-1 text-sm">
+                  <span className="font-medium">Type ICAO</span>
+                  <Input
+                    required
+                    value={typeIcao}
+                    onChange={(e) => setTypeIcao(e.target.value.toUpperCase())}
+                    placeholder="A319"
+                  />
+                </label>
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <label className="space-y-1 text-sm">
+                  <span className="font-medium">Mode</span>
+                  <select
+                    value={mode}
+                    onChange={(e) => setMode(e.target.value as VipFleetMode)}
+                    className="flex h-10 w-full rounded-xl border border-border bg-background px-2 text-sm"
+                  >
+                    <option value="VIRTUAL">VIRTUAL</option>
+                    <option value="LIVE">LIVE</option>
+                  </select>
+                </label>
+                <label className="space-y-1 text-sm">
+                  <span className="font-medium">Current ICAO</span>
+                  <Input
+                    required
+                    minLength={4}
+                    maxLength={4}
+                    value={currentIcao}
+                    onChange={(e) => setCurrentIcao(e.target.value.toUpperCase())}
+                    className="tabular-nums"
+                  />
+                </label>
+              </div>
+              <DialogFooter className="pt-2">
+                <Button type="button" variant="outline" onClick={() => setOpen(false)}>
+                  Cancel
+                </Button>
+                <Button type="submit" disabled={creating}>
+                  {creating ? "Adding..." : "Add Aircraft"}
+                </Button>
+              </DialogFooter>
+            </form>
+          </DialogContent>
+        </Dialog>
+      </div>
       {actionError && (
         <p role="alert" className="text-sm font-medium text-destructive">
           {actionError}

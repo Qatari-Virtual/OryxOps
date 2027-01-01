@@ -14,6 +14,7 @@ from datetime import datetime, timedelta
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi.responses import Response
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -53,7 +54,7 @@ from app.schemas.vip import (
     VipSettingOut,
     VipSettingUpdate,
 )
-from app.services import vip_discord, vip_pirep_service, vip_service
+from app.services import vip_discord, vip_pdf_service, vip_pirep_service, vip_service
 from app.services.oryxgate import OryxGateClient
 from app.services.vip_contract_generator import (
     enrich_contract_brief_ai,
@@ -206,16 +207,36 @@ async def depart_assignment(
     assignment_id: int,
     user: Any = Depends(get_current_pilot),
     db: AsyncSession = Depends(get_cargo_db),
+    oryxgate: OryxGateClient | None = Depends(get_oryxgate_client),
 ):
     try:
         row = await vip_service.depart_vip_assignment(
             db,
             pilot_id=_pilot_id(user),
             assignment_id=assignment_id,
+            oryxgate=oryxgate,
         )
         return _serialize_assignment(row)
     except vip_service.VipServiceError as exc:
         raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
+
+
+@router.get("/assignments/{assignment_id}/briefing.pdf")
+async def download_briefing_pdf(
+    assignment_id: int,
+    user: Any = Depends(get_current_pilot),
+    db: AsyncSession = Depends(get_cargo_db),
+):
+    row = await vip_service.get_assignment_by_id(db, assignment_id)
+    if row is None:
+        raise HTTPException(status_code=404, detail="VIP assignment not found.")
+    pdf_bytes = vip_pdf_service.build_vip_briefing_pdf_bytes(row)
+    filename = f"vip-briefing-{row.flight_number}.pdf"
+    return Response(
+        content=pdf_bytes,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
 
 
 @router.post("/assignments/{assignment_id}/cancel", response_model=VipAssignmentOut)
@@ -389,6 +410,14 @@ async def admin_run_generator(
     db: AsyncSession = Depends(get_cargo_db),
 ):
     return await run_vip_generator(db, use_ai=use_ai)
+
+
+@router.post("/admin/cleanup/run")
+async def admin_run_cleanup(
+    staff: Any = Depends(get_current_vip_admin),
+    db: AsyncSession = Depends(get_cargo_db),
+):
+    return await vip_service.run_vip_cleanup(db)
 
 
 @router.post("/admin/contracts", response_model=list[VipContractOut])

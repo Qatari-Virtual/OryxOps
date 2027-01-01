@@ -105,6 +105,39 @@ async def suggest_vip_pirep(
     multiplier = setting_float(settings_map, "default_multiplier", 1.5)
 
     est_minutes = max(25, round((leg.distance_nm / 460.0) * 60)) if leg.distance_nm else 60
+    detected_fpm = leg.landing_fpm
+    detected_minutes = est_minutes
+    detected_date = datetime.utcnow().strftime("%Y-%m-%d")
+
+    # Best-effort LIVE telemetry lookup from OryxGate (`landingStats[]` & recent flights)
+    if oryxgate is not None and assignment.mode == "LIVE" and assignment.fleet and assignment.fleet.live_aircraft_id:
+        get_flights = getattr(oryxgate, "get_aircraft_flights", None)
+        if callable(get_flights):
+            try:
+                flights = await get_flights(assignment.fleet.live_aircraft_id)
+                for f in (flights if isinstance(flights, list) else []):
+                    if not isinstance(f, dict):
+                        continue
+                    orig = str(f.get("originAirport") or f.get("origin") or "").upper()
+                    dest = str(f.get("destinationAirport") or f.get("destination") or "").upper()
+                    if orig == leg.origin_icao and dest == leg.destination_icao:
+                        if f.get("totalTime"):
+                            detected_minutes = max(1, round(float(f["totalTime"])))
+                        lstats = f.get("landingStats") or []
+                        if isinstance(lstats, list) and lstats:
+                            max_vs = max(
+                                abs(float(s.get("verticalSpeed") or 0.0))
+                                for s in lstats
+                                if isinstance(s, dict)
+                            )
+                            if max_vs > 0:
+                                detected_fpm = round(max_vs * 196.850394)
+                        if f.get("created"):
+                            detected_date = str(f["created"])[:10]
+                        break
+            except Exception as exc:
+                logger.warning("OryxGate VIP flight lookup failed: %s", exc)
+
     return {
         "assignment_id": assignment.id,
         "leg_id": leg.id,
@@ -114,10 +147,10 @@ async def suggest_vip_pirep(
         "destination_icao": leg.destination_icao,
         "type_icao": assignment.type_icao,
         "multiplier": multiplier,
-        "suggested_duration_minutes": est_minutes,
-        "suggested_duration_hhmm": format_hhmm(est_minutes),
-        "suggested_landing_fpm": leg.landing_fpm,
-        "suggested_date": datetime.utcnow().strftime("%Y-%m-%d"),
+        "suggested_duration_minutes": detected_minutes,
+        "suggested_duration_hhmm": format_hhmm(detected_minutes),
+        "suggested_landing_fpm": detected_fpm,
+        "suggested_date": detected_date,
         "oryxgate_available": oryxgate is not None,
     }
 

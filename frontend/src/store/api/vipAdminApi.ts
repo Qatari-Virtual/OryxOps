@@ -34,6 +34,17 @@ export const vipAdminApi = oryxOpsApi.injectEndpoints({
       invalidatesTags: ["VipAdmin", "VipBoard"],
     }),
 
+    runVipCleanup: builder.mutation<
+      { deleted_contracts: number; retention_months: number },
+      void
+    >({
+      query: () => ({
+        url: "/vip/admin/cleanup/run",
+        method: "POST",
+      }),
+      invalidatesTags: ["VipAdmin", "VipBoard"],
+    }),
+
     createVipContract: builder.mutation<
       VipContractOut[],
       { body: VipContractCreate; use_ai?: boolean }
@@ -140,6 +151,7 @@ export const vipAdminApi = oryxOpsApi.injectEndpoints({
 export const {
   useGetVipAdminOverviewQuery,
   useRunVipGeneratorMutation,
+  useRunVipCleanupMutation,
   useCreateVipContractMutation,
   useListVipAdminFleetQuery,
   useCreateVipFleetMutation,

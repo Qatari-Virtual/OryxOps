@@ -4,6 +4,7 @@ import {
   RiArrowLeftLine,
   RiCheckLine,
   RiDeleteBinLine,
+  RiDownloadLine,
   RiExternalLinkLine,
   RiFileCopyLine,
   RiFlightTakeoffLine,
@@ -26,6 +27,52 @@ import {
   useRemoveVipFuelStopMutation,
 } from "@/store/api/vipApi";
 
+function SmoothnessRing({
+  score,
+  fpm,
+}: {
+  score: number | null | undefined;
+  fpm: number | null | undefined;
+}) {
+  const max = 5;
+  const percent = score == null ? 0 : Math.min(100, Math.max(0, (score / max) * 100));
+  return (
+    <div className="flex flex-col items-center gap-1">
+      <div
+        role="progressbar"
+        aria-label="Royal Smoothness Score"
+        aria-valuemin={0}
+        aria-valuemax={max}
+        aria-valuenow={score ?? undefined}
+        className="relative size-16"
+      >
+        <svg viewBox="0 0 36 36" className="size-full -rotate-90" aria-hidden="true">
+          <circle cx="18" cy="18" r="16" fill="none" strokeWidth="3" className="stroke-muted" />
+          {percent > 0 && (
+            <circle
+              cx="18"
+              cy="18"
+              r="16"
+              fill="none"
+              strokeWidth="3"
+              strokeLinecap="round"
+              pathLength="100"
+              strokeDasharray={`${percent} 100`}
+              className="stroke-[#C5A059]"
+            />
+          )}
+        </svg>
+        <span className="absolute inset-0 flex items-center justify-center text-sm font-bold tabular-nums text-foreground">
+          {score != null ? score.toFixed(1) : "—"}
+        </span>
+      </div>
+      <span className="text-xs text-muted-foreground tabular-nums">
+        {fpm != null ? `${fpm} fpm` : "Smoothness"}
+      </span>
+    </div>
+  );
+}
+
 export default function VipAssignmentCenter() {
   const { assignmentId } = useParams();
   const id = Number(assignmentId);
@@ -41,6 +88,31 @@ export default function VipAssignmentCenter() {
 
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [actionErr, setActionErr] = useState<string | null>(null);
+  const [downloadingPdf, setDownloadingPdf] = useState(false);
+
+  const handleDownloadPdf = async () => {
+    setActionErr(null);
+    setDownloadingPdf(true);
+    try {
+      const token = localStorage.getItem("token");
+      const base = import.meta.env.VITE_API_URL || "/api";
+      const resp = await fetch(`${base}/vip/assignments/${id}/briefing.pdf`, {
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+      });
+      if (!resp.ok) throw new Error("PDF download failed");
+      const blob = await resp.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `vip-briefing-${assignment?.flight_number || id}.pdf`;
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch {
+      setActionErr("Could not download briefing PDF.");
+    } finally {
+      setDownloadingPdf(false);
+    }
+  };
 
   const handleCopy = async (label: string, text: string) => {
     try {
@@ -120,6 +192,15 @@ export default function VipAssignmentCenter() {
             <RiArrowLeftLine className="mr-1.5 h-4 w-4" aria-hidden="true" />
             Back
           </Link>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={handleDownloadPdf}
+            disabled={downloadingPdf}
+          >
+            <RiDownloadLine className="mr-1.5 h-4 w-4" aria-hidden="true" />
+            {downloadingPdf ? "PDF..." : "Briefing PDF"}
+          </Button>
           {assignment.simbrief_url && (
             <a
               href={assignment.simbrief_url}
@@ -140,7 +221,7 @@ export default function VipAssignmentCenter() {
         </p>
       )}
 
-      <Card className="grid grid-cols-2 gap-4 p-4 sm:grid-cols-4">
+      <Card className="grid grid-cols-2 items-center gap-4 p-4 sm:grid-cols-4">
         <Stat label="Aircraft" value={assignment.type_icao} note={assignment.mode} />
         <Stat
           label="Progress"
@@ -148,11 +229,12 @@ export default function VipAssignmentCenter() {
           note="legs"
         />
         <Stat label="Distance" value={`${assignment.total_nm.toLocaleString()} NM`} />
-        <Stat
-          label="Smoothness"
-          value={assignment.smoothness_score != null ? `${assignment.smoothness_score.toFixed(2)}` : "—"}
-          note={assignment.avg_landing_fpm != null ? `${assignment.avg_landing_fpm} fpm` : undefined}
-        />
+        <div className="flex justify-center sm:justify-end">
+          <SmoothnessRing
+            score={assignment.smoothness_score}
+            fpm={assignment.avg_landing_fpm}
+          />
+        </div>
       </Card>
 
       <Section title="Trip Dossier">
