@@ -1627,10 +1627,9 @@ async def get_manifest_route_options(
 
     recommended_icaos = {r["icao"] for r in recommended}
     hub_stops: list[dict[str, Any]] = []
+    tier_order = {"HUB": 0, "MAJOR": 1, "SPOKE": 2}
     for icao, ap in airports.items():
         if icao == origin or icao in recommended_icaos:
-            continue
-        if ap.tier not in ("HUB", "MAJOR"):
             continue
         dist = _dist(icao)
         if dist is not None and dist > max_range_nm:
@@ -1649,7 +1648,7 @@ async def get_manifest_route_options(
                 "reason": None,
             }
         )
-    hub_stops.sort(key=lambda x: (0 if x["tier"] == "HUB" else 1, x["distance_nm"] or 99999))
+    hub_stops.sort(key=lambda x: (tier_order.get(x["tier"], 3), x["distance_nm"] or 99999))
 
     return {
         "manifest_id": manifest.id,
