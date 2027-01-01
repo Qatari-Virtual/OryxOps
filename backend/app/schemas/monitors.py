@@ -1,7 +1,7 @@
 """OryxGate monitor, alert and aircraft flight models (OryxGate issues 84 and 89).
 
-Response fields are optional: the endpoints are not live yet, and an action that succeeded in
-OryxGate must not fail here because a field is missing.
+Response fields are optional: an action that succeeded in OryxGate must not fail here because a
+field is missing.
 """
 
 from __future__ import annotations

@@ -97,42 +97,50 @@ flowchart LR
 | **4. Available Aircraft** | Formats text embeds of available aircraft. | Categorized, filterable fleet catalog endpoint with real-time location and fuel state. |
 | **5. Assigned Schedule** | Queries active schedule per pilot Discord ID. | Pilot portal view showing active schedule, OFP (Operational Flight Plan), and flight metrics. |
 | **6. Tracking** | Queries live multiplayer positions and formats embed. | Live telemetry stream with Great Circle route projection, ground speed, and bearing. |
-| **7. Stopped Aircraft Guard** | Background cron checks for stopped flights at TOD; sends Discord DM escalation warnings. | OryxGate telemetry fusion detects stopped airframe; OpsCore handles escalation timers and automated release. |
+| **7. Stopped Aircraft Guard** | Background cron checks for stopped flights at TOD; sends Discord DM escalation warnings. | OryxGate detects and tracks the stopped flight; OryxOps shows it in the Guard Console and lets pilots take it over. |
 | **8. Fleet Logs** | Writes audit entries to Discord channels and database. | Structured event log and ACARS audit trail viewable in web console. |
-| **9. Parked Aircraft Guard** | Detects aircraft parked at gate $> X$ hours and auto-releases them. | Central cron enforcing maximum ramp turnaround time and releasing idle aircraft to the roster. |
+| **9. Parked Aircraft Guard** | Detects aircraft parked at gate $> X$ hours and auto-releases them. | OryxGate releases a claimed aircraft that has not taken off in time. |
 
 ---
 
 ## 3. Automated Guard State Machine
 
-The automated guard lifecycle ensures that no airframe remains locked when inactive:
+OryxGate watches every claimed aircraft and is the only service that enforces a time limit (OPS-2). It keeps one monitor per schedule, `takeoff` or `stopped`. OryxOps only reads them (`GET /monitors`) and passes on what staff do in the Guard Console.
+
+The monitors run only while OryxGate has `MONITOR_ENABLED=true`.
 
 ```mermaid
 stateDiagram-v2
-    [*] --> Assigned: Pilot Books / Claims Airframe
-    Assigned --> Preflight: Pre-flight Window (30 min)
-    Preflight --> InactiveWarning: No takeoff detected within 30 min
-    InactiveWarning --> Unassigned: 15 min grace expired (Auto-Released)
-    InactiveWarning --> Airborne: Takeoff detected
-    Preflight --> Airborne: Normal departure
-    
-    Airborne --> Cruising: Normal en-route
-    Cruising --> TODHold: Ground Speed < 50kts while Airborne (AP+ Hold)
-    TODHold --> StoppedAlert: 15 min elapsed
-    StoppedAlert --> EscalatedUnassign: 30 min elapsed without pilot resume (Auto-Released)
-    
-    Cruising --> Landed: Touchdown at destination
-    Landed --> Parked: Engines shutdown at gate
-    Parked --> IdleWarning: Idle at gate > 60 min
-    IdleWarning --> Unassigned: Auto-Released to Global Fleet Pool
-    Unassigned --> [*]
+    state "Takeoff monitor" as Takeoff {
+        [*] --> monitoring: Aircraft claimed
+        monitoring --> warned: Warned near the deadline
+        monitoring --> resolved: Took off
+        warned --> resolved: Took off
+        monitoring --> unassigned: Time is up, or released
+        warned --> unassigned: Time is up, or released
+    }
+    state "Stopped flight monitor" as Stopped {
+        state "monitoring" as s1
+        state "claimed" as s3
+        state "resolved" as s4
+        state "unassigned" as s5
+        [*] --> s1: Stopped in the air
+        s1 --> s3: Taken over
+        s1 --> s4: Resumed or landed
+        s3 --> s4: Landed
+        s1 --> s5: Released
+    }
 ```
+
+- `monitoring` and `warned` are open: they show a countdown or an alert. Only takeoff timers move to `warned`, when a reminder is sent near the deadline; a stopped flight stays `monitoring` after a reminder.
+- `unassigned` means that no crew is left.
+- A stopped flight is not released after 15 or 30 minutes any more. Another pilot can take it over once it has been stopped for 6 hours.
 
 ### Key Operational Rules (MVP Scope)
 0. **Staff Add Schedules, Pilots Pick Them:** `POST /api/v1/bookings` only accepts approved schedules added by staff, and never creates one. `POST /api/v1/fleet/{aircraft_id}/claim` does not enforce this yet: it also claims an aircraft without a schedule, and still accepts a route from the pilot.
 1. **Available Aircraft Definition:** stopped aircraft, and aircraft on the ground with a route that has no crew (the rules of Oryxie's "See Available Flights").
 2. **AP+ / TOD Stopped-Flight Takeover:** Pilots using Autopilot+ (AP+) often leave the simulator during cruise; if they do not return by Top of Descent (TOD), **OryxGate** explicitly flags the flight as `stopped`. Flagged aircraft trigger Discord alerts and become eligible for release/takeover so other pilots are not blocked.
-3. **2-Leg Booking Takeoff Enforcement (`X` Hours Rule):** When a pilot books **2 consecutive legs**, they must **take off in the aircraft within `X` hours** (configurable deadline). If no takeoff is detected by OryxGate before the deadline expires, the multi-leg reservation is automatically cancelled/released back to the available pool.
+3. **Takeoff Enforcement:** a pilot who books 1 or 2 legs must take off within OryxGate's limit, 6 hours at a hub and 12 elsewhere. Without a takeoff by then, OryxGate takes the crew off and OryxOps releases the whole booking.
 
 4. **At Most 3 Aircraft per Pilot (`TASK-7.22`):** as in Oryxie, see section 3.0.
 
@@ -210,7 +218,7 @@ To maintain clean separation of concerns, prevent IF rate-limit bans, and elimin
    - **Always call OryxGate** (see [oryxgate-api-contract.md](./oryxgate-api-contract.md)) for all Infinite Flight v2/v3 data, live fleet telemetry (`GET /api/v1/fleet/live`), stopped-at-TOD flags (`GET /api/v1/fleet/stopped`), ACARS/state-transition events (`GET /api/v1/fleet/events`), fleet claim/release (`POST /api/v1/fleet/aircraft/{id}/claim` & `/release`), pilot lookup & takeoff verification (`GET /api/v1/pilots/{id}`, `GET /api/v1/pilots/{if_user_id}/flights`), and Crew Center PIREP submission (`POST /api/v1/pireps`).
    - **Never call Infinite Flight APIs directly** from OryxOps backend services.
 2. **OryxOps Backend & Direct DB Access:**
-   - **Call the database directly** only for OryxOps' own local operational tables: route schedules, 1-leg/2-leg bookings, `takeoff_deadline_at`, guard alerts, and audit logs.
+   - **Call the database directly** only for OryxOps' own local operational tables: route schedules, 1-leg/2-leg bookings, and audit logs. Takeoff deadlines and guard alerts are not stored; they come from OryxGate's monitors.
 3. **OryxOps WebApp (React 19 Frontend):**
    - User-facing minimal operations portal built on the Qatari Virtual Al-Annabi design system (`shadcn/ui` + Kokonut UI).
    - Consumes OryxOps backend endpoints (which proxy IF/telemetry via OryxGate and read local operational state from DB).
@@ -302,7 +310,7 @@ The backend runs no background sync against Infinite Flight: the former 60 s tra
 1. Asks OryxGate `GET /fleet/schedules` for the airframe and keeps the schedules whose crew holds the pilot's `ifuserid`.
 2. Releases each of them through OryxGate, so both legs go.
 3. A pilot who is neither on that crew nor holds the local claim gets `403`. Another pilot's local claim also gets `403`.
-4. Local cleanup follows: the claim and bookings if the aircraft has a `live_aircraft` row, and the open takeoff monitors in either case. A missing row is not an error.
+4. Local cleanup follows: the claim and bookings, if the aircraft has a `live_aircraft` row. A missing row is not an error. OryxGate closes its own takeoff monitor.
 
 ## 5. Next Steps for Planning
 

@@ -650,7 +650,7 @@ class OryxGateClient:
         return result
 
     # ------------------------------------------------------------------
-    # Monitors and alerts, owned by OryxGate (OryxGate issue 89, not live yet)
+    # Monitors and alerts, owned by OryxGate (OryxGate PR 114)
     # ------------------------------------------------------------------
 
     async def get_monitors(

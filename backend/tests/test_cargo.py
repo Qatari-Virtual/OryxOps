@@ -463,7 +463,7 @@ class TestUnifiedCargoDispatch(unittest.TestCase):
         self.assertIn("dispatch.simbrief.com/options/custom", sb_url)
         self.assertIn("orig=OTHH", sb_url)
         self.assertIn("dest=EBLG", sb_url)
-        self.assertIn("type=B77L", sb_url)
+        self.assertIn("type=B77F", sb_url)
         self.assertIn("fltnum=8012", sb_url)
 
         fa_url = build_flightaware_url("OTHH", "EBLG")
