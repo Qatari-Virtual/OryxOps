@@ -5,6 +5,7 @@ import { RiDownload2Line } from "@remixicon/react";
 import { Heatmap } from "@/components/charts/Heatmap";
 import { TrendChart } from "@/components/charts/TrendChart";
 import { Page, Section } from "@/components/layout/Page";
+import { RoutePair, routeSplit } from "@/components/ops/RoutePair";
 import { Change, Loaded, useStatsFilters } from "@/components/staff/stats";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { downloadCsv } from "@/lib/csv";
@@ -20,13 +21,21 @@ import {
 
 const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
-function ScheduleLink({ departure, arrival }: { departure: string; arrival: string }) {
+function ScheduleLink({
+  departure,
+  arrival,
+  label = "Schedule this route",
+}: {
+  departure: string;
+  arrival: string;
+  label?: string;
+}) {
   return (
     <Link
       to={`/staff/planner?dep=${departure}&to=${arrival}`}
       className={buttonVariants({ variant: "outline", size: "sm" })}
     >
-      Schedule this route
+      {label}
     </Link>
   );
 }
@@ -92,13 +101,16 @@ function Figures({ query }: { query: StatsQuery }) {
                   <li key={key} className="space-y-2 py-2 text-sm">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="flex flex-wrap items-center gap-x-3">
-                        <span className="text-base font-bold">{key}</span>
+                        <span className="text-base">
+                          <RoutePair departure={route.departure} arrival={route.arrival} />
+                        </span>
                         <span className="tabular-nums">
                           {route.flights} flights <Change now={route.flights} before={route.prev_flights} />
                         </span>
                         <span className="tabular-nums text-muted-foreground">
                           {hoursOf(route)} h, {route.pilots} pilots
                         </span>
+                        <span className="tabular-nums text-muted-foreground">{routeSplit(route)}</span>
                       </span>
                       <span className="flex gap-2">
                         <Button
@@ -113,7 +125,12 @@ function Figures({ query }: { query: StatsQuery }) {
                         <ScheduleLink departure={route.departure} arrival={route.arrival} />
                       </span>
                     </div>
-                    {open === key && <Detail query={query} departure={route.departure} arrival={route.arrival} />}
+                    {open === key && (
+                      <>
+                        <Detail query={query} departure={route.departure} arrival={route.arrival} />
+                        <ScheduleLink departure={route.arrival} arrival={route.departure} label="Schedule return leg" />
+                      </>
+                    )}
                   </li>
                 );
               })}

@@ -64,6 +64,7 @@ CSV_COLUMNS: dict[str, list[str]] = {
         "departure",
         "arrival",
         "flights",
+        "return_flights",
         "credited_hours",
         "pilots",
         "prev_flights",

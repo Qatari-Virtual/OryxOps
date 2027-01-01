@@ -133,9 +133,9 @@ Aircraft select; its type, position and hub; the current queue (claimed and flyi
 | :--- | :--- |
 | `GET /aircraft-types` | Types that accepted PIREPs were filed with |
 | `GET /routes/airport-weekday` | The 15 busiest departure airports, flights per weekday (Monday first) |
-| `GET /routes/detail?departure&arrival` | Flights per day, aircraft types and top pilots of a city pair |
+| `GET /routes/detail?departure&arrival` | Flights per day, aircraft types and top pilots of a city pair, both directions |
 | `GET /pilots/inactive` | Pilots who flew in the previous period and not in this one |
-| `GET /pilots/{id}/detail` | Callsign, name, flights per day, favourite routes and aircraft types. No other account data |
+| `GET /pilots/{id}/detail` | Callsign, name, flights per day, favourite routes (both directions as one) and aircraft types. No other account data |
 | `GET /aircraft/pirep-days` | Flights and credited hours per fleet aircraft per date, from PIREPs |
 | `GET /aircraft/{registration}/flights` | The last 25 entries of its Infinite Flight flight log, pilots by callsign. `no-store`; failures answer `503` without the gateway's text |
 

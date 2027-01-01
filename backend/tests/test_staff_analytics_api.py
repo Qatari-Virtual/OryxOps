@@ -46,8 +46,9 @@ class AnalyticsTests(StaffStatsTestCase):
 
     def test_route_detail(self):
         body = self.stats("/routes/detail", departure="othh", arrival="egll").json()
-        self.assertEqual(sum(day["flights"] for day in body["history"]), 2)
-        self.assertEqual({p["callsign"]: p["flights"] for p in body["pilots"]}, {"QRV902": 1, "QRV903": 2})
+        # Both directions of the route.
+        self.assertEqual(sum(day["flights"] for day in body["history"]), 3)
+        self.assertEqual({p["callsign"]: p["flights"] for p in body["pilots"]}, {"QRV902": 2, "QRV903": 2})
 
     def test_pilot_detail_exposes_callsign_and_name_only(self):
         body = self.stats("/pilots/2/detail").json()

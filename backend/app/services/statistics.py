@@ -59,6 +59,21 @@ PENDING_STATUS = 0
 #: each row is its own flight (docs/staff-statistics-spec.md §1.4).
 GENERIC_FLIGHTNUMS = ("CM", "FLEET")
 
+HUB_AIRPORT = "OTHH"
+
+
+def city_pair(departure: str, arrival: str) -> tuple[str, str]:
+    """The one name for both directions of a route: the hub first, else A to Z."""
+    if arrival == HUB_AIRPORT or (departure != HUB_AIRPORT and arrival < departure):
+        return arrival, departure
+    return departure, arrival
+
+
+def _city_pair_columns(fr: Any) -> tuple[Any, Any]:
+    """``city_pair`` in SQL."""
+    swapped = or_(fr.c.farr == HUB_AIRPORT, (fr.c.fdep != HUB_AIRPORT) & (fr.c.farr < fr.c.fdep))
+    return case((swapped, fr.c.farr), else_=fr.c.fdep), case((swapped, fr.c.fdep), else_=fr.c.farr)
+
 #: Guard rails for custom ranges (docs/staff-statistics-spec.md §2). Dates
 #: before the VA's first year are rejected outright (and used to overflow the
 #: previous-period arithmetic), and ranges are capped at about two years so
@@ -589,45 +604,57 @@ class PirepStatisticsSource(StatisticsSource):
         page: int,
         page_size: int,
     ) -> FigurePage:
-        clauses = _pirep_clauses(period.start, period.end, filters)
-        fr = _flight_rows(clauses)
-        flights = func.sum(fr.c.flight_contribution)
-        seconds = func.sum(fr.c.ftime)
-        pilots = func.count(distinct(fr.c.fpilotid))
+        def pair_query(start: date, end: date) -> tuple[Any, Any]:
+            fr = _flight_rows(_pirep_clauses(start, end, filters))
+            first, second = _city_pair_columns(fr)
+            query = select(
+                first.label("first"),
+                second.label("second"),
+                func.sum(fr.c.flight_contribution).label("flights"),
+                func.sum(fr.c.ftime).label("seconds"),
+                func.count(distinct(fr.c.fpilotid)).label("pilots"),
+                func.sum(case((fr.c.fdep == second, fr.c.flight_contribution), else_=0)).label("return_flights"),
+            ).group_by(first, second)
+            return query, fr
 
+        query, _ = pair_query(period.start, period.end)
+        ranked = query.subquery("city_pairs")
         rows = await db.execute(
-            select(fr.c.fdep, fr.c.farr, flights, seconds, pilots)
-            .group_by(fr.c.fdep, fr.c.farr)
-            .order_by(flights.desc(), seconds.desc(), fr.c.fdep.asc(), fr.c.farr.asc())
+            select(ranked)
+            .order_by(
+                ranked.c.flights.desc(), ranked.c.seconds.desc(), ranked.c.first.asc(), ranked.c.second.asc()
+            )
             .limit(page_size)
             .offset((page - 1) * page_size)
         )
-        total_res = await db.execute(select(func.count(distinct(_fr_pair_key(fr)))))
-        total = total_res.scalar_one()
+        total = (await db.execute(select(func.count()).select_from(ranked))).scalar_one()
 
         route_meta = await self._route_metadata(db)
-        prev_map = await self._pair_aggregates(
-            db, period.prev_start, period.prev_end, filters
-        )
+        previous_query, _ = pair_query(period.prev_start, period.prev_end)
+        prev_map = {(row.first, row.second): row for row in (await db.execute(previous_query)).all()}
 
         items: list[dict[str, Any]] = []
-        for departure, arrival, flight_count, seconds_sum, pilot_count in rows.all():
-            prev = prev_map.get((departure, arrival), (0, 0, 0))
-            meta = route_meta.get((departure, arrival), {"ids": [], "numbers": [], "codeshare": False})
+        for row in rows.all():
+            pair = (row.first, row.second)
+            prev = prev_map.get(pair)
+            # Route rows of either direction.
+            metas = [route_meta[key] for key in (pair, pair[::-1]) if key in route_meta]
+            ids = sorted({i for meta in metas for i in meta["ids"]})
             items.append(
                 {
-                    "departure": departure,
-                    "arrival": arrival,
-                    "flights": flight_count,
-                    "credited_hours": _credited_hours(seconds_sum),
-                    "pilots": pilot_count,
-                    "prev_flights": prev[0],
-                    "prev_credited_hours": _credited_hours(prev[1]),
-                    "prev_pilots": prev[2],
-                    "scheduled": bool(meta["ids"]),
-                    "codeshare": meta["codeshare"],
-                    "route_ids": meta["ids"],
-                    "route_numbers": meta["numbers"],
+                    "departure": row.first,
+                    "arrival": row.second,
+                    "flights": row.flights,
+                    "return_flights": row.return_flights,
+                    "credited_hours": _credited_hours(row.seconds),
+                    "pilots": row.pilots,
+                    "prev_flights": prev.flights if prev else 0,
+                    "prev_credited_hours": _credited_hours(prev.seconds if prev else 0),
+                    "prev_pilots": prev.pilots if prev else 0,
+                    "scheduled": bool(ids),
+                    "codeshare": any(meta["codeshare"] for meta in metas),
+                    "route_ids": ids,
+                    "route_numbers": list(dict.fromkeys(n for meta in metas for n in meta["numbers"])),
                 }
             )
         return FigurePage(items=items, total=total)

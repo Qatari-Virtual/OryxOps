@@ -42,6 +42,8 @@ class RouteRankingItem(BaseModel):
     departure: str
     arrival: str
     flights: int
+    #: Of ``flights``, those flown from ``arrival`` back to ``departure``.
+    return_flights: int
     credited_hours: float
     pilots: int
     prev_flights: int
@@ -150,6 +152,8 @@ class FlightLogRouteRankingItem(BaseModel):
     departure: str
     arrival: str
     flights: int
+    #: Of ``flights``, those flown from ``arrival`` back to ``departure``.
+    return_flights: int
     block_hours: float
     pilots: int
     #: null when the previous period was not fully read (see docs/staff-statistics-spec.md §8.4)
