@@ -102,7 +102,9 @@
   - **`destination_icao == fleet.current_icao`:** marks pallet **`DELIVERED`** (`delivered_at = now`, clears `reserved_by_pilot_id`/`reserved_expires_at`, logs `DELIVERED` event with `actor_pilot_id = pilot_id`, updates `CargoManifestItem.unloaded_action = "DELIVERED"` on non-`LOADING` manifests or removes from `LOADING` manifests). Immediately appears in the green batched `DELIVERED` cards below the drop zone.
   - **`destination_icao != fleet.current_icao`:** returns pallet to `fleet.current_icao` warehouse as **`OPEN`** (preserves `RESERVED` only if unloaded pre-takeoff while still under an active reservation). Logs `UNLOADED_OPEN` event.
 
-### Unload UI (`CargoDispatch.tsx`)
+### Flight Page Stepper & Unload UI (`CargoFlight.tsx`, `CargoDispatch.tsx`)
+- **3-step flow (`CargoFlight.tsx`, TASK-7.27):** Combines `Load` and `Deliver` into one unified **`1 Load & Deliver`** step alongside **`2 Depart`** and **`3 Fly`**. Legacy `?step=deliver` and `?step=unload` links stay supported and open `Load & Deliver` with **Unload** active.
+- **Load / Unload toggle (`CargoDispatch.tsx`):** Compact `Load` | `Unload` segmented toggle (`RiUploadLine` / `RiDownloadLine`, `aria-pressed`, shows `Unload (N)` when cargo is due at `current_icao`) right inside the bay action bar. Defaults to **Unload** when pallets are due at the current airport.
 - **Unified joined panel:** Drop zone, batched `DELIVERED` cards, and the middle toolbar (`Deliver (N)` · `Onboard (M)` | `[FLAG] <City> Warehouse <ICAO>` | `Unload Due (D)` + `Unload All`) live together in one cohesive card above the deck map with no empty dead gap.
 - **2 Auto-Unload Buttons:**
   - **`Unload Due (N)`** — calls `unload-to-warehouse` with `scope: "due"` (disabled when `N === 0`).
