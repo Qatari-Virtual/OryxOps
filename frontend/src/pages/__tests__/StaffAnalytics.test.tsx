@@ -126,8 +126,29 @@ describe("Pilot Activity", () => {
       "pilots/inactive": { items: [] },
     });
     renderPage(<PilotAnalytics />);
-    expect(await screen.findByText("QRV902 Pilot Two")).toBeInTheDocument();
-    expect(screen.getByText("Newly active")).toBeInTheDocument();
+    const board = await screen.findByRole("region", { name: "Leaderboard" });
+    expect(await within(board).findByText("QRV902 Pilot Two")).toBeInTheDocument();
+    expect(within(board).getByText("Newly active")).toBeInTheDocument();
+  });
+
+  it("says who to reward and who to encourage", async () => {
+    const pilot = (pilot_id: number, name: string, flights: number, prev_flights: number) => ({
+      pilot_id, callsign: `QRV${pilot_id}`, name, flights, credited_hours: flights * 2, routes: 1,
+      aircraft_types: 1, prev_flights, newly_active: prev_flights === 0,
+    });
+    mockBackend({
+      "pilots/leaderboard": envelope([pilot(1, "Climber", 9, 3), pilot(2, "Fader", 2, 8), pilot(3, "Steady", 5, 5)], {
+        complete: false,
+      }),
+      "pilots/inactive": { items: [] },
+    });
+    renderPage(<PilotAnalytics />);
+    const reward = await screen.findByRole("region", { name: "To reward" });
+    expect(await within(reward).findByText(/QRV1 Climber \(\+6 flights\)/)).toBeInTheDocument();
+    const encourage = screen.getByRole("region", { name: "To encourage" });
+    expect(within(encourage).getByText("QRV2 Fader")).toBeInTheDocument();
+    expect(within(encourage).queryByText(/Steady|Climber/)).toBeNull();
+    expect(screen.getByText(/pending PIREPs/)).toBeInTheDocument();
   });
 });
 
@@ -173,6 +194,43 @@ describe("Aircraft Utilisation", () => {
     mockBackend({ "aircraft/utilisation": 503 });
     renderPage(<AircraftAnalytics />);
     expect(await screen.findByRole("button", { name: "Use PIREPs" })).toBeInTheDocument();
+  });
+});
+
+describe("Fleet usage", () => {
+  const day = (registration: string, hours: number) => ({
+    registration, aircraft_type_id: 1, aircraft_type_name: "Airbus A359",
+    days: [{ date: "2026-12-01", flights: hours ? 1 : 0, block_hours: hours }],
+  });
+  const answers = {
+    "aircraft/utilisation": envelope([], { source: "if_flight_log" }),
+    "aircraft/by-day": envelope([day("A7-BUSY", 12), day("A7-IDLE", 0)]),
+    "weekday-hours": envelope([]),
+  };
+
+  it("shows flying against ground time and the aircraft that did not fly", async () => {
+    mockBackend(answers);
+    renderPage(<AircraftAnalytics />);
+    const usage = await screen.findByRole("region", { name: "Flying and on the ground" });
+    const row = await within(usage).findByRole("row", { name: /2026-12-01/ });
+    expect(row).toHaveTextContent("25%");
+    expect(screen.getByRole("region", { name: "Where to improve" })).toHaveTextContent("A7-IDLE");
+  });
+
+  it("splits the fleet by its state right now", async () => {
+    const aircraft = (registration: string, state: string) => ({
+      aircraft_id: registration, registration, state, flights: [], trips: [],
+    });
+    mockBackend({
+      ...answers,
+      "/api/v1/fleet/live": {
+        aircraft: [aircraft("A7-A", "flying"), aircraft("A7-B", "stopped"), aircraft("A7-C", "ground"), aircraft("A7-D", "ground")],
+      },
+    });
+    renderPage(<AircraftAnalytics />);
+    const now = await screen.findByRole("region", { name: "Fleet right now" });
+    expect(await within(now).findByRole("listitem", { name: "Parked: 2 aircraft, 50%" })).toBeInTheDocument();
+    expect(within(now).getByRole("listitem", { name: "Stopped: 1 aircraft, 25%" })).toBeInTheDocument();
   });
 });
 

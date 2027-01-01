@@ -3,6 +3,8 @@ import { Link } from "react-router-dom";
 
 import { Heatmap } from "@/components/charts/Heatmap";
 import { Page, Section } from "@/components/layout/Page";
+import { FleetNow } from "@/components/staff/FleetNow";
+import { FleetUsage } from "@/components/staff/FleetUsage";
 import { Choice, Loaded, useStatsFilters } from "@/components/staff/stats";
 import { Button, buttonVariants } from "@/components/ui/button";
 import {
@@ -208,8 +210,14 @@ function FlightLogDays({ query }: { query: StatsQuery }) {
   const hours = useGetWeekdayHoursQuery(query);
   useExpiry(days.currentData, days.refetch);
   useExpiry(hours.currentData, hours.refetch);
+  // The type filter narrows the flights; narrow the aircraft to match.
+  const fleet = days.currentData?.items.filter(
+    (item) => !query.aircraft_type_id || String(item.aircraft_type_id) === query.aircraft_type_id,
+  );
+  const filtered = Boolean(query.airport) || query.operation !== "all" || query.codeshare !== "all";
   return (
     <>
+      {fleet && <FleetUsage fleet={fleet} filtered={filtered} />}
       <Section title="Aircraft by day">
         <Loaded query={days}>{(data) => <DayMap items={data.items} />}</Loaded>
       </Section>
@@ -286,6 +294,7 @@ export default function AircraftAnalytics() {
   const [source, setSource] = React.useState<Source>("if_flight_log");
   return (
     <Page title="Aircraft Utilisation" className="max-w-6xl space-y-4">
+      <FleetNow />
       {controls}
       <Choice
         label="Source"

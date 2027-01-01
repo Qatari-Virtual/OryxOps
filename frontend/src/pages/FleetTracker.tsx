@@ -3,19 +3,14 @@ import { AnimatePresence } from "framer-motion";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { QA } from "country-flag-icons/react/3x2";
 import {
-  RiAddLine,
   RiAlertLine,
   RiArrowDownSLine,
-  RiArrowRightUpLine,
   RiArrowRightLine,
   RiArrowUpSLine,
   RiCheckLine,
   RiCloseLine,
   RiLink,
   RiMapPin2Line,
-  RiParkingBoxFill,
-  RiPlaneFill,
-  RiSpam2Fill,
 } from "@remixicon/react";
 
 import { AircraftGlyph, KIND_SIZE, aircraftKind } from "@/components/ops/AircraftGlyph";
@@ -24,6 +19,7 @@ import { byAircraft, CompletedAircraft, CompletedRows } from "@/components/ops/C
 import { canFile, CompletedFlightsError, HiddenFlightUndo, useCompletedFlights } from "@/components/ops/CompletedFlight";
 import { aircraftPhoto, formatDuration, timeAhead, useNow } from "@/components/ops/FlightAssignment";
 import { PilotAvatar } from "@/components/ops/PilotAvatar";
+import { STATE_ICONS as ICONS } from "@/components/ops/stateIcons";
 import { TrackerMap, type Focus, type Pin } from "@/components/ops/TrackerMap";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -52,14 +48,6 @@ import {
   type FleetAircraft,
   type FleetFlight,
 } from "@/store/api/fleetApi";
-
-const ICONS: Record<AircraftState, typeof RiPlaneFill> = {
-  flying: RiPlaneFill,
-  stopped: RiSpam2Fill,
-  waiting: RiArrowRightUpLine,
-  available: RiAddLine,
-  parked: RiParkingBoxFill,
-};
 
 const SURFACE = "rounded-2xl bg-card/90 backdrop-blur-md";
 const POLL = { pollingInterval: 60_000, refetchOnMountOrArgChange: true };
