@@ -17,8 +17,9 @@ Only Live Fleet flights count. Crew Center PIREPs are not used, because they inc
 - Both directions of a route count as one, as in the staff route ranking: `departure` is OTHH, else the first code A to Z, and `return_flights` is how many of `flights` went from `arrival` to `departure`.
 - `longest`, `shortest`: by the pilot's time in control, among landed flights with any; or null.
 - `months`: from the first flight in the period to the current month, empty months included.
+- `days`: every date of the period with `flights` and `hours`. `departure_hours`: 24 counts by UTC departure hour. Days and hours are UTC.
 - `complete` is false when an aircraft's log was not fully read. `fetched_at`, `expires_at` (`fetched_at` + 1 hour).
 
 ## Page
 
-`Page` titled "My Statistics" with the period select as its action. Sections: totals, Top routes, Top aircraft, Top airports, Top registrations, Records, By month; empty ones are hidden. No flights: "No Live Fleet flights in this period." Not linked: says the Infinite Flight account is not linked. Incomplete: says some figures may be low. Figures are read again at `expires_at`. Follows [ui-patterns.md](ui-patterns.md).
+`Page` titled "My Statistics" with the period select as its action. Sections: totals, Activity (a calendar of the period, one square a day, darker with more flights, with active days and the longest streak), Flight hours by month, Top routes, Top aircraft, Top airports, Top registrations, Flights by weekday, Departure times, Records; empty rankings are hidden. Every chart has one series in the primary colour and its values as text or a table. No flights: "No Live Fleet flights in this period." Not linked: says the Infinite Flight account is not linked. Incomplete: says some figures may be low. Figures are read again at `expires_at`. Follows [ui-patterns.md](ui-patterns.md).

@@ -23,6 +23,18 @@ const figures = {
   longest: { departure: "EGLL", arrival: "OTHH", date: "2026-12-12", hours: 2 },
   shortest: { departure: "OTHH", arrival: "EGLL", date: "2026-12-10", hours: 1.5 },
   months: [{ month: "2026-12", flights: 2, hours: 3.5 }],
+  days: [
+    { date: "2026-12-29", flights: 2, hours: 3.5 },
+    { date: "2026-12-30", flights: 0, hours: 0 },
+  ],
+  departure_hours: Array.from({ length: 24 }, (_, hour) => (hour === 8 ? 2 : 0)),
+};
+
+// Recharts needs it and jsdom has none.
+window.ResizeObserver ??= class {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
 };
 
 function renderPage(body: object, status = 200) {
@@ -51,6 +63,12 @@ describe("My Statistics", () => {
     const aircraft = screen.getByRole("region", { name: "Top aircraft" });
     expect(within(aircraft).getByText("Airbus A359")).toBeTruthy();
     expect(screen.queryByRole("region", { name: "Top registrations" })).toBeNull();
+  });
+
+  it("shows each day of activity", async () => {
+    renderPage(figures);
+    expect(await screen.findByRole("button", { name: "2026-12-29: 2 flights, 3.5 h" })).toBeTruthy();
+    expect(screen.getByText("1 active days, best streak 1")).toBeTruthy();
   });
 
   it("says when there are no Live Fleet flights", async () => {

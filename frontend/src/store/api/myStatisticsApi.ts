@@ -1,5 +1,6 @@
 /** The signed-in pilot's own figures (docs/my-statistics-spec.md). */
 
+import type { ActivityDay } from "@/lib/activity";
 import { oryxOpsApi } from "./oryxOpsApi";
 
 export interface NamedCount {
@@ -32,6 +33,9 @@ export interface MyStatistics {
   longest: FlightRecord | null;
   shortest: FlightRecord | null;
   months: { month: string; flights: number; hours: number }[];
+  days: ActivityDay[];
+  /** Departures by UTC hour, 0 to 23. */
+  departure_hours: number[];
 }
 
 export const myStatisticsApi = oryxOpsApi.injectEndpoints({

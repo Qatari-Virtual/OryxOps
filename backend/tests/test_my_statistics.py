@@ -41,6 +41,10 @@ class MyStatisticsTests(unittest.TestCase):
         self.assertEqual((body["longest"]["hours"], body["shortest"]["hours"]), (5.0, 2.0))
         self.assertEqual([m["month"] for m in body["months"]], ["2026-11", "2026-12"])
         self.assertTrue(body["complete"])
+        # Every day of the period, quiet ones included.
+        self.assertEqual(len(body["days"]), 180)
+        self.assertEqual(sum(day["flights"] for day in body["days"]), 4)
+        self.assertEqual((body["departure_hours"][8], body["departure_hours"][23]), (3, 1))
         self.assertEqual(self.requests[0].url.path, "/api/v1/fleet/flights")
 
     def test_pilot_with_no_flights(self):

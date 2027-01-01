@@ -58,6 +58,18 @@ def _months(flown: list, today: date) -> list[dict]:
     ]
 
 
+def _days(flown: list, start: date, today: date) -> list[dict]:
+    flights: Counter = Counter()
+    seconds: Counter = Counter()
+    for leg, own in flown:
+        flights[leg.departed.date()] += 1
+        seconds[leg.departed.date()] += own
+    return [
+        {"date": day, "flights": flights[day], "hours": _hours(seconds[day])}
+        for day in (start + timedelta(days=n) for n in range((today - start).days + 1))
+    ]
+
+
 async def my_statistics(db: AsyncSession, if_user_id: str | None, period: str, today: date) -> dict:
     if period not in PERIODS:
         raise ValueError(f"unknown period '{period}'; expected one of {tuple(PERIODS)}")
@@ -84,6 +96,7 @@ async def my_statistics(db: AsyncSession, if_user_id: str | None, period: str, t
             aircraft[leg.aircraft.name] += 1
             airframes[leg.aircraft.registration] += 1
 
+    departures = Counter(leg.departed.hour for leg, _ in flown)
     total = sum(own for _, own in flown)
     landed = sorted(
         ((leg, own) for leg, own in flown if own and leg.arrived), key=lambda item: (item[1], item[0].departed)
@@ -109,4 +122,6 @@ async def my_statistics(db: AsyncSession, if_user_id: str | None, period: str, t
         "longest": _record(*landed[-1]) if landed else None,
         "shortest": _record(*landed[0]) if landed else None,
         "months": _months(flown, today),
+        "days": _days(flown, start, today),
+        "departure_hours": [departures[hour] for hour in range(24)],
     }
