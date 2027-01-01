@@ -1,5 +1,5 @@
 import { createSlice, createAsyncThunk } from "@reduxjs/toolkit";
-import { api } from "../../api/client";
+import { ApiError, api } from "../../api/client";
 
 interface AircraftType {
   id: number;
@@ -26,12 +26,58 @@ interface LiveAircraft {
   last_flight_at?: string;
 }
 
+export interface AvailableNextSchedule {
+  schedule_id: number;
+  flight_number: string | null;
+  departure: string;
+  arrival: string;
+  scheduled_departure: string;
+  scheduled_arrival: string;
+}
+
+export interface ClaimAirframePayload {
+  aircraftId: string | number;
+  schedule_id?: number | string;
+  callsign?: string;
+  origin_icao?: string;
+  destination_icao?: string;
+  pilot_if_user_id?: string;
+}
+
+export interface ClaimAirframeResponse {
+  aircraft_id: string;
+  registration: string;
+  pilot_id: number;
+  assigned_pilot_if_user_id: string;
+  schedule_id: string | null;
+  status: string;
+}
+
+export interface ReleaseAirframePayload {
+  aircraftId: string | number;
+  schedule_id?: number | string;
+  reason?: string;
+}
+
+export interface ReleaseAirframeResponse {
+  aircraft_id: string;
+  registration: string;
+  status: string;
+  released_schedule_id?: string | null;
+  released_at?: string;
+  released_by?: number;
+}
+
 interface AircraftState {
   types: AircraftType[];
   airframes: LiveAircraft[];
   currentAirframe: (LiveAircraft & { history?: any[] }) | null;
   specs: any | null;
   loading: boolean;
+  claimLoading: boolean;
+  claimError: string | null;
+  claimConflict: boolean;
+  lastClaim: ClaimAirframeResponse | null;
 }
 
 const initialState: AircraftState = {
@@ -40,6 +86,10 @@ const initialState: AircraftState = {
   currentAirframe: null,
   specs: null,
   loading: false,
+  claimLoading: false,
+  claimError: null,
+  claimConflict: false,
+  lastClaim: null,
 };
 
 export const fetchAircraftTypes = createAsyncThunk("aircraft/fetchTypes", () =>
@@ -83,6 +133,40 @@ export const updateAirframe = createAsyncThunk(
     api.patch<LiveAircraft>(`/aircraft/${id}`, data),
 );
 
+export const claimAirframe = createAsyncThunk<
+  ClaimAirframeResponse,
+  ClaimAirframePayload,
+  { rejectValue: { message: string; isConflict: boolean } }
+>("aircraft/claimAirframe", async ({ aircraftId, ...body }, { rejectWithValue }) => {
+  try {
+    return await api.post<ClaimAirframeResponse>(
+      `/v1/fleet/${encodeURIComponent(String(aircraftId))}/claim`,
+      body,
+    );
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "Failed to claim airframe";
+    const isConflict = err instanceof ApiError && err.status === 409;
+    return rejectWithValue({ message, isConflict });
+  }
+});
+
+export const releaseAirframe = createAsyncThunk<
+  ReleaseAirframeResponse,
+  ReleaseAirframePayload,
+  { rejectValue: string }
+>("aircraft/releaseAirframe", async ({ aircraftId, ...body }, { rejectWithValue }) => {
+  try {
+    return await api.post<ReleaseAirframeResponse>(
+      `/v1/fleet/${encodeURIComponent(String(aircraftId))}/release`,
+      body,
+    );
+  } catch (err) {
+    return rejectWithValue(
+      err instanceof Error ? err.message : "Failed to release airframe",
+    );
+  }
+});
+
 const aircraftSlice = createSlice({
   name: "aircraft",
   initialState,
@@ -105,6 +189,39 @@ const aircraftSlice = createSlice({
         if (state.currentAirframe) {
           state.currentAirframe.history = action.payload;
         }
+      })
+      .addCase(claimAirframe.pending, (state) => {
+        state.claimLoading = true;
+        state.claimError = null;
+        state.claimConflict = false;
+      })
+      .addCase(claimAirframe.fulfilled, (state, action) => {
+        state.claimLoading = false;
+        state.lastClaim = action.payload;
+        state.claimConflict = false;
+      })
+      .addCase(claimAirframe.rejected, (state, action) => {
+        state.claimLoading = false;
+        if (action.payload) {
+          state.claimError = action.payload.message;
+          state.claimConflict = action.payload.isConflict;
+        } else {
+          state.claimError = action.error.message ?? "Failed to claim airframe";
+          state.claimConflict = false;
+        }
+      })
+      .addCase(releaseAirframe.pending, (state) => {
+        state.claimLoading = true;
+        state.claimError = null;
+      })
+      .addCase(releaseAirframe.fulfilled, (state) => {
+        state.claimLoading = false;
+        state.lastClaim = null;
+      })
+      .addCase(releaseAirframe.rejected, (state, action) => {
+        state.claimLoading = false;
+        state.claimError =
+          action.payload ?? action.error.message ?? "Failed to release airframe";
       });
   },
 });

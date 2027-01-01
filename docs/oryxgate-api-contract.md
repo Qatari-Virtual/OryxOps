@@ -71,6 +71,8 @@ Downstream clients do not pass or manage Infinite Flight OAuth tokens. OryxGate 
 
 OryxGate automatically monitors, refreshes, and tracks validity (`is_valid`) for each admin token upstream, failing over automatically if any single admin's session is revoked. Downstream clients only need a valid `GATEWAY_API_TOKEN`.
 
+**Only OryxGate signs in and refreshes.** Infinite Flight replaces the refresh token on every refresh, so a second service refreshing would break the login. Until TASK-7.12 moves the last OryxOps services over, they read a fresh access token from the table (`get_if_client` in `if_live_client.py`) and never write to it. What an admin does under their own name uses only their own login, never another admin's. When the login it needs has expired, OryxOps asks OryxGate for the live fleet, which makes OryxGate renew logins in turn; if that one is still expired, staff are told to try again shortly.
+
 ### 2.3. Error Codes
 - `401 Unauthorized`: Missing or malformed `Authorization` header, or invalid token.
 - `403 Forbidden`: Token is valid but lacks the required permission scope (e.g. read-only token attempting `POST /api/v1/pireps`, or non-admin attempting `force_refresh=true`).
@@ -251,6 +253,33 @@ Returns telemetry, persistence state, and schedule status for a single aircraft.
 - **Path Parameters:**
   - `registration_or_id`: Registration (e.g. `A7-APC` or `A7APC`) or aircraft UUID.
 
+#### `GET /api/v1/fleet/schedules`
+Returns organization schedules with their assigned crew. OryxOps uses it to find a pilot's current assignment (`pilot-operations-domain.md` section 4.2). Shape as consumed by `OryxGateClient.get_fleet_schedules`.
+- **Auth Required:** Yes
+- **Query Parameters:** `registration_or_id` (optional), `unassigned_only` (default `false`), `include_inactive` (default `false`).
+- **Response (200 OK):**
+```json
+{
+  "success": true,
+  "data": {
+    "count": 1,
+    "schedules": [
+      {
+        "id": "7df12345-0000-0000-0000-000000000001",
+        "aircraft_id": "c1f1076b-df2b-4ba5-8968-3e4dfcf23d9b",
+        "registration": "A7-APA",
+        "callsign": "QTR101",
+        "origin_icao": "OTHH",
+        "destination_icao": "EGLL",
+        "status": "active",
+        "is_assigned": true,
+        "crew": [{"user_id": "2d65f573-0ceb-4139-bf8c-4ae039367468", "username": "Ayush"}]
+      }
+    ]
+  }
+}
+```
+
 #### `GET /api/v1/fleet/events`
 Returns recent state-transition and ACARS events detected across fusion polling cycles (`TAKEOFF`, `LANDING`, `STOPPED_TOD`, `RESUMED`).
 - **Auth Required:** Yes (`read` scope)
@@ -289,6 +318,12 @@ Returns recent state-transition and ACARS events detected across fusion polling 
 }
 ```
 
+#### `POST /api/v1/fleet/aircraft/{registration_or_id}/schedules/reorder`
+Moves open schedules directly below the assigned block, without changing crew.
+- **Auth Required:** Yes (`write` scope)
+- **Request Body:** `{ "schedule_ids": ["<uuid>", "<uuid>"] }`
+- **Error Responses:** `404` unknown aircraft or schedule, `409` a schedule has crew, `502` Infinite Flight rejected a move or the order did not verify.
+
 #### `POST /api/v1/fleet/aircraft/{registration_or_id}/claim`
 Claims an organization aircraft / assigns crew to an IF v3 schedule (`live:schedules.write` via the rotating admin token pool).
 - **Auth Required:** Yes (`write` scope)
@@ -319,6 +354,9 @@ Claims an organization aircraft / assigns crew to an IF v3 schedule (`live:sched
 }
 ```
 - **Error Responses:** `404 AIRCRAFT_NOT_FOUND`, `409 AIRCRAFT_ALREADY_CLAIMED`.
+- **`schedule_id` is an Infinite Flight schedule UUID** (`live_flight_schedule.if_schedule_id`), never the local `live_flight_schedule.id`. An unknown ID returns `404`.
+- **Without `schedule_id`:** the aircraft's active schedule is used. If it has none, an ad-hoc schedule is created, which needs `callsign`, `origin_icao` and `destination_icao` (`422` otherwise).
+- **Claiming twice returns `409`, also for the same pilot,** because the schedule already has crew. To move a pilot to another schedule, release the old one first (see `docs/pilot-operations-domain.md`, section 3.1).
 
 #### `POST /api/v1/fleet/aircraft/{registration_or_id}/release`
 Releases an active aircraft claim / unassigns crew from the IF v3 schedule.
@@ -347,6 +385,49 @@ Releases an active aircraft claim / unassigns crew from the IF v3 schedule.
 ```
 
 ---
+
+#### `GET /api/v1/fleet/flights?since=` and `GET /api/v1/fleet/aircraft/{registration_or_id}/flights`
+Infinite Flight flight log (OryxGate PR #112, which holds the full contract in its `docs/api-spec.md`).
+Client: `get_fleet_flights(since)` and `get_aircraft_flight_log(registration_or_id, page, page_size)`.
+The data may only be held in memory, at most 1 hour from `fetched_at`; see
+`docs/staff-statistics-spec.md` §8.
+
+---
+
+#### `GET /api/v1/pireps/fleet/flights?if_user_id=` and `POST /api/v1/pireps/fleet`
+Live Fleet PIREPs (OryxGate #115; its `docs/api-spec.md` holds the rules and the full contract).
+OryxGate decides pilots, time split, multiplier and whether a PIREP already exists.
+Client: `get_fleet_pirep_flights(if_user_id)` and `file_fleet_pirep(if_user_id, aircraft_id, flight_id)`.
+Flight log data: not cached, stored or logged by OryxOps.
+
+---
+
+#### Monitors and alerts
+**Not live yet** (OryxGate#89). OryxGate owns the takeoff timers, stopped flights and route availability. This is what `OryxGateClient` sends and expects; compare it with OryxGate's specification before the first use.
+
+| Endpoint | Sent | `data` |
+| :--- | :--- | :--- |
+| `GET /api/v1/monitors` | `monitor_type` (`takeoff`, `stopped`), `lifecycle`, `limit` (100) | `count`, `monitors[]` |
+| `GET /api/v1/monitors/{schedule_id}` | | monitor |
+| `POST /api/v1/monitors/{schedule_id}/claim` | `pilot_if_user_id` | monitor |
+| `POST /api/v1/monitors/{schedule_id}/release` | `reason` (optional) | monitor |
+| `POST /api/v1/monitors/{schedule_id}/ack` | `warning_sent_at`, `warning_attempts`, `alert_channel_id`, `alert_message_id` (only those set) | monitor |
+| `GET /api/v1/alerts` | `needs_route_alert` (optional) | `count`, `alerts[]` |
+
+- **Monitor:** `schedule_id`, `monitor_type`, `aircraft_id`, `registration`, `lifecycle` (`monitoring`, `warned`, `claimed`, `unassigned`, `resolved`), `timer_started_at`, `parked_icao`, `limit_hours`, `warning_sent_at`, `warning_attempts`, `claim_user_id`, `alert_channel_id`, `alert_message_id`, `updated_at`.
+- **Alert:** `aircraft_id`, `registration`, `status_text`, `has_active_routes`, `route_alert_sent`, `updated_at`.
+- **Errors:** `404` for an unknown schedule, `409` when a claim conflicts.
+
+#### Schedule management (OryxGate #111)
+The staff planner uses `POST /api/v1/fleet/aircraft/{registration_or_id}/schedules` (`legs` form), `PUT /api/v1/fleet/schedules/{schedule_id}` and `DELETE /api/v1/fleet/schedules/{schedule_id}` (never `force`). Client: `create_aircraft_schedules`, `update_schedule`, `delete_schedule`. OryxGate's `docs/api-spec.md` holds the full contract.
+
+---
+
+
+---
+
+---
+
 
 ### 3.3. Flights & Routes
 
@@ -529,3 +610,17 @@ Returns the health and validity status of all signed-in organization admin token
   }
 }
 ```
+
+## Infinite Flight admin logins (`TASK-7.18`)
+
+OryxOps' token must be listed in OryxGate's `IF_LOGIN_API_TOKENS` (OryxGate `GATE-9`).
+
+| OryxOps (admins only) | OryxGate |
+| :--- | :--- |
+| `GET /api/v1/admin/infinite-flight/status` | `GET /api/v1/auth/if/status` |
+| `POST /api/v1/admin/infinite-flight/login` | `GET /api/v1/auth/if/login?pilot_id=<signed-in admin>&redirect_uri=<IF_REDIRECT_URI>` |
+| `POST /api/v1/admin/infinite-flight/callback` | `GET /api/v1/auth/if/callback` |
+
+`GET /api/v1/admin/infinite-flight/history?range=30m|1h|12h|24h|7d|30d|365d` proxies `GET /api/v1/auth/if/history`.
+
+No token value passes through OryxOps.

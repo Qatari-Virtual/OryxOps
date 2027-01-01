@@ -30,16 +30,95 @@ interface Wave {
   departure_window_end: string;
 }
 
+
+export interface ScheduleRoute {
+  id: number;
+  flight_number: string | null;
+  dep_icao: string;
+  arr_icao: string;
+  duration_minutes: number | null;
+  duration: string | null;
+  multiplier: number;
+  featured: boolean;
+  available_aircraft_count: number;
+}
+
+export interface RouteSearchFilters {
+  dep_icao?: string;
+  arr_icao?: string;
+  aircraft_type?: string;
+  unclaimed_only?: boolean;
+  page?: number;
+  limit?: number;
+}
+
+interface RouteSearchResponse {
+  items: ScheduleRoute[];
+  page: number;
+  limit: number;
+  total: number;
+  pages: number;
+}
+
+interface NextLegOptionsResponse {
+  first_leg_id: number;
+  connection_icao: string;
+  aircraft_type_matching: string;
+  items: ScheduleRoute[];
+  total: number;
+}
+
+interface RouteSearchState {
+  items: ScheduleRoute[];
+  page: number;
+  limit: number;
+  total: number;
+  pages: number;
+  filters: RouteSearchFilters;
+  loading: boolean;
+  error: string | null;
+}
+
+interface NextLegOptionsState {
+  first_leg_id: number | null;
+  connection_icao: string | null;
+  aircraft_type_matching: string | null;
+  items: ScheduleRoute[];
+  total: number;
+  loading: boolean;
+  error: string | null;
+}
 interface ScheduleState {
   schedules: ScheduleItem[];
   waves: Wave[];
   loading: boolean;
+  routeSearch: RouteSearchState;
+  nextLegOptions: NextLegOptionsState;
 }
 
 const initialState: ScheduleState = {
   schedules: [],
   waves: [],
   loading: false,
+  routeSearch: {
+    items: [],
+    page: 1,
+    limit: 20,
+    total: 0,
+    pages: 0,
+    filters: {},
+    loading: false,
+    error: null,
+  },
+  nextLegOptions: {
+    first_leg_id: null,
+    connection_icao: null,
+    aircraft_type_matching: null,
+    items: [],
+    total: 0,
+    loading: false,
+    error: null,
+  },
 };
 
 export const fetchSchedules = createAsyncThunk(
@@ -139,6 +218,43 @@ export const fetchWaves = createAsyncThunk(
   },
 );
 
+export const fetchScheduleRoutes = createAsyncThunk(
+  "schedule/fetchRoutes",
+  async (filters: RouteSearchFilters = {}, { rejectWithValue }) => {
+    try {
+      const qs = new URLSearchParams();
+
+      if (filters.dep_icao) qs.set("dep_icao", filters.dep_icao);
+      if (filters.arr_icao) qs.set("arr_icao", filters.arr_icao);
+      if (filters.aircraft_type) qs.set("aircraft_type", filters.aircraft_type);
+      if (filters.unclaimed_only !== undefined) {
+        qs.set("unclaimed_only", String(filters.unclaimed_only));
+      }
+      if (filters.page !== undefined) qs.set("page", String(filters.page));
+      if (filters.limit !== undefined) qs.set("limit", String(filters.limit));
+
+      const query = qs.toString();
+      return await api.get<RouteSearchResponse>(
+        `/schedules/routes${query ? `?${query}` : ""}`,
+      );
+    } catch (err: any) {
+      return rejectWithValue(err.message || "Failed to search routes");
+    }
+  },
+);
+
+export const fetchNextLegOptions = createAsyncThunk(
+  "schedule/fetchNextLegOptions",
+  async (routeId: number, { rejectWithValue }) => {
+    try {
+      return await api.get<NextLegOptionsResponse>(
+        `/schedules/routes/${routeId}/next-legs`,
+      );
+    } catch (err: any) {
+      return rejectWithValue(err.message || "Failed to fetch next-leg options");
+    }
+  },
+);
 export const createWave = createAsyncThunk(
   "schedule/createWave",
   async (data: any, { rejectWithValue }) => {
@@ -179,6 +295,44 @@ const scheduleSlice = createSlice({
       })
       .addCase(fetchWaves.fulfilled, (state, action) => {
         state.waves = action.payload;
+      })
+      .addCase(fetchScheduleRoutes.pending, (state, action) => {
+        state.routeSearch.loading = true;
+        state.routeSearch.error = null;
+        state.routeSearch.filters = action.meta.arg ?? {};
+      })
+      .addCase(fetchScheduleRoutes.fulfilled, (state, action) => {
+        state.routeSearch.items = action.payload.items;
+        state.routeSearch.page = action.payload.page;
+        state.routeSearch.limit = action.payload.limit;
+        state.routeSearch.total = action.payload.total;
+        state.routeSearch.pages = action.payload.pages;
+        state.routeSearch.loading = false;
+      })
+      .addCase(fetchScheduleRoutes.rejected, (state, action) => {
+        state.routeSearch.loading = false;
+        state.routeSearch.error = String(
+          action.payload ?? action.error.message ?? "Failed to search routes",
+        );
+      })
+      .addCase(fetchNextLegOptions.pending, (state) => {
+        state.nextLegOptions.loading = true;
+        state.nextLegOptions.error = null;
+      })
+      .addCase(fetchNextLegOptions.fulfilled, (state, action) => {
+        state.nextLegOptions.first_leg_id = action.payload.first_leg_id;
+        state.nextLegOptions.connection_icao = action.payload.connection_icao;
+        state.nextLegOptions.aircraft_type_matching =
+          action.payload.aircraft_type_matching;
+        state.nextLegOptions.items = action.payload.items;
+        state.nextLegOptions.total = action.payload.total;
+        state.nextLegOptions.loading = false;
+      })
+      .addCase(fetchNextLegOptions.rejected, (state, action) => {
+        state.nextLegOptions.loading = false;
+        state.nextLegOptions.error = String(
+          action.payload ?? action.error.message ?? "Failed to fetch next-leg options",
+        );
       });
   },
 });

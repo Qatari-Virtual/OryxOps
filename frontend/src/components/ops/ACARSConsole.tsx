@@ -9,14 +9,9 @@ import {
   RiDeleteBinLine,
 } from "@remixicon/react";
 
-export type ACARSLogLevel = "INFO" | "SUCCESS" | "WARNING";
+import type { ACARSEvent, ACARSLogLevel } from "@/types/ops";
 
-export interface ACARSLogEntry {
-  id: string;
-  timestamp: string;
-  level: ACARSLogLevel;
-  message: string;
-}
+export type ACARSLogEntry = ACARSEvent;
 
 export interface ACARSConsoleProps {
   initialLogs?: ACARSLogEntry[];

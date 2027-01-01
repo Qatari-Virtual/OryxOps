@@ -12,6 +12,8 @@ import {
 const UNAVAILABLE =
   "Sign-in is unavailable right now. Try again shortly, or open a ticket in the Discord server.";
 
+const OFFLINE = "You are offline. Connect to the internet to sign in.";
+
 /** Why this visit should wait for a click instead of redirecting. */
 function holdReason(params: URLSearchParams): string | null {
   const error = ssoErrorMessage(params.get("sso_error"));
@@ -40,7 +42,7 @@ export default function Login() {
     } catch (err) {
       console.warn("Could not reach the sign-in service:", err);
     }
-    setMessage(UNAVAILABLE);
+    setMessage(navigator.onLine ? UNAVAILABLE : OFFLINE);
   };
 
   useEffect(() => {

@@ -36,12 +36,16 @@ flowchart LR
 
 ---
 
+> **UI work:** read [`docs/ui-patterns.md`](docs/ui-patterns.md) before building or restyling any screen. It wins over older layout and component advice anywhere in the repo, including issue texts.
+
+---
+
 ## 2. Project Architecture & Stack
 
 - **Framework / Runtime:** [React 19](https://react.dev/) + [Vite](https://vitejs.dev/) + [TypeScript 5+](https://www.typescriptlang.org/)
 - **Styling Pipeline:** [Tailwind CSS v4](https://tailwindcss.com/) with `@tailwindcss/vite`
 - **Component Primitives:** [shadcn/ui](https://ui.shadcn.com/) (Radix UI primitives / Tailwind-styled accessible tokens)
-- **Micro-Interactions & Sleek UI:** [Kokonut UI](https://kokonutui.com/) (action lists, glow cards, shimmer inputs, bento grids)
+- **Extra controls:** [Kokonut UI](https://kokonutui.com/) pieces where `docs/ui-patterns.md` lists them (search input, hold to confirm)
 - **Icons:** [`@remixicon/react`](https://remixicon.com/) (Remix Icon exclusively across all navigation, shadcn primitives, and EFB tools)
 - **State Management:** `@reduxjs/toolkit` (**RTK Query `createApi`** for all Phase 2+ server queries, mutations, and live polling; `createSlice` for local client UI/auth state) and `react-redux`
 - **Routing:** `react-router-dom` (v7)
@@ -57,8 +61,8 @@ OryxOps reflects the luxury, precision, and distinction of **Qatar Airways Virtu
   - Light mode: Deep burgundy `#6A0C2C` / Dark accent `#4A0820` / Pale surface `#FDF8F9`
   - Dark mode: Regal burgundy `#A8244E` / Deep surface `#161920` / Canvas `#0D0E12`
 - **Secondary Accents:** Warm champagne gold (`#C5A059` / `#D4AF37`) for executive alerts, pilot rankings, and flight highlights.
-- **Surface Contrast:** High-contrast, clean cards with soft border lines (`#EAD9DF` light, `#272A35` dark) and subtle backdrop blurs (`backdrop-blur-md`). Heavy generic box shadows are discouraged.
-- **Aviation Typography:** Tabular monospace (`font-mono`) for UTC timestamps, ICAO/IATA airport codes, flight callsigns, and altitudes.
+- **Surface Contrast:** High contrast, soft hairline borders (`#EAD9DF` light, `#272A35` dark). No glass blur, gradients or heavy shadows.
+- **Aviation Typography:** `tabular-nums` for times, airport codes, callsigns and altitudes. No monospace on pilot pages (see `docs/ui-patterns.md`).
 - **Strict Iconography Standard (Never Use Emojis):**
   - **Never use raw Unicode emojis (`📌`, `⚡`, `✈️`, `⚠️`, `✅`, `❌`, `🔥`, etc.)** anywhere in UI components, buttons, badges, table headers, alerts, or status text.
   - Emojis render inconsistently across client operating systems (Windows, macOS, iOS, Android, Linux), disrupt typography stroke weights, lack theme color inheritance, and violate OryxOps luxury brand identity.
@@ -91,7 +95,8 @@ OryxOps reflects the luxury, precision, and distinction of **Qatar Airways Virtu
 ### E. OryxGate vs. Direct Database Boundary (Phase 2+)
 - **Always call OryxGate (`docs/oryxgate-api-contract.md`)** for **all** Infinite Flight v2/v3 data, live fleet telemetry, `stopped` TOD flags, ACARS/state-transition events, fleet claim/release (`live:schedules.write`), pilot flight history/takeoff checks, pilot lookup/identification, and Crew Center PIREP submission.
 - **Never call Infinite Flight APIs directly** from OryxOps backend services.
-- **Call the DB directly** only for OryxOps' own local database tables (route schedules, 1-leg/2-leg bookings, `takeoff_deadline_at`, guard alerts, and audit logs).
+- **Call the DB directly** only for OryxOps' own local database tables (route schedules, 1-leg/2-leg bookings, `if_stopped_flight_incidents`, `if_ground_takeoff_monitor_state`, and audit logs).
+- **Database Schema Reference (`docs/db-schema-reference.txt`):** Before writing SQLAlchemy models, migrations, or queries, always check [`docs/db-schema-reference.txt`](docs/db-schema-reference.txt) for the exact production MySQL table names, column types, and defaults (no guessing table/column names).
 
 ### F. Frontend Data Fetching Standard: RTK Query (Phase 2+)
 - **Use RTK Query (`createApi`)** for all new Phase 2+ server queries, mutations, and live telemetry polling (e.g. `frontend/src/store/api/oryxOpsApi.ts` with `injectEndpoints` per domain).
@@ -103,7 +108,7 @@ OryxOps reflects the luxury, precision, and distinction of **Qatar Airways Virtu
 ## 5. Agent Instructions for Common Tasks
 
 ### Task 1: Adding a New shadcn or Kokonut Component
-1. **Update Specs:** Check `docs/design-system-spec.md` or `docs/component-showcase-spec.md` for props, variants, and token mapping.
+1. **Update Specs:** Read `docs/ui-patterns.md`, then check `docs/design-system-spec.md` or `docs/component-showcase-spec.md` for props, variants, and token mapping.
 2. **Write Tests:** Add unit tests in `frontend/src/components/ui/__tests__/<Component>.test.tsx` asserting rendering, variants, and keyboard focus.
 3. **Implement via Official shadcn Scaffolding (Do NOT create from 0):**
    - **Download/Scaffold:** Pull the primitive directly from the official shadcn registry via `npx shadcn@latest add <component>` (inside `frontend/`) or retrieve the official component template from `ui.shadcn.com`.
@@ -153,6 +158,7 @@ TASK-X.Y: <Concise Task Title>
 
 A pull request or task is complete only when:
 - [ ] Specification in `/docs/` is updated or created.
+- [ ] Screens follow `docs/ui-patterns.md`.
 - [ ] Automated tests assert rendering, variants, and interactions.
 - [ ] Component is showcased with interactive controls on `/design-system`.
 - [ ] TypeScript compiles cleanly (`tsc --noEmit`).

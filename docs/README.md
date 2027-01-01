@@ -12,6 +12,13 @@ OryxOps operates under **Spec-Driven Development (SDD)**. Every UI component, de
 | :--- | :--- | :--- |
 | [**AGENTS.md**](file:///c:/Users/bum90/Bumy/Coding/OryxOps/AGENTS.md) | Contributor and AI coding agent guidelines, The Iron Law of SDD, and constraints. | All contributors, AI Agents |
 | [**Spec-Driven Development Guide**](file:///c:/Users/bum90/Bumy/Coding/OryxOps/docs/spec-driven-development.md) | Three-phase SDD workflow, test requirements, and Definition of Done. | All contributors |
+| [**UI Patterns**](ui-patterns.md) | How every screen is built. Read it before any UI work. | All contributors, AI Agents |
+| [**Installable App (PWA)**](pwa-spec.md) | Manifest, icons, service worker, offline handling, and safe-area layout (`TASK-7.17`). | Frontend Devs, QA Engineers |
+| [**Cargo System Plan**](cargo-system-plan.md) | Cargo v2 product rules, 31-aircraft B777F fleet, Cargo Reputation, and unified flight flow. | All contributors, Ops Staff |
+| [**Cargo DB Schema**](cargo-db-schema.md) | Exact schema for the 10 `cargo_v2_*` tables and migrations. | Backend Devs |
+| [**VIP Operations Plan (Amiri & Executive)**](vip-system-plan.md) | Amiri & Executive product rules, 18-tail `LIVE`/`VIRTUAL` fleet, Fuel Stops, Convoys, Hybrid AI contracts, and Royal Smoothness. | All contributors, Ops Staff |
+| [**VIP DB Schema (`vip_*`)**](vip-db-schema.md) | Exact schema for the 8 isolated `vip_*` tables and `007_vip_ops.sql` migration. | Backend Devs |
+| [**VIP Development Plan**](vip-development-plan.md) | Phase 1–4 SDD task breakdown (`V0`–`V5`) ready for parallel coders and AI agents. | Backend & Frontend Devs |
 | [**Design System Specification**](file:///c:/Users/bum90/Bumy/Coding/OryxOps/docs/design-system-spec.md) | Qatari Virtual brand tokens, Al-Annabi burgundy palette, shadcn/ui & Kokonut UI architecture. | UI/UX Engineers, Frontend Devs |
 | [**Design Inspiration Reference**](file:///c:/Users/bum90/Bumy/Coding/OryxOps/docs/design-inspiration.md) | Visual reference screenshots and component blueprints from `qatarivirtual.com`. | UI/UX Engineers, Frontend Devs |
 | [**Component Showcase Specification**](file:///c:/Users/bum90/Bumy/Coding/OryxOps/docs/component-showcase-spec.md) | Interactive living styleguide and proof-of-concept components for the upcoming MVP operations portal. | Frontend Devs, QA Engineers |

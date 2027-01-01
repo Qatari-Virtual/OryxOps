@@ -1,8 +1,6 @@
-import base64
-import hashlib
-import os
+import logging
 import re
-import secrets
+import time
 import urllib.parse
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
@@ -11,9 +9,13 @@ from typing import Any
 
 import httpx
 from sqlalchemy import select
-from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
+from app.core.database import async_session
+from app.models.live_models import LiveIFOAuthToken
+from app.services.oryxgate import OryxGateClient, OryxGateError
+
+logger = logging.getLogger("uvicorn")
 
 
 # ---------------------------------------------------------------------------
@@ -147,8 +149,9 @@ class IFScheduleRequest:
     flight_type: PersistentFlightType
     origin_icao: str
     destination_icao: str
-    scheduled_departure_utc: str
-    scheduled_arrival_utc: str
+    scheduled_departure_utc: str | None = None
+    scheduled_arrival_utc: str | None = None
+    is_timeless: bool = False
     briefing: str | None = None
     flight_plan: str | None = None
 
@@ -279,6 +282,60 @@ def _build_if_schedule(raw: dict) -> IFSchedule:
 # ---------------------------------------------------------------------------
 # Client
 # ---------------------------------------------------------------------------
+
+
+# In-memory TTL cache for PublicApi v3 user flights (5 min minimum, 1h max retention)
+_USER_FLIGHTS_CACHE_TTL_SECONDS = 300.0
+_USER_FLIGHTS_CACHE: dict[tuple[str, int], tuple[float, list[dict[str, Any]]]] = {}
+_USER_FLIGHTS_RETRY_AFTER: dict[str, float] = {}
+MPS_TO_FPM = 196.850394
+
+
+def extract_hardest_landing(flight: dict[str, Any]) -> dict[str, Any] | None:
+    """Return the hardest landing from a v3 UserFlight's `landingStats` list.
+
+    Go-arounds produce no `landingStats` entry; multiple entries occur on
+    bounces, touch-and-goes, or diversions. Selecting the largest magnitude
+    vertical speed protects fragile/live cargo.
+    """
+    raw_stats = flight.get("landingStats")
+    if not isinstance(raw_stats, list) or not raw_stats:
+        return None
+
+    best_stat: dict[str, Any] | None = None
+    best_abs_vs = -1.0
+
+    for entry in raw_stats:
+        if not isinstance(entry, dict):
+            continue
+        vs = entry.get("verticalSpeed")
+        if not isinstance(vs, (int, float)):
+            continue
+        abs_vs = abs(float(vs))
+        if abs_vs > best_abs_vs:
+            best_abs_vs = abs_vs
+            best_stat = entry
+
+    if best_stat is None:
+        return None
+
+    vs_mps = float(best_stat["verticalSpeed"])
+    return {
+        "vertical_speed_mps": vs_mps,
+        "landing_fpm": -round(abs(vs_mps) * MPS_TO_FPM),
+        "max_g_force": best_stat.get("maxGForce"),
+        "timestamp": best_stat.get("timestamp"),
+        "landing_count": len([e for e in raw_stats if isinstance(e, dict)]),
+    }
+
+
+def _parse_retry_after(header_value: str | None) -> float:
+    if not header_value:
+        return 60.0
+    try:
+        return max(1.0, float(header_value.strip()))
+    except ValueError:
+        return 60.0
 
 
 class IFLiveClient:
@@ -424,84 +481,129 @@ class IFLiveClient:
         response = await self._http.delete(f"/live/schedules/{schedule_id}")
         return _parse_if_response(response) is True
 
+    async def list_aircraft_schedules(self, aircraft_id: str) -> list[dict[str, Any]]:
+        """List schedules currently assigned/queued on an organization aircraft."""
+        response = await self._http.get(f"/live/aircraft/{aircraft_id}/schedules")
+        data = _parse_if_response(response)
+        if isinstance(data, list):
+            return [r for r in data if isinstance(r, dict)]
+        if isinstance(data, dict):
+            for key in ("data", "items", "schedules"):
+                val = data.get(key)
+                if isinstance(val, list):
+                    return [r for r in val if isinstance(r, dict)]
+        return []
 
-# ---------------------------------------------------------------------------
-# OAuth2 token helpers (stateless — use with httpx directly)
-# ---------------------------------------------------------------------------
-
-
-async def exchange_authorization_code(
-    code: str,
-    code_verifier: str,
-    client_id: str | None = None,
-    client_secret: str | None = None,
-    redirect_uri: str | None = None,
-    auth_base_url: str | None = None,
-) -> dict:
-    """Exchange an OAuth2 authorization code for tokens.
-
-    Returns the token response dict::
-
-        {"access_token": "...", "token_type": "Bearer", "expires_in": 1800, "refresh_token": "..."}
-    """
-    base = (auth_base_url or settings.if_auth_base_url).rstrip("/")
-    body = {
-        "grant_type": "authorization_code",
-        "code": code,
-        "redirect_uri": redirect_uri or settings.if_redirect_uri,
-        "code_verifier": code_verifier,
-        "client_id": client_id or settings.if_client_id,
-    }
-    if client_secret or settings.if_client_secret:
-        body["client_secret"] = client_secret or settings.if_client_secret
-
-    async with httpx.AsyncClient() as http:
-        response = await http.post(
-            f"{base}/connect/token",
-            data=body,
-            headers={"Content-Type": "application/x-www-form-urlencoded"},
+    async def assign_crew(
+        self,
+        schedule_id: str,
+        user_id: str,
+        *,
+        role: int = 0,
+    ) -> dict[str, Any]:
+        """Assign an organization member to an IF v3 schedule (role: 0=Captain, 1=FO)."""
+        response = await self._http.put(
+            f"/live/schedules/{schedule_id}/crew/{user_id}",
+            json={"role": role},
         )
-        if response.is_success:
-            return response.json()
-        raise IFLiveAuthError(
-            response.status_code,
-            0,
-            response.json().get("error_description", response.text),
+        data = _parse_if_response(response)
+        return data if isinstance(data, dict) else {"result": data}
+
+    async def remove_crew(self, schedule_id: str, user_id: str) -> bool:
+        """Remove a crew assignment from an IF v3 schedule."""
+        response = await self._http.delete(
+            f"/live/schedules/{schedule_id}/crew/{user_id}"
         )
+        return _parse_if_response(response) is True
 
+    async def get_user_flights(
+        self,
+        user_id: str,
+        *,
+        page: int = 1,
+        cache_ttl_seconds: float = _USER_FLIGHTS_CACHE_TTL_SECONDS,
+    ) -> list[dict[str, Any]]:
+        """Fetch recent flights for a user from PublicApi v3 with a 5-min TTL cache.
 
-async def refresh_access_token(
-    refresh_token: str,
-    client_id: str | None = None,
-    client_secret: str | None = None,
-    auth_base_url: str | None = None,
-) -> dict:
-    """Refresh an expired access token.
+        Enforces IF PublicApi v3 minimum polling interval (300s), keeps only the
+        latest response per ``(user_id, page)``, and respects ``429 Retry-After``.
+        """
+        now = time.monotonic()
+        effective_ttl = max(_USER_FLIGHTS_CACHE_TTL_SECONDS, cache_ttl_seconds)
+        key = (user_id, max(1, page))
 
-    Returns a new token response dict (refresh-token rotation applies).
-    """
-    base = (auth_base_url or settings.if_auth_base_url).rstrip("/")
-    body = {
-        "grant_type": "refresh_token",
-        "refresh_token": refresh_token,
-        "client_id": client_id or settings.if_client_id,
-    }
-    if client_secret or settings.if_client_secret:
-        body["client_secret"] = client_secret or settings.if_client_secret
+        cached = _USER_FLIGHTS_CACHE.get(key)
+        if cached is not None and (now - cached[0]) < effective_ttl:
+            return cached[1]
 
-    async with httpx.AsyncClient() as http:
-        response = await http.post(
-            f"{base}/connect/token",
-            data=body,
-            headers={"Content-Type": "application/x-www-form-urlencoded"},
+        retry_key = f"user_flights:{user_id}"
+        retry_until = _USER_FLIGHTS_RETRY_AFTER.get(retry_key, 0.0)
+        if now < retry_until:
+            return cached[1] if cached is not None else []
+
+        response = await self._http.get(
+            f"/users/{urllib.parse.quote(user_id, safe='')}/flights",
+            params={"page": max(1, page)},
         )
-        if response.is_success:
-            return response.json()
-        raise IFLiveAuthError(
-            response.status_code,
-            0,
-            response.json().get("error_description", response.text),
+        if response.status_code == 429:
+            delay = _parse_retry_after(response.headers.get("Retry-After"))
+            _USER_FLIGHTS_RETRY_AFTER[retry_key] = now + delay
+            return cached[1] if cached is not None else []
+
+        data = _parse_if_response(response)
+        items: list[dict[str, Any]] = []
+        if isinstance(data, dict) and isinstance(data.get("data"), list):
+            items = [r for r in data["data"] if isinstance(r, dict)]
+        elif isinstance(data, list):
+            items = [r for r in data if isinstance(r, dict)]
+
+        _USER_FLIGHTS_CACHE[key] = (now, items)
+        return items
+
+    async def list_aircraft_flights(
+        self,
+        aircraft_id: str,
+        *,
+        page: int = 1,
+        page_size: int = 10,
+        cache_ttl_seconds: float = _USER_FLIGHTS_CACHE_TTL_SECONDS,
+    ) -> list[dict[str, Any]]:
+        """Fetch completed/recent flights for an IF org aircraft (mirrors Oryxie).
+
+        Calls ``GET /live/aircraft/{aircraftId}/flights`` with a 5-min in-memory
+        TTL cache and respects ``429 Retry-After``.
+        """
+        now = time.monotonic()
+        effective_ttl = max(_USER_FLIGHTS_CACHE_TTL_SECONDS, cache_ttl_seconds)
+        key = (f"ac:{aircraft_id}:{max(1, page_size)}", max(1, page))
+
+        cached = _USER_FLIGHTS_CACHE.get(key)
+        if cached is not None and (now - cached[0]) < effective_ttl:
+            return cached[1]
+
+        retry_key = f"aircraft_flights:{aircraft_id}"
+        retry_until = _USER_FLIGHTS_RETRY_AFTER.get(retry_key, 0.0)
+        if now < retry_until:
+            return cached[1] if cached is not None else []
+
+        response = await self._http.get(
+            f"/live/aircraft/{urllib.parse.quote(aircraft_id, safe='')}/flights",
+            params={"page": max(1, page), "pageSize": min(100, max(1, page_size))},
         )
+        if response.status_code == 429:
+            delay = _parse_retry_after(response.headers.get("Retry-After"))
+            _USER_FLIGHTS_RETRY_AFTER[retry_key] = now + delay
+            return cached[1] if cached is not None else []
+
+        data = _parse_if_response(response)
+        items: list[dict[str, Any]] = []
+        if isinstance(data, dict) and isinstance(data.get("items"), list):
+            items = [r for r in data["items"] if isinstance(r, dict)]
+        elif isinstance(data, list):
+            items = [r for r in data if isinstance(r, dict)]
+
+        _USER_FLIGHTS_CACHE[key] = (now, items)
+        return items
 
 
 def _schedule_request_body(data: IFScheduleRequest) -> dict:
@@ -510,9 +612,14 @@ def _schedule_request_body(data: IFScheduleRequest) -> dict:
         "flightType": int(data.flight_type),
         "originIcao": data.origin_icao.upper(),
         "destinationIcao": data.destination_icao.upper(),
-        "scheduledDepartureUtc": data.scheduled_departure_utc,
-        "scheduledArrivalUtc": data.scheduled_arrival_utc,
     }
+    if data.is_timeless:
+        body["isTimeless"] = True
+    else:
+        if data.scheduled_departure_utc is not None:
+            body["scheduledDepartureUtc"] = data.scheduled_departure_utc
+        if data.scheduled_arrival_utc is not None:
+            body["scheduledArrivalUtc"] = data.scheduled_arrival_utc
     if data.briefing is not None:
         body["briefing"] = data.briefing
     if data.flight_plan is not None:
@@ -521,242 +628,51 @@ def _schedule_request_body(data: IFScheduleRequest) -> dict:
 
 
 # ---------------------------------------------------------------------------
-# PKCE utilities (RFC 7636)
+# Admin logins
 # ---------------------------------------------------------------------------
 
-def generate_code_verifier(length: int = 64) -> str:
-    """Generate a cryptographically random PKCE code_verifier."""
-    return secrets.token_urlsafe(length)[:128]
+
+async def _read_logins() -> list[LiveIFOAuthToken]:
+    """The stored logins as they are now, not as an open transaction first saw them."""
+    async with async_session() as db:
+        return list((await db.execute(select(LiveIFOAuthToken))).scalars().all())
 
 
-def generate_code_challenge(code_verifier: str) -> str:
-    """Derive the S256 code_challenge from a code_verifier."""
-    digest = hashlib.sha256(code_verifier.encode("ascii")).digest()
-    return base64.urlsafe_b64encode(digest).rstrip(b"=").decode("ascii")
+def _working(logins: list[LiveIFOAuthToken], pilot_id: int | None) -> list[LiveIFOAuthToken]:
+    """The logins that work; with ``pilot_id``, only that pilot's own."""
+    return [
+        row
+        for row in logins
+        if row.is_valid and not row.access_token.startswith("pending:") and pilot_id in (None, row.pilot_id)
+    ]
 
 
-# ---------------------------------------------------------------------------
-# OAuth2 token manager (persistent)
-# ---------------------------------------------------------------------------
-
-DEFAULT_SCOPES = (
-    "openid profile offline_access "
-    "live:organizations.read live:aircraft.read live:schedules.read live:schedules.write live:members.read"
-)
+def _freshest(logins: list[LiveIFOAuthToken]) -> LiveIFOAuthToken | None:
+    """The login that lasts longest; None if all are about to expire."""
+    soon = datetime.now(timezone.utc).replace(tzinfo=None) + timedelta(seconds=60)
+    return max((row for row in logins if row.expires_at > soon), key=lambda row: row.expires_at, default=None)
 
 
-class IFTokenManager:
-    """Manages the full OAuth2 lifecycle for a single pilot.
+async def get_if_client(pilot_id: int | None = None) -> IFLiveClient:
+    """A client using an admin login that OryxGate keeps fresh.
 
-    Stores tokens in the ``live_if_oauth_tokens`` table so the backend can
-    use the admin's credentials indefinitely (with refresh).
-
-    Typical flow::
-
-        manager = IFTokenManager()
-
-        # Step 1 — start the flow
-        auth_url, state, verifier = await manager.begin_authorization(db, pilot_id)
-
-        # Step 2 — after IF redirects back with ?code=...&state=...
-        await manager.handle_callback(db, pilot_id, code, state)
-
-        # Step 3 — use the token
-        async with await manager.get_client(db, pilot_id) as client:
-            orgs = await client.list_organizations()
+    OryxOps never refreshes a login itself: Infinite Flight replaces the refresh token each
+    time, so that would break the login OryxGate is using. With ``pilot_id``, only that
+    pilot's own login is used, never another admin's.
     """
+    logins = _working(await _read_logins(), pilot_id)
+    if not logins:
+        raise IFLiveAuthError(401, 0, "No working Infinite Flight login. Sign in under Settings.")
 
-    def __init__(
-        self,
-        client_id: str | None = None,
-        client_secret: str | None = None,
-        redirect_uri: str | None = None,
-        auth_base_url: str | None = None,
-        api_base_url: str | None = None,
-        scopes: str | None = None,
-    ):
-        self.client_id = client_id or settings.if_client_id
-        self.client_secret = client_secret or settings.if_client_secret
-        self.redirect_uri = redirect_uri or settings.if_redirect_uri
-        self.auth_base_url = (auth_base_url or settings.if_auth_base_url).rstrip("/")
-        self.api_base_url = (api_base_url or settings.if_api_base_url).rstrip("/")
-        self.scopes = scopes or DEFAULT_SCOPES
-
-    # ------------------------------------------------------------------
-    # Step 1 — build authorize URL
-    # ------------------------------------------------------------------
-
-    def build_authorize_url(self, state: str | None = None, code_challenge: str | None = None) -> tuple[str, str, str]:
-        """Return ``(authorize_url, state, code_verifier)``.
-
-        The caller must store ``state`` and the backend session so the
-        callback can be validated.  The code_verifier is needed for token
-        exchange.
-        """
-        code_verifier = generate_code_verifier()
-        challenge = code_challenge or generate_code_challenge(code_verifier)
-        state = state or secrets.token_urlsafe(32)
-
-        params = {
-            "response_type": "code",
-            "client_id": self.client_id,
-            "redirect_uri": self.redirect_uri,
-            "scope": self.scopes,
-            "state": state,
-            "code_challenge": challenge,
-            "code_challenge_method": "S256",
-        }
-        url = f"{self.auth_base_url}/connect/authorize?{urllib.parse.urlencode(params)}"
-        return url, state, code_verifier
-
-    # ------------------------------------------------------------------
-    # Step 1 (persistent) — store verifier in the DB
-    # ------------------------------------------------------------------
-
-    async def begin_authorization(self, db: AsyncSession, pilot_id: int) -> str:
-        """Generate the authorize URL, persist state + verifier, return the URL.
-
-        Uses a temporary session store so we can validate the state when
-        the callback fires.
-        """
-        from app.models.live_models import LiveIFOAuthToken
-
-        url, state, verifier = self.build_authorize_url()
-
-        # Store state+verifier temporarily against the pilot
-        result = await db.execute(
-            select(LiveIFOAuthToken).where(LiveIFOAuthToken.pilot_id == pilot_id)
-        )
-        token_row: LiveIFOAuthToken | None = result.scalar_one_or_none()
-
-        if token_row:
-            token_row.access_token = f"pending:{state}:{verifier}"
-            token_row.refresh_token = ""
-            token_row.expires_at = datetime.now(timezone.utc)
-        else:
-            token_row = LiveIFOAuthToken(
-                pilot_id=pilot_id,
-                access_token=f"pending:{state}:{verifier}",
-                refresh_token="",
-                expires_at=datetime.now(timezone.utc),
-            )
-            db.add(token_row)
-
-        await db.commit()
-        return url
-
-    # ------------------------------------------------------------------
-    # Step 2 — exchange code for tokens and persist
-    # ------------------------------------------------------------------
-
-    async def handle_callback(
-        self,
-        db: AsyncSession,
-        pilot_id: int,
-        code: str,
-        state: str,
-    ) -> dict:
-        """Exchange the authorization code, persist tokens, return token info."""
-        from app.models.live_models import LiveIFOAuthToken
-
-        # First try to find by matching state in pending token
-        result = await db.execute(
-            select(LiveIFOAuthToken).where(LiveIFOAuthToken.access_token.like(f"pending:{state}:%"))
-        )
-        token_row = result.scalar_one_or_none()
-        
-        # Fallback to pilot_id if no matching state found
-        if token_row is None:
-            result = await db.execute(
-                select(LiveIFOAuthToken).where(LiveIFOAuthToken.pilot_id == pilot_id)
-            )
-            token_row = result.scalar_one_or_none()
-
-        if token_row is None or not token_row.access_token.startswith("pending:"):
-            raise IFLiveAuthError(400, 0, "No pending authorization — call begin_authorization first")
-
-        _, saved_state, code_verifier = token_row.access_token.split(":", 2)
-        if saved_state != state:
-            raise IFLiveAuthError(400, 0, "State mismatch — possible CSRF attack")
-
-        token_data = await exchange_authorization_code(
-            code=code,
-            code_verifier=code_verifier,
-            client_id=self.client_id,
-            client_secret=self.client_secret,
-            redirect_uri=self.redirect_uri,
-            auth_base_url=self.auth_base_url,
-        )
-
-        expires_in = token_data.get("expires_in", 1800)
-        token_row.access_token = token_data["access_token"]
-        token_row.refresh_token = token_data.get("refresh_token", "")
-        token_row.expires_at = datetime.now(timezone.utc) + timedelta(seconds=expires_in)
-        token_row.scope = token_data.get("scope")
-        db.add(token_row)
-        await db.commit()
-
-        return token_data
-
-    # ------------------------------------------------------------------
-    # Step 3 — get a ready-to-use client (auto-refresh)
-    # ------------------------------------------------------------------
-
-    async def get_client(self, db: AsyncSession, pilot_id: int) -> IFLiveClient:
-        """Return an ``IFLiveClient`` with a valid access token.
-
-        Refreshes automatically if the stored token has expired.
-        """
-        from app.models.live_models import LiveIFOAuthToken
-
-        result = await db.execute(
-            select(LiveIFOAuthToken).where(LiveIFOAuthToken.pilot_id == pilot_id)
-        )
-        token_row: LiveIFOAuthToken | None = result.scalar_one_or_none()
-
-        if token_row is None or not token_row.refresh_token:
-            raise IFLiveAuthError(401, 0, "No stored token — authorize first")
-
-        # Check expiry with 60-second buffer
-        now = datetime.now(timezone.utc)
-        expires = token_row.expires_at.replace(tzinfo=timezone.utc) if token_row.expires_at else now
-        if expires < now + timedelta(seconds=60):
-            await self._refresh(db, token_row)
-
-        client = IFLiveClient(token_row.access_token, base_url=self.api_base_url)
-        return client
-
-    # ------------------------------------------------------------------
-    # Explicit refresh
-    # ------------------------------------------------------------------
-
-    async def _refresh(self, db: AsyncSession, token_row) -> None:
-        if not token_row.refresh_token:
-            raise IFLiveAuthError(401, 0, "No refresh token available — re-authorize")
-
-        token_data = await refresh_access_token(
-            refresh_token=token_row.refresh_token,
-            client_id=self.client_id,
-            client_secret=self.client_secret,
-            auth_base_url=self.auth_base_url,
-        )
-        expires_in = token_data.get("expires_in", 1800)
-        token_row.access_token = token_data["access_token"]
-        token_row.refresh_token = token_data.get("refresh_token", token_row.refresh_token)
-        token_row.expires_at = datetime.now(timezone.utc) + timedelta(seconds=expires_in)
-        db.add(token_row)
-        await db.commit()
-
-    async def revoke(self, db: AsyncSession, pilot_id: int) -> None:
-        from app.models.live_models import LiveIFOAuthToken
-
-        result = await db.execute(
-            select(LiveIFOAuthToken).where(LiveIFOAuthToken.pilot_id == pilot_id)
-        )
-        token_row = result.scalar_one_or_none()
-        if token_row:
-            token_row.access_token = ""
-            token_row.refresh_token = ""
-            token_row.expires_at = datetime.now(timezone.utc)
-            db.add(token_row)
-            await db.commit()
+    login = _freshest(logins)
+    if login is None:
+        # OryxGate renews a login when it uses one, which it stops doing while nobody asks it anything.
+        try:
+            async with OryxGateClient() as oryxgate:
+                await oryxgate.get_live_fleet()
+        except OryxGateError as exc:
+            logger.warning("OryxGate could not renew the Infinite Flight logins: %s", exc)
+        login = _freshest(_working(await _read_logins(), pilot_id))
+    if login is None:
+        raise IFLiveAuthError(502, 0, "OryxGate has not renewed the Infinite Flight logins. Try again shortly.")
+    return IFLiveClient(login.access_token)

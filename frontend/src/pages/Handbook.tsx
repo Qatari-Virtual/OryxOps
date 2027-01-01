@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { useAppSelector } from "../store/hooks";
+import { isExecutive as checkIsExecutive } from "../lib/access";
 import { api } from "../api/client";
 
 export interface HandbookSection {
@@ -38,8 +39,8 @@ const DEFAULT_HANDBOOK: HandbookData = {
       category: "Getting Started",
       icon: "M12 19l9 2-9-18-9 18 9-2zm0 0v-8",
       badge: "Start Here",
-      summary: "OryxOps is the flagship operations platform for Qatari Virtual — combining pilot-driven scheduling, virtual economics, Infinite Flight Live persistence, and a full Electronic Flight Bag suite.",
-      content: "Welcome to **OryxOps**, the flagship operations platform designed exclusively for **Qatari Virtual**.\n\nIn traditional virtual airline systems, management staff face the tedious task of manually creating dozens of flight schedules per day, while pilots feel disconnected from fleet management. OryxOps completely reinvents this workflow:\n\n### Core Pillars\n- **Pilot-Driven Scheduling**: Pilots propose the exact routes they wish to fly within structured airline boundaries.\n- **Economic Progression**: Earn virtual currency (QAR) on every flight to spend within the airline ecosystem.\n- **Persistent World Engine**: Integrated directly with Infinite Flight Live — aircraft stay where they are parked.\n- **Advanced EFB Suite**: Audio co-pilots, wind analyzers, interactive checklists, and real-time dispatch systems.\n\n### How the System Works\n1. You propose a flight on the Schedule Calendar (costs a proposal token).\n2. Management approves or rejects the proposal.\n3. You (or another pilot) book the approved flight.\n4. You dispatch, fly, and file your PIREP to earn QAR.\n5. QAR feeds back into buying more proposal tokens — creating a self-sustaining economy.",
+      summary: "OryxOps is the flagship operations platform for Qatari Virtual — combining staff-built schedules, virtual economics, Infinite Flight Live persistence, and a full Electronic Flight Bag suite.",
+      content: "Welcome to **OryxOps**, the flagship operations platform designed exclusively for **Qatari Virtual**.\n\nOryxOps keeps scheduling simple: staff add the flights, and pilots pick the ones they want to fly.\n\n### Core Pillars\n- **Simple Scheduling**: Staff add schedules and pilots pick them.\n- **Economic Progression**: Earn virtual currency (QAR) on every flight to spend within the airline ecosystem.\n- **Persistent World Engine**: Integrated directly with Infinite Flight Live — aircraft stay where they are parked.\n- **Advanced EFB Suite**: Audio co-pilots, wind analyzers, interactive checklists, and real-time dispatch systems.\n\n### How the System Works\n1. Staff add legs to aircraft schedules.\n2. You book an approved flight.\n3. You dispatch, fly, and file your PIREP to earn QAR.",
       image_url: "",
       image_caption: "",
       app_route: "/",
@@ -53,7 +54,7 @@ const DEFAULT_HANDBOOK: HandbookData = {
       icon: "M3.055 11H5a2 2 0 012 2v1a2 2 0 002 2 2 2 0 012 2v2.945M8 3.935V5.5A2.5 2.5 0 0010.5 8h.5a2 2 0 012 2 2 2 0 104 0 2 2 0 012-2h1.064M15 20.488V18a2 2 0 012-2h3.064",
       badge: "IF Live",
       summary: "OryxOps is built on Infinite Flight's persistent fleet model — aircraft physically stay at their last parked airport until another pilot repositions them.",
-      content: "OryxOps operates on top of Infinite Flight's **persistent fleet model (IF Live)**. Unlike standard free-flight modes where an aircraft can be spawned anywhere, Live introduces physical persistence.\n\n### Key Concept: Location Continuity\nIf an aircraft lands at London Heathrow (EGLL), it stays parked at EGLL until another pilot flies or repositions it. This is why the Schedule Calendar always shows the aircraft's **current airport** — that's where your next flight must depart from.\n\n### Fleet Status\n- **Visible** — Aircraft is on the ramp and can be spawned.\n- **Hangared** — Aircraft is stored and temporarily unavailable.\n- **Parked / Flying / Maintenance** — Internal OryxOps status shown on Fleet Registry cards.\n\n### Active vs. Stored Fleet\nThe active fleet size is bounded by the organization's Level (boosted by member Lifts). Active slots determine which aircraft can be assigned active schedules.\n\n### Sync All Locations (Admin)\nAdmins can sync the latest position data from IF Live for all linked aircraft using the Sync All Locations button on the Fleet Registry page.",
+      content: "OryxOps operates on top of Infinite Flight's **persistent fleet model (IF Live)**. Unlike standard free-flight modes where an aircraft can be spawned anywhere, Live introduces physical persistence.\n\n### Key Concept: Location Continuity\nIf an aircraft lands at London Heathrow (EGLL), it stays parked at EGLL until another pilot flies or repositions it. This is why Live Fleet always shows the aircraft's **current airport** — that's where your next flight must depart from.\n\n### Fleet Status\n- **Visible** — Aircraft is on the ramp and can be spawned.\n- **Hangared** — Aircraft is stored and temporarily unavailable.\n- **Parked / Flying / Maintenance** — Internal OryxOps status shown on Fleet Registry cards.\n\n### Active vs. Stored Fleet\nThe active fleet size is bounded by the organization's Level (boosted by member Lifts). Active slots determine which aircraft can be assigned active schedules.\n\n### Sync All Locations (Admin)\nAdmins can sync the latest position data from IF Live for all linked aircraft using the Sync All Locations button on the Fleet Registry page.",
       image_url: "",
       image_caption: "",
       app_route: "/fleet",
@@ -66,44 +67,30 @@ const DEFAULT_HANDBOOK: HandbookData = {
       category: "Getting Started",
       icon: "M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-4 0a1 1 0 01-1-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 01-1 1",
       badge: "Home",
-      summary: "Your personal command center — shows your wallet balance, active booking, weekly proposal usage, airline-wide metrics, and quick action shortcuts.",
-      content: "The **Dashboard** is the first page you see after login and your primary command center.\n\n### Hero Banner (Top)\n- **Live UTC Zulu Clock** — updates every second.\n- Time-based greeting (Good Morning / Afternoon / Evening).\n- Your **Pilot Title**, **Name**, and **Callsign** badge.\n- Your **Pilot Wallet** (QAR balance) in the top-right corner.\n\n### Active Flight Alert\n- **Blue banner** appears if you have an active booking — shows flight number, route (e.g. OTHH → EGLL), aircraft registration, and a direct **Open EFB** button.\n- If no active booking: a prompt to **Browse Schedule** is shown instead.\n\n### Stat Cards\n- **Weekly Proposals** — shows used / total with a progress bar (turns red at ≥80%). Links to Shop.\n- **Pilot Wallet** — your QAR balance plus short-haul and long-haul token stockpiles.\n\n### Airline Operations Strip (Dark Panel)\n- **Global Airline Rating** — average reputation score (0–5 stars) across all pilots' completed flights.\n- **Completed Flights** — total revenue legs filed across all pilots since the airline launched.\n\n### Proposal Transaction Log\n- Shows the last 8 token purchase and consumption events.\n- Each entry shows description, flight detail (if applicable), and cost.\n\n### Quick Actions Grid\n- 4 shortcut tiles: **Fleet**, **Schedule**, **Operations**, and **EFB**.",
+      summary: "Your personal command center — shows your wallet balance, active booking, airline-wide metrics, and quick action shortcuts.",
+      content: "The **Dashboard** is the first page you see after login and your primary command center.\n\n### Hero Banner (Top)\n- **Live UTC Zulu Clock** — updates every second.\n- Time-based greeting (Good Morning / Afternoon / Evening).\n- Your **Pilot Title**, **Name**, and **Callsign** badge.\n- Your **Pilot Wallet** (QAR balance) in the top-right corner.\n\n### Active Flight Alert\n- **Blue banner** appears if you have an active booking — shows flight number, route (e.g. OTHH → EGLL), aircraft registration, and a direct **Open EFB** button.\n- If no active booking: a prompt to **Browse Schedule** is shown instead.\n\n### Stat Cards\n- **Pilot Wallet** — your QAR balance.\n\n### Airline Operations Strip (Dark Panel)\n- **Global Airline Rating** — average reputation score (0–5 stars) across all pilots' completed flights.\n- **Completed Flights** — total revenue legs filed across all pilots since the airline launched.\n\n### Quick Actions Grid\n- 4 shortcut tiles: **Fleet**, **Schedule**, **Operations**, and **EFB**.",
       image_url: "",
       image_caption: "",
       app_route: "/",
       app_route_label: "Go to Dashboard"
     },
     {
-      id: "schedule-calendar",
+      id: "booking-a-flight",
       chapter: 4,
-      title: "Schedule Calendar — Propose & Book Flights",
+      title: "Booking a Flight",
       category: "Operations",
       icon: "M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z",
       badge: "Core Feature",
-      summary: "The heart of OryxOps. Propose flights, get them approved, and book them here. Flight cards progress through Draft → Proposed → Approved before you can book and fly.",
-      content: "The **Schedule Calendar** is the core of OryxOps. All flight proposals, approvals, and bookings happen here. It shows one week at a time.\n\n### Calendar Views\n- **Calendar View** — a 7-day × 24-hour UTC grid. Click any empty cell to create a flight.\n- **List View** — a sorted list of all flights for the week.\n\n### Flight Status Colours\n- 🔵 **Draft** — Created but not submitted for review.\n- 🟡 **Proposed** — Submitted, awaiting management approval.\n- 🟢 **Approved** — Available to book and fly.\n- 🔴 **Cancelled** — Flight cancelled.\n\n### Step 1 — Create a Draft\n1. Go to Schedule Calendar.\n2. Click any empty time cell in the grid.\n3. Select your **aircraft** (loaded from the active fleet).\n4. Select a **route** (automatically loaded from the aircraft's current parked airport and type).\n5. Set the **departure time** (UTC) and **ground time** (turnaround minutes).\n6. Click **Save** — card appears as Draft (blue).\n\n### Step 2 — Propose the Flight\n1. Click the Draft card.\n2. Click **Propose Flight**.\n3. Consumes 1 proposal token (free weekly allowance or a purchased token if you've exceeded your limit).\n4. Card turns yellow (Proposed) and queues for management review.\n\n### Step 3 — Management Approval\n- **Approved** → card turns green, available to book.\n- **Rejected** → card cancelled; your token is automatically refunded.\n\n### Step 4 — Book the Flight\n1. Click an approved (green) flight card.\n2. Choose your booking type:\n- **Departure Only** — fly takeoff through top of cruise.\n- **Arrival Only** — join ~30 mins before ETA and fly approach & landing.\n- **Both Parts (Full Flight)** — fly the entire leg.\n3. Click **Book** — confirmed!\n\n### Weekly Free Proposal Limits\n- Default weekly allowance: 3 free proposals per week.\n- Exceeding the limit costs QAR (1,000 for short-haul, 2,000 for long-haul) or consumes a pre-purchased token.\n\n### Warnings\n- **Position Mismatch Warning** — Red warning if a flight departs from a different airport than where the aircraft will actually be based on prior scheduled arrivals.\n- **Ground Time Warning** — Orange warning if the gap between consecutive flights is shorter than the required turnaround time.",
+      summary: "Staff schedule the legs, and pilots claim them on Live Fleet.",
+      content: "Staff add legs to each aircraft's **Infinite Flight** schedule. Pilots claim them on the **Live Fleet** page.\n\n### Book a Flight\n1. Open **Live Fleet**.\n2. Find an aircraft with an open route.\n3. Claim it, then dispatch, fly and file your PIREP.\n\n### Timed and Timeless Legs\nA timeless leg is flown when you want. A timed leg shows its departure in UTC.\n\n### For Staff\nUse the **Schedule Planner** to add, reorder, time or delete open legs.",
       image_url: "",
       image_caption: "",
-      app_route: "/calendar",
-      app_route_label: "Open Schedule Calendar"
-    },
-    {
-      id: "shop",
-      chapter: 5,
-      title: "The Shop — Proposal Tokens",
-      category: "Economy",
-      icon: "M16 11V7a4 4 0 00-8 0v4M5 9h14l1 12H4L5 9z",
-      badge: "QAR Economy",
-      summary: "Spend earned QAR to pre-purchase extra proposal tokens for flights beyond your weekly free allowance. Tokens are only consumed if management approves your proposal.",
-      content: "The **Shop** is where you spend your earned QAR to pre-purchase extra proposal tokens beyond your weekly free allowance.\n\n### Token Products\n- **Short-Haul Proposal Token** — For flights under 8 hours. Costs **1,000 QAR**.\n- **Long-Haul Proposal Token** — For flights 8 hours or more. Costs **2,000 QAR**.\n\n### How Tokens Work\n1. Purchase tokens in the Shop using your QAR balance.\n2. Tokens are stored in your account (visible on Dashboard and Shop page).\n3. When you propose a flight **beyond your free weekly limit**, the system automatically uses a stored token instead of charging your wallet directly.\n4. Tokens are consumed only if management **approves** your proposal.\n5. If your proposal is **rejected** → token is automatically refunded.\n\n### Insufficient Funds\nThe Buy button is disabled and labelled **Insufficient Funds** if your wallet balance is below the token cost.\n\n### Where to See Your Token Balance\n- **Dashboard** → Pilot Wallet stat card (shows short-haul and long-haul token counts).\n- **Shop page** → Your Proposal Tokens panel.",
-      image_url: "",
-      image_caption: "",
-      app_route: "/shop",
-      app_route_label: "Go to Shop"
+      app_route: "/live-fleet",
+      app_route_label: "Open Live Fleet"
     },
     {
       id: "flight-operations",
-      chapter: 6,
+      chapter: 5,
       title: "Flight Operations — Dispatch, Fuel & PIREP",
       category: "Operations",
       icon: "M12 19l9 2-9-18-9 18 9-2zm0 0v-8",
@@ -112,12 +99,10 @@ const DEFAULT_HANDBOOK: HandbookData = {
       content: "**Flight Operations** is where you manage everything after booking and before / during the actual flight. You must have an active booking to access most tools.\n\n### Active Booking Overview Card\nDisplays your current booked flight: route, flight number, aircraft, crew layout (Solo or Split Crew), pax count, and status (Pre-flight or Dispatched).\n\n### Step 1 — Dispatch the Flight (Departure Pilot Only)\nClick **🚀 Dispatch Flight** to:\n- Generate a dynamic **passenger manifest** (pax count) based on the airline's Global Reputation rating.\n- Unlock all active operations tools.\n- Trigger an animated **Passenger Boarding Modal**.\n\n### Step 2 — Plan Your Flight\n- **🔗 Generate SimBrief Dispatch Plan** — Opens SimBrief with your route, pax, aircraft, and flight number pre-filled.\n- **📡 Fleet Movement Broadcast** — Click **Send Webhook Status** to post a live enroute status ping to the #fleet-logs Discord channel.\n\n### Step 3 — Calculate Fuel\nEnter your flight duration (hours + minutes). The estimator calculates fuel burn using aircraft-specific hourly rates:\n- A321: 2,700 kg/hr\n- A330 / A333: 5,500 kg/hr\n- A359 / A35K: 5,800 kg/hr\n- A388: 11,500 kg/hr\n- B77W / B77L: 6,800 kg/hr\n\nClick **Copy to PIREP** to auto-fill the PIREP fuel field.\n\n### Step 4 — File PIREP (Arrival Pilot Only)\nAfter landing, fill in:\n- **Flight Duration** (actual HH:MM)\n- **Fuel Burned** (kg)\n- **Landing Smoothness** (FPM — feet per minute)\n- **Flight Diverted?** — toggle ON if you landed at an alternate airport\n- **Actual Landing Airport** (ICAO) — only shown if diverted\n\nClick **✅ File PIREP & Finish Leg** to submit and earn your QAR.\n\n### The Airline Economic Flywheel\nHigh pilot performance → increases Global Airline Rating → boosts passenger demand → increases QAR earnings for all pilots.",
       image_url: "",
       image_caption: "",
-      app_route: "/operations",
-      app_route_label: "Go to Flight Operations"
     },
     {
       id: "efb",
-      chapter: 7,
+      chapter: 6,
       title: "Electronic Flight Bag (EFB)",
       category: "Pilot Tools",
       icon: "M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z",
@@ -131,7 +116,7 @@ const DEFAULT_HANDBOOK: HandbookData = {
     },
     {
       id: "fleet",
-      chapter: 8,
+      chapter: 7,
       title: "Fleet Registry",
       category: "Fleet",
       icon: "M12 19l9 2-9-18-9 18 9-2zm0 0v-8",
@@ -145,7 +130,7 @@ const DEFAULT_HANDBOOK: HandbookData = {
     },
     {
       id: "transfers",
-      chapter: 9,
+      chapter: 8,
       title: "Transfer Requests",
       category: "Community",
       icon: "M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4",
@@ -165,12 +150,7 @@ export default function Handbook() {
   const { sectionId } = useParams();
   const user = useAppSelector((state: any) => state.auth.user);
   
-  // Executive check: Call-sign QRV001..QRV004 or is_executive or is_admin flag
-  const isExecutive = Boolean(
-    user?.is_executive ||
-    user?.is_admin ||
-    ["QRV001", "QRV002", "QRV003", "QRV004"].includes(user?.callsign?.toUpperCase() || "")
-  );
+  const isExecutive = checkIsExecutive(user);
 
   const [data, setData] = useState<HandbookData>(DEFAULT_HANDBOOK);
   const [loading, setLoading] = useState<boolean>(true);

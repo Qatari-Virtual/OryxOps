@@ -1,5 +1,5 @@
-from fastapi import APIRouter, Depends, HTTPException, Query
-from sqlalchemy import select
+﻿from fastapi import APIRouter, Depends, HTTPException, Query
+from sqlalchemy import func, select, not_
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
@@ -29,9 +29,261 @@ from app.services.schedule_service import (
     generate_auto_schedules,
 )
 from app.services.if_sync_service import IFScheduleSync, try_auto_sync_to_if
-from app.services.if_live_client import IFTokenManager
+from app.services.if_live_client import get_if_client
 
 router = APIRouter(prefix="/schedules", tags=["schedules"])
+
+
+# ---- ROUTE DATABASE SEARCH - TASK 6.5 ----
+
+def _active_route_booking_exists(Route, LiveFlightBooking, LiveFlightSchedule):
+    return (
+        select(1)
+        .select_from(LiveFlightBooking)
+        .join(
+            LiveFlightSchedule,
+            LiveFlightSchedule.id == LiveFlightBooking.schedule_id,
+        )
+        .where(
+            LiveFlightSchedule.route_id == Route.id,
+            LiveFlightSchedule.status != "cancelled",
+            LiveFlightBooking.status.in_(("booked", "dispatched")),
+            LiveFlightBooking.released_at.is_(None),
+        )
+        .exists()
+    )
+
+
+def _available_route_aircraft_exists(
+    Route,
+    RouteAircraft,
+    LiveAircraft,
+    aircraft_type_ids=None,
+):
+    conditions = [
+        RouteAircraft.routeid == Route.id,
+        LiveAircraft.status == "parked",
+        LiveAircraft.current_airport == Route.dep,
+    ]
+
+    if aircraft_type_ids is not None:
+        conditions.append(RouteAircraft.aircraftid.in_(aircraft_type_ids))
+
+    return (
+        select(1)
+        .select_from(RouteAircraft)
+        .join(
+            LiveAircraft,
+            LiveAircraft.aircraft_type_id == RouteAircraft.aircraftid,
+        )
+        .where(*conditions)
+        .exists()
+    )
+
+
+def _format_route_duration(minutes):
+    if minutes is None:
+        return None
+    value = max(0, int(minutes))
+    return f"{value // 60:02d}:{value % 60:02d}"
+
+
+def _route_search_item(route, available_aircraft_count):
+    # routes.duration is stored in seconds.
+    duration_minutes = None if route.duration is None else round(route.duration / 60)
+    return {
+        "id": route.id,
+        "flight_number": route.fltnum,
+        "dep_icao": route.dep,
+        "arr_icao": route.arr,
+        "duration_minutes": duration_minutes,
+        "duration": _format_route_duration(duration_minutes),
+        "multiplier": route.multiplier,
+        "featured": bool(route.featured),
+        "available_aircraft_count": int(available_aircraft_count or 0),
+    }
+
+
+@router.get("/routes")
+async def search_schedule_routes(
+    dep_icao: str | None = Query(
+        None, min_length=4, max_length=4, pattern=r"^[A-Za-z]{4}$"
+    ),
+    arr_icao: str | None = Query(
+        None, min_length=4, max_length=4, pattern=r"^[A-Za-z]{4}$"
+    ),
+    aircraft_type: str | None = Query(
+        None, min_length=4, max_length=4, pattern=r"^[A-Za-z0-9]{4}$"
+    ),
+    unclaimed_only: bool = Query(False),
+    page: int = Query(1, ge=1),
+    limit: int = Query(25, ge=1, le=100),
+    db: AsyncSession = Depends(get_db),
+):
+    from app.models.live_models import (
+        Aircraft,
+        LiveAircraft,
+        LiveFlightBooking,
+        LiveFlightSchedule,
+        Route,
+        RouteAircraft,
+    )
+
+    available = _available_route_aircraft_exists(
+        Route, RouteAircraft, LiveAircraft
+    )
+    conditions = [available]
+
+    if dep_icao:
+        conditions.append(Route.dep == dep_icao.upper())
+    if arr_icao:
+        conditions.append(Route.arr == arr_icao.upper())
+
+    if aircraft_type:
+        matching_type_available = (
+            select(1)
+            .select_from(RouteAircraft)
+            .join(Aircraft, Aircraft.id == RouteAircraft.aircraftid)
+            .join(
+                LiveAircraft,
+                LiveAircraft.aircraft_type_id == Aircraft.id,
+            )
+            .where(
+                RouteAircraft.routeid == Route.id,
+                Aircraft.icao == aircraft_type.upper(),
+                LiveAircraft.status == "parked",
+                LiveAircraft.current_airport == Route.dep,
+            )
+            .exists()
+        )
+        conditions.append(matching_type_available)
+
+    active_booking = _active_route_booking_exists(
+        Route, LiveFlightBooking, LiveFlightSchedule
+    )
+    if unclaimed_only:
+        conditions.append(not_(active_booking))
+
+    count_result = await db.execute(
+        select(func.count(Route.id)).where(*conditions)
+    )
+    total = count_result.scalar_one()
+
+    available_count = (
+        select(func.count(LiveAircraft.id))
+        .select_from(RouteAircraft)
+        .join(
+            LiveAircraft,
+            LiveAircraft.aircraft_type_id == RouteAircraft.aircraftid,
+        )
+        .where(
+            RouteAircraft.routeid == Route.id,
+            LiveAircraft.status == "parked",
+            LiveAircraft.current_airport == Route.dep,
+        )
+        .correlate(Route)
+        .scalar_subquery()
+    )
+
+    result = await db.execute(
+        select(Route, available_count.label("available_aircraft_count"))
+        .where(*conditions)
+        .order_by(Route.dep, Route.arr, Route.id)
+        .offset((page - 1) * limit)
+        .limit(limit)
+    )
+
+    items = [
+        _route_search_item(route, aircraft_count)
+        for route, aircraft_count in result.all()
+    ]
+
+    return {
+        "items": items,
+        "page": page,
+        "limit": limit,
+        "total": total,
+        "pages": (total + limit - 1) // limit,
+    }
+
+
+@router.get("/routes/{route_id}/next-legs")
+async def get_next_leg_options(
+    route_id: int,
+    db: AsyncSession = Depends(get_db),
+):
+    from app.models.live_models import (
+        LiveAircraft,
+        LiveFlightBooking,
+        LiveFlightSchedule,
+        Route,
+        RouteAircraft,
+    )
+
+    first_result = await db.execute(
+        select(Route).where(Route.id == route_id)
+    )
+    first_leg = first_result.scalar_one_or_none()
+
+    if first_leg is None:
+        raise HTTPException(status_code=404, detail="Route not found")
+
+    first_leg_aircraft_types = (
+        select(RouteAircraft.aircraftid)
+        .where(RouteAircraft.routeid == first_leg.id)
+    )
+
+    same_type_available = _available_route_aircraft_exists(
+        Route,
+        RouteAircraft,
+        LiveAircraft,
+        aircraft_type_ids=first_leg_aircraft_types,
+    )
+
+    active_booking = _active_route_booking_exists(
+        Route, LiveFlightBooking, LiveFlightSchedule
+    )
+
+    result = await db.execute(
+        select(
+            Route,
+            (
+                select(func.count(LiveAircraft.id))
+                .select_from(RouteAircraft)
+                .join(
+                    LiveAircraft,
+                    LiveAircraft.aircraft_type_id == RouteAircraft.aircraftid,
+                )
+                .where(
+                    RouteAircraft.routeid == Route.id,
+                    RouteAircraft.aircraftid.in_(first_leg_aircraft_types),
+                    LiveAircraft.status == "parked",
+                    LiveAircraft.current_airport == Route.dep,
+                )
+                .correlate(Route)
+                .scalar_subquery()
+            ).label("available_aircraft_count"),
+        )
+        .where(
+            Route.dep == first_leg.arr,
+            same_type_available,
+            not_(active_booking),
+        )
+        .order_by(Route.arr, Route.id)
+    )
+
+    items = [
+        _route_search_item(route, aircraft_count)
+        for route, aircraft_count in result.all()
+    ]
+
+    return {
+        "first_leg_id": first_leg.id,
+        "connection_icao": first_leg.arr,
+        "aircraft_type_matching": "exact",
+        "items": items,
+        "total": len(items),
+    }
 
 
 @router.get("", response_model=list[ScheduleOut])
@@ -69,22 +321,15 @@ async def list_schedules(
 
 
 async def check_group_access(db: AsyncSession, group_id: int, pilot: Pilot):
+    from app.core.dependencies import is_staff as check_is_staff
     from app.services.group_service import get_group_members
-    from app.models.live_models import StaffRole, Permission
 
     # Check if pilot is member of group
     members = await get_group_members(db, group_id)
     if pilot.id in [m.pilot_id for m in members]:
         return
 
-    # Check if pilot is staff/admin via Permission table
-    perm_result = await db.execute(
-        select(Permission).where(
-            Permission.userid == pilot.id,
-            Permission.name == "admin",
-        ).limit(1)
-    )
-    if perm_result.scalar_one_or_none() is not None:
+    if await check_is_staff(db, pilot):
         return
 
     raise HTTPException(status_code=403, detail="Not authorized for this group's operations")
@@ -94,7 +339,7 @@ async def check_group_access(db: AsyncSession, group_id: int, pilot: Pilot):
 async def create_schedule_route(
     data: ScheduleCreate,
     db: AsyncSession = Depends(get_db),
-    pilot: Pilot = Depends(get_current_pilot),
+    pilot: Pilot = Depends(get_current_staff),
 ):
     schedule = await create_schedule(db, {**data.model_dump(), "created_by": pilot.id, "status": "draft"})
     full_schedule = await get_schedule(db, schedule.id)
@@ -127,7 +372,7 @@ async def update_schedule_route(
     schedule_id: int,
     data: ScheduleUpdate,
     db: AsyncSession = Depends(get_db),
-    pilot: Pilot = Depends(get_current_pilot),
+    pilot: Pilot = Depends(get_current_staff),
 ):
     schedule = await get_schedule(db, schedule_id)
     if not schedule:
@@ -165,7 +410,7 @@ async def update_schedule_route(
 async def delete_schedule_route(
     schedule_id: int,
     db: AsyncSession = Depends(get_db),
-    pilot: Pilot = Depends(get_current_pilot),
+    pilot: Pilot = Depends(get_current_staff),
 ):
     schedule = await get_schedule(db, schedule_id)
     if not schedule:
@@ -173,8 +418,7 @@ async def delete_schedule_route(
 
     if schedule.if_schedule_id:
         try:
-            manager = IFTokenManager()
-            client = await manager.get_client(db, pilot.id)
+            client = await get_if_client(pilot.id)
             await client.open()
             try:
                 sync = IFScheduleSync(client)
@@ -191,29 +435,15 @@ async def delete_schedule_route(
     return {"detail": "Schedule deleted"}
 
 
-@router.get("/proposal-quota")
-async def get_proposal_quota_route(
-    week_start: str = Query(...),
-    db: AsyncSession = Depends(get_db),
-    pilot: Pilot = Depends(get_current_pilot),
-):
-    from app.services.schedule_service import get_pilot_proposal_quota
-    return await get_pilot_proposal_quota(db, pilot.id, week_start)
-
-
 @router.post("/{schedule_id}/propose", response_model=ScheduleOut)
 async def propose_schedule(
     schedule_id: int,
     db: AsyncSession = Depends(get_db),
-    pilot: Pilot = Depends(get_current_pilot),
+    pilot: Pilot = Depends(get_current_staff),
 ):
-    schedule = await get_schedule(db, schedule_id)
+    schedule = await update_schedule_status(db, schedule_id, "proposed", pilot_id=pilot.id)
     if not schedule:
         raise HTTPException(status_code=404, detail="Schedule not found")
-    try:
-        schedule = await update_schedule_status(db, schedule_id, "proposed", pilot_id=pilot.id)
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
 
     full_schedule = await get_schedule(db, schedule.id)
     s = full_schedule or schedule
@@ -289,8 +519,7 @@ async def reject_schedule(
 
     if schedule.if_schedule_id:
         try:
-            manager = IFTokenManager()
-            client = await manager.get_client(db, pilot.id)
+            client = await get_if_client(pilot.id)
             await client.open()
             try:
                 sync = IFScheduleSync(client)
@@ -395,7 +624,7 @@ async def delete_wave_route(
 async def auto_generate_schedules_route(
     data: AutoScheduleRequest,
     db: AsyncSession = Depends(get_db),
-    pilot: Pilot = Depends(get_current_pilot),
+    pilot: Pilot = Depends(get_current_staff),
 ):
     try:
         count = await generate_auto_schedules(
@@ -416,58 +645,10 @@ async def auto_generate_schedules_route(
         raise HTTPException(status_code=500, detail=f"Generation failed: {str(e)}")
 
 
-@router.post("/buy-proposal-token")
-async def buy_proposal_token(
-    slot_type: str = Query(...),
-    db: AsyncSession = Depends(get_db),
-    pilot: Pilot = Depends(get_current_pilot),
-):
-    from app.models.live_models import LiveCurrency, LiveCurrencyTransaction
-
-    if slot_type not in ["short", "long"]:
-        raise HTTPException(status_code=400, detail="Invalid slot type. Must be 'short' or 'long'.")
-
-    cost = 1000 if slot_type == "short" else 2000
-    description = f"Pre-purchased {'Short' if slot_type == 'short' else 'Long'}-Haul Slot Token"
-
-    curr_res = await db.execute(select(LiveCurrency).where(LiveCurrency.pilot_id == pilot.id))
-    currency = curr_res.scalar_one_or_none()
-    if not currency or currency.balance < cost:
-        raise HTTPException(
-            status_code=400,
-            detail=f"Insufficient balance. Purchasing a {slot_type}-haul token requires {cost:,.0f} QAR, but your balance is {currency.balance if currency else 0:,.0f} QAR."
-        )
-
-    # Deduct QAR
-    currency.balance -= cost
-    currency.total_spent += cost
-
-    # Insert unused extra_proposal_slot transaction (reference_id = 0)
-    tx = LiveCurrencyTransaction(
-        pilot_id=pilot.id,
-        amount=-cost,
-        transaction_type="extra_proposal_slot",
-        reference_id=0,
-        description=description,
-    )
-    db.add(tx)
-    await db.commit()
-
-    return {"detail": f"Successfully purchased {slot_type}-haul proposal token.", "balance": currency.balance}
-
-
 async def _check_pilot_is_staff(db: AsyncSession, pilot: Pilot) -> bool:
-    from app.models.live_models import Permission
-    clean_callsign = pilot.callsign.strip().upper() if pilot.callsign else ""
-    if clean_callsign in ["QRV001", "QRV002", "QRV003", "QRV004"]:
-        return True
-    perm_res = await db.execute(
-        select(Permission).where(
-            Permission.userid == pilot.id,
-            Permission.name == "admin",
-        ).limit(1)
-    )
-    return perm_res.scalar_one_or_none() is not None
+    from app.core.dependencies import is_staff as check_is_staff
+
+    return await check_is_staff(db, pilot)
 
 
 @router.get("/pending-notifications")
@@ -477,17 +658,7 @@ async def get_pending_notifications_endpoint(
 ):
     from app.services.schedule_service import get_pending_notification_counts
     is_staff = await _check_pilot_is_staff(db, pilot)
-    return get_pending_notification_counts(pilot.id, is_staff)
-
-
-@router.post("/notify-staff")
-async def notify_staff_endpoint(
-    db: AsyncSession = Depends(get_db),
-    pilot: Pilot = Depends(get_current_pilot),
-):
-    from app.services.schedule_service import flush_staff_proposal_notification
-    count = await flush_staff_proposal_notification(db, pilot.id)
-    return {"detail": f"Notification sent to staff for {count} proposal(s).", "count": count}
+    return get_pending_notification_counts(is_staff)
 
 
 @router.post("/notify-pilots")
@@ -498,5 +669,3 @@ async def notify_pilots_endpoint(
     from app.services.schedule_service import flush_pilot_approval_notifications
     count = await flush_pilot_approval_notifications(db)
     return {"detail": f"Notification sent to pilots for {count} approval(s).", "count": count}
-
-

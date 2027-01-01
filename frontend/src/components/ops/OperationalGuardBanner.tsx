@@ -12,68 +12,107 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
+import type { GuardAlertType } from "@/types/ops";
 
 export interface OperationalGuardBannerProps {
+  alertType?: Exclude<GuardAlertType, "idle_parked">;
   aircraftRegistration?: string;
-  stoppedMinutes?: number;
+  pilotCallsign?: string | null;
+  /** Pass null when the duration is not known. */
+  stoppedMinutes?: number | null;
   escalationSecondsRemaining?: number;
-  onSendReminder?: () => void;
-  onForceRelease?: () => void;
+  /** While above zero the reminder button is disabled and counts down. */
+  reminderCooldownSeconds?: number;
+  /**
+   * The reminder button is only shown when this is set. Return a promise to wait
+   * for the server; reject with an Error to show its message.
+   */
+  onSendReminder?: () => void | Promise<unknown>;
+  /** The force-release button is only shown when this is set. Same promise rules. */
+  onForceRelease?: () => void | Promise<unknown>;
   className?: string;
 }
 
 export function formatEscalationCountdown(totalSeconds: number): string {
   const safeSeconds = Math.max(0, Math.floor(totalSeconds));
-  const minutes = Math.floor(safeSeconds / 60);
+  const hours = Math.floor(safeSeconds / 3600);
+  const minutes = Math.floor((safeSeconds % 3600) / 60);
   const seconds = safeSeconds % 60;
 
-  return `${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}`;
+  return (hours > 0 ? [hours, minutes, seconds] : [minutes, seconds])
+    .map((part) => String(part).padStart(2, "0"))
+    .join(":");
+}
+
+/** Seconds left, ticking locally and following `seconds` when it changes. */
+function useCountdown(seconds: number, paused = false): number {
+  const start = Math.max(0, Math.floor(seconds));
+  const [left, setLeft] = React.useState(start);
+  const ticking = left > 0 && !paused;
+
+  React.useEffect(() => setLeft(start), [start]);
+
+  React.useEffect(() => {
+    if (!ticking) return;
+    const interval = window.setInterval(() => {
+      setLeft((current) => Math.max(0, current - 1));
+    }, 1000);
+    return () => window.clearInterval(interval);
+  }, [ticking]);
+
+  return left;
 }
 
 export function OperationalGuardBanner({
+  alertType = "stopped_at_tod",
   aircraftRegistration = "A7-BAB",
+  pilotCallsign,
   stoppedMinutes = 18,
   escalationSecondsRemaining = 12 * 60,
+  reminderCooldownSeconds = 0,
   onSendReminder,
   onForceRelease,
   className,
 }: OperationalGuardBannerProps) {
-  const [secondsRemaining, setSecondsRemaining] = React.useState(
-    Math.max(0, Math.floor(escalationSecondsRemaining)),
-  );
+  const isTakeoffAlert = alertType === "takeoff_deadline_expired";
   const [feedback, setFeedback] = React.useState("");
+  const [error, setError] = React.useState("");
+  const [pending, setPending] = React.useState(false);
   const [released, setReleased] = React.useState(false);
+  const secondsRemaining = useCountdown(escalationSecondsRemaining, released);
+  const cooldown = useCountdown(reminderCooldownSeconds);
 
-  React.useEffect(() => {
-    setSecondsRemaining(Math.max(0, Math.floor(escalationSecondsRemaining)));
-  }, [escalationSecondsRemaining]);
-
-  React.useEffect(() => {
-    if (secondsRemaining <= 0 || released) return;
-
-    const interval = window.setInterval(() => {
-      setSecondsRemaining((current) => Math.max(0, current - 1));
-    }, 1000);
-
-    return () => window.clearInterval(interval);
-  }, [secondsRemaining, released]);
-
-  const handleReminder = () => {
-    onSendReminder?.();
-    setFeedback(`Discord pilot reminder queued for ${aircraftRegistration}.`);
+  const run = (handler: (() => void | Promise<unknown>) | undefined, onSuccess: () => void) => {
+    setFeedback("");
+    setError("");
+    const result = handler?.();
+    if (!(result instanceof Promise)) {
+      onSuccess();
+      return;
+    }
+    setPending(true);
+    result
+      .then(onSuccess, (reason: unknown) =>
+        setError(reason instanceof Error ? reason.message : "Something went wrong. Try again."),
+      )
+      .finally(() => setPending(false));
   };
 
-  const handleForceRelease = () => {
-    onForceRelease?.();
-    setReleased(true);
-    setFeedback(`${aircraftRegistration} has been released from the pilot.`);
-  };
+  const handleReminder = () =>
+    run(onSendReminder, () => setFeedback(`Discord reminder sent for ${aircraftRegistration}.`));
+
+  const handleForceRelease = () =>
+    run(onForceRelease, () => {
+      setReleased(true);
+      setFeedback(`${aircraftRegistration} has been released from the pilot.`);
+    });
 
   return (
     <Card
       variant="accent-stripe"
       className={cn(
-        "border-l-4 border-l-rose-500 p-5 sm:p-6",
+        "border-l-4 p-5 sm:p-6",
+        isTakeoffAlert && secondsRemaining > 0 ? "border-l-amber-500!" : "border-l-rose-500!",
         className,
       )}
     >
@@ -90,30 +129,34 @@ export function OperationalGuardBanner({
 
             <div className="min-w-0">
               <div className="mb-2 flex flex-wrap items-center gap-2">
-                <Badge variant="stopped">STOPPED</Badge>
+                <Badge variant="stopped">
+                  {isTakeoffAlert ? "TAKEOFF DEADLINE" : "STOPPED"}
+                </Badge>
                 <Badge variant="burgundy">ESCALATION</Badge>
               </div>
 
-              <h3 className="text-base font-bold text-foreground">
-                Operational guard alert
+              <h3 className="text-lg font-extrabold tracking-tight text-foreground">
+                <span>{aircraftRegistration}</span>
+                {pilotCallsign && (
+                  <span className="ml-2 text-sm font-semibold text-muted-foreground">
+                    {pilotCallsign}
+                  </span>
+                )}
               </h3>
 
               <p className="mt-1 text-sm leading-relaxed text-muted-foreground">
                 {released ? (
-                  <>
-                    Aircraft <strong className="text-foreground">{aircraftRegistration}</strong>{" "}
-                    has been released from the pilot.
-                  </>
+                  "Released from the pilot."
+                ) : isTakeoffAlert ? (
+                  secondsRemaining > 0
+                    ? "Must take off before the timer ends, or its flights are released."
+                    : "Did not take off in time. Its flights are about to be released."
+                ) : stoppedMinutes === null ? (
+                  "Stopped in flight."
                 ) : (
                   <>
-                    Aircraft <strong className="text-foreground">{aircraftRegistration}</strong>{" "}
-                    has been airborne-stopped for{" "}
+                    Stopped in flight for{" "}
                     <strong className="text-foreground">{stoppedMinutes} minutes</strong>.
-                    Escalation timer:{" "}
-                    <strong className="text-foreground">
-                      {Math.ceil(secondsRemaining / 60)} min remaining
-                    </strong>{" "}
-                    before automated unassignment.
                   </>
                 )}
               </p>
@@ -136,9 +179,14 @@ export function OperationalGuardBanner({
               </span>
               <div>
                 <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
-                  Automatic unassignment in
+                  {isTakeoffAlert
+                    ? "Automatic release in"
+                    : secondsRemaining > 0
+                      ? "Escalates in"
+                      : "Escalation time has passed"}
                 </p>
                 <p
+                  role="timer"
                   className="font-mono text-2xl font-bold tabular-nums tracking-tight text-foreground"
                   data-testid="escalation-countdown"
                 >
@@ -146,35 +194,44 @@ export function OperationalGuardBanner({
                 </p>
               </div>
             </div>
-
-            <p className="text-xs text-muted-foreground">
-              Timer updates every second
-            </p>
           </div>
         )}
 
-        {!released && (
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-            <Button
-              type="button"
-              variant="outline"
-              onClick={handleReminder}
-              className="w-full sm:w-auto"
-              icon={<RiDiscordLine aria-hidden="true" />}
-            >
-              Send Discord Pilot Reminder
-            </Button>
+        {!released && (onSendReminder || onForceRelease) && (
+          // The buttons tick, so they must not be announced with the alert.
+          <div aria-live="off" className="flex flex-col gap-3 sm:flex-row sm:items-center">
+            {onSendReminder && (
+              <Button
+                type="button"
+                variant="outline"
+                onClick={handleReminder}
+                disabled={pending || cooldown > 0}
+                className="w-full sm:w-auto"
+                icon={<RiDiscordLine aria-hidden="true" />}
+              >
+                {cooldown > 0 ? (
+                  <span className="tabular-nums">
+                    Remind again in {formatEscalationCountdown(cooldown)}
+                  </span>
+                ) : (
+                  "Send Discord Reminder"
+                )}
+              </Button>
+            )}
 
-            <HoldToConfirmButton
-              onConfirm={handleForceRelease}
-              duration={1500}
-              className="w-full border-rose-500/50 bg-rose-600 text-white hover:bg-rose-700 hover:text-white focus-visible:ring-rose-500 sm:w-auto"
-            >
-              <span className="inline-flex items-center gap-2">
-                <RiLockUnlockLine aria-hidden="true" />
-                Hold to Force Release Airframe
-              </span>
-            </HoldToConfirmButton>
+            {onForceRelease && (
+              <HoldToConfirmButton
+                onConfirm={handleForceRelease}
+                duration={1500}
+                disabled={pending}
+                className="w-full border-rose-500/50 bg-rose-600 text-white hover:bg-rose-700 hover:text-white focus-visible:ring-rose-500 sm:w-auto"
+              >
+                <span className="inline-flex items-center gap-2">
+                  <RiLockUnlockLine aria-hidden="true" />
+                  Hold to Force Release
+                </span>
+              </HoldToConfirmButton>
+            )}
           </div>
         )}
 
@@ -186,6 +243,13 @@ export function OperationalGuardBanner({
           >
             <RiCheckLine className="size-4 shrink-0" aria-hidden="true" />
             {feedback}
+          </p>
+        )}
+
+        {error && (
+          <p className="flex items-center gap-2 text-sm font-medium text-destructive">
+            <RiAlertLine className="size-4 shrink-0" aria-hidden="true" />
+            {error}
           </p>
         )}
       </div>

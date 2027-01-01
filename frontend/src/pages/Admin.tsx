@@ -1,6 +1,6 @@
 import { useEffect, useState, useMemo } from "react";
 import { useAppDispatch, useAppSelector } from "../store/hooks";
-import { useCurrency } from "../hooks/useCurrency";
+import { canManageRates } from "../lib/access";
 import { api } from "../api/client";
 import { AdminBiddingPage } from "./admin/AdminBiddingPage";
 import PaxBoardingModal from "../components/efb/briefing/PaxBoardingModal";
@@ -74,7 +74,7 @@ export default function Admin() {
   const user = useAppSelector((s) => s.auth.user);
   const [tab, setTab] = useState<Tab>("pilots");
 
-  const isEligibleForRates = user && user.callsign && ["QRV001", "QRV002", "QRV003", "QRV004"].includes(user.callsign.toUpperCase());
+  const isEligibleForRates = canManageRates(user);
 
   const tabs: { key: Tab; label: string }[] = [
     { key: "pilots", label: "Pilots" },
@@ -750,29 +750,6 @@ export function SettingsTab() {
     dispatch(fetchSettings());
   }, [dispatch]);
 
-  const handleConnect = async () => {
-    setIfLoading(true);
-    try {
-      const res = await api.get<{ authorize_url: string }>("/infinite-flight/auth/authorize");
-      window.location.href = res.authorize_url;
-    } catch (e: any) {
-      setIfMsg(e.message || "Failed to start auth flow");
-    }
-    setIfLoading(false);
-  };
-
-  const handleDisconnect = async () => {
-    setIfLoading(true);
-    try {
-      await api.post("/infinite-flight/auth/revoke");
-      setIfStatus(null);
-      setIfMsg("Disconnected from Infinite Flight.");
-    } catch (e: any) {
-      setIfMsg(e.message || "Failed to revoke");
-    }
-    setIfLoading(false);
-  };
-
   const handleSyncAircraft = async () => {
     setIfLoading(true);
     setIfMsg("");
@@ -799,8 +776,7 @@ export function SettingsTab() {
 
   return (
     <div className="space-y-6">
-      <h2 className="text-2xl font-bold text-brand">Settings</h2>
-
+      
       <div className="bg-white rounded-2xl border border-brand-border shadow-sm p-6">
         <div className="space-y-3">
           {settings.map((s) => {
@@ -905,7 +881,7 @@ export function SettingsTab() {
       {/* Infinite Flight Integration */}
       <div className="bg-white rounded-2xl border border-brand-border shadow-sm p-6">
         <div className="flex items-center justify-between mb-4">
-          <h3 className="text-xl font-bold text-brand">Infinite Flight Live</h3>
+          <h3 className="text-xl font-bold text-brand">Aircraft sync</h3>
           <span
             className={`text-xs font-bold px-3 py-1 rounded-full ${
               ifStatus?.connected
@@ -924,15 +900,7 @@ export function SettingsTab() {
         )}
 
         <div className="flex flex-wrap gap-3 mb-4">
-          {!ifStatus?.connected ? (
-            <button
-              onClick={handleConnect}
-              disabled={ifLoading}
-              className="rounded-full bg-gradient-to-br from-brand-dark to-brand text-white font-semibold text-sm px-5 py-2 hover:-translate-y-0.5 hover:shadow-lg transition-all disabled:opacity-50"
-            >
-              {ifLoading ? "..." : "Connect with Infinite Flight"}
-            </button>
-          ) : (
+          {ifStatus?.connected && (
             <>
               <button
                 onClick={handleSyncAircraft}
@@ -947,13 +915,6 @@ export function SettingsTab() {
                 className="rounded-full border border-brand-border text-gray-600 font-semibold text-sm px-5 py-2 hover:bg-brand-pale transition-colors disabled:opacity-50"
               >
                 Check Matches
-              </button>
-              <button
-                onClick={handleDisconnect}
-                disabled={ifLoading}
-                className="rounded-full border border-red-200 text-red-500 font-semibold text-sm px-5 py-2 hover:bg-red-50 transition-colors disabled:opacity-50"
-              >
-                Disconnect
               </button>
             </>
           )}
@@ -1192,8 +1153,9 @@ export function RatesTab() {
 }
 
 
+const formatAmount = (qar: number) => `${Math.round(qar).toLocaleString()} QAR`;
+
 export function LegSimulatorPanel() {
-  const { currency, formatAmount } = useCurrency();
   const { settings } = useAppSelector((s) => s.admin);
   const specs = useAppSelector((s) => s.aircraft.specs) || {};
 

@@ -1,5 +1,15 @@
 export const BASE_URL = import.meta.env.VITE_API_URL || "/api";
 
+export class ApiError extends Error {
+  status: number;
+
+  constructor(message: string, status: number) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+  }
+}
+
 function getToken(): string | null {
   const token = localStorage.getItem("token");
   if (!token || token === "undefined" || token === "null") {
@@ -61,7 +71,7 @@ async function request<T>(
     } catch {
       // fallback
     }
-    throw new Error(errorMsg);
+    throw new ApiError(errorMsg, res.status);
   }
 
   if (res.status === 204) return undefined as T;

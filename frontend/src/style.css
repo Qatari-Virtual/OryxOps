@@ -1,4 +1,72 @@
 @import "tailwindcss";
+/* dark: follows the header toggle (.dark on <html>), not the operating system. */
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  --font-artistic: "Playball", cursive;
+}
+
+/* The assigned aircraft arriving from the right. */
+@keyframes fly-in {
+  from {
+    opacity: 0;
+    transform: translate3d(100%, -12%, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+.animate-fly-in {
+  animation: fly-in 1.4s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+/* Contrails behind an airborne aircraft, drifting away from the nose. */
+@keyframes contrail {
+  from {
+    background-position: 0 0;
+  }
+  to {
+    background-position: 100% 0;
+  }
+}
+.contrail {
+  position: absolute;
+  height: 4px;
+  border-radius: 9999px;
+  background: linear-gradient(90deg, transparent, currentColor 50%, transparent) repeat-x;
+  background-size: 50% 100%;
+  opacity: 0.9;
+  mask-image: linear-gradient(90deg, black 30%, transparent);
+  animation: contrail 1.2s linear infinite;
+}
+/* The sad oryx of the empty dashboard. */
+@keyframes tear {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 0, 0) scale(0.4);
+  }
+  25% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  70% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(0, 260%, 0) scale(1);
+  }
+}
+.animate-tear {
+  animation: tear 2.4s ease-in infinite backwards;
+}
+@media (prefers-reduced-motion: reduce) {
+  .animate-tear,
+  .animate-fly-in,
+  .contrail {
+    animation: none;
+  }
+}
 @plugin "daisyui" {
   themes: light --default;
   root: ":root";
@@ -115,6 +183,14 @@
     --text-sub: oklch(50% 0.01 250);
     --text-muted: oklch(60% 0.01 250);
 
+    /* ── Installed app: notch, status bar, home indicator ───── */
+    --safe-top: env(safe-area-inset-top, 0px);
+    --safe-right: env(safe-area-inset-right, 0px);
+    --safe-bottom: env(safe-area-inset-bottom, 0px);
+    --safe-left: env(safe-area-inset-left, 0px);
+    --page-height: calc(100dvh - 3.5rem - var(--safe-top) - var(--safe-bottom));
+    --status-bar: #6A0C2C;
+
     /* ── Qatar Al-Annabi Brand Tokens ───────────────────────── */
     --brand: #6A0C2C;
     --brand-dark: #4A0820;
@@ -204,6 +280,36 @@
 
     --code-bg: #f8fafc;
     --code-text: #334155;
+
+    /* ── Cargo Staging & Deck Tier Tokens ───────────────────── */
+    --cargo-bay-floor: #f4f5f7;
+    --cargo-progress: #7A133C;
+    --cargo-tier-general-bg: #DCE8F5;
+    --cargo-tier-general-border: #7BA3CC;
+    --cargo-tier-general-fg: #2B547E;
+    --cargo-tier-pharma-bg: #D6F2E4;
+    --cargo-tier-pharma-border: #68B88E;
+    --cargo-tier-pharma-fg: #1D6F47;
+    --cargo-tier-drive-bg: #EAE0F8;
+    --cargo-tier-drive-border: #9E7FD1;
+    --cargo-tier-drive-fg: #55308C;
+    --cargo-tier-fresh-bg: #D4F0F2;
+    --cargo-tier-fresh-border: #5CB8C2;
+    --cargo-tier-fresh-fg: #1A6B73;
+    --cargo-tier-live-bg: #FEF0C7;
+    --cargo-tier-live-border: #E5A93B;
+    --cargo-tier-live-fg: #925A0A;
+    --cargo-tier-aerospace-bg: #DBEAFE;
+    --cargo-tier-aerospace-border: #60A5FA;
+    --cargo-tier-aerospace-fg: #1E40AF;
+    --cargo-due-bg: #D1FAE5;
+    --cargo-due-border: #059669;
+    --cargo-due-fg: #064E3B;
+    --cargo-hull-fill: #F4F5F7;
+    --cargo-hull-stroke: #64748B;
+    --cargo-hull-wingbox: #CBD5E1;
+    --cargo-door-fill: #FDE68A;
+    --cargo-door-stroke: #B45309;
   }
 
   .dark {
@@ -280,6 +386,24 @@
     --status-draft-text: #7dd3fc;
     --status-draft-border: #075985;
 
+    /* ── Cargo Staging & Deck Tier Tokens (Dark) ────────────── */
+    --cargo-bay-floor: #161920;
+    --cargo-progress: #c23867;
+    --cargo-tier-general-fg: #93c5fd;
+    --cargo-tier-pharma-fg: #6ee7b7;
+    --cargo-tier-drive-fg: #d8b4fe;
+    --cargo-tier-fresh-fg: #67e8f9;
+    --cargo-tier-live-fg: #fcd34d;
+    --cargo-tier-aerospace-fg: #a5b4fc;
+    --cargo-due-bg: rgba(16, 185, 129, 0.28);
+    --cargo-due-border: #34D399;
+    --cargo-due-fg: #ECFDF5;
+    --cargo-hull-fill: #141821;
+    --cargo-hull-stroke: #64748B;
+    --cargo-hull-wingbox: #07090D;
+    --cargo-door-fill: rgba(245, 158, 11, 0.28);
+    --cargo-door-stroke: #FBBF24;
+
     --status-error-bg: rgba(244, 63, 94, 0.13);
     --status-error-text: #fca5a5;
     --status-error-border: #7f1d1d;
@@ -329,6 +453,16 @@ body {
   font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
     "Helvetica Neue", Arial, sans-serif;
   -webkit-font-smoothing: antialiased;
+}
+
+/* Behind the status bar of the installed app on iPhone, whose text is always white. */
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0 0 auto;
+  z-index: 30;
+  height: var(--safe-top);
+  background: var(--status-bar);
 }
 
 /* ── Layout overrides ──────────────────────────────────────────── */
@@ -740,5 +874,243 @@ textarea {
   .glow-card-drift .glow-card-blob-b,
   .glow-card-enter {
     animation: none;
+  }
+}
+
+/* Fleet Tracker (TASK-7.16): burgundy, gold and green */
+:root {
+  --state-flying: #6a0c2c;
+  --state-stopped: #c2410c;
+  --state-waiting: #8a6a1f;
+  --state-available: #2f6b57;
+  --state-parked: #857078;
+  --tracker-gold: #b8913f;
+}
+
+.dark {
+  --state-flying: #d64570;
+  --state-stopped: #ea580c;
+  --state-waiting: #bd9430;
+  --state-available: #3d9a72;
+  --state-parked: #83727b;
+  --map-land: #262c36;
+  --map-sea: #070b12;
+  --tracker-gold: #c5a059;
+}
+
+.tracker-map.maplibregl-map {
+  font-family: inherit;
+}
+
+.tracker-pin {
+  display: flex;
+  width: 15px;
+  height: 15px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  background: var(--pin);
+  color: var(--background);
+  cursor: pointer;
+}
+
+.tracker-pin svg {
+  width: 10px;
+  height: 10px;
+}
+
+/* on the ground or stopped: the aircraft, without a shadow, with a sign for its state */
+.tracker-pin--stopped,
+.tracker-pin--waiting,
+.tracker-pin--available,
+.tracker-pin--parked {
+  position: relative;
+  width: 31px;
+  height: 31px;
+  background: transparent;
+  color: var(--pin);
+}
+
+.tracker-pin > svg[data-kind] {
+  width: auto;
+  height: auto;
+  filter: drop-shadow(0 0 1px var(--background)) drop-shadow(0 0 1px var(--background));
+}
+
+.tracker-pin .tracker-pin-sign {
+  position: absolute;
+  top: -3px;
+  right: -4px;
+  width: 19px;
+  height: 19px;
+  filter: drop-shadow(0 0 1px var(--background)) drop-shadow(0 0 1px var(--background))
+    drop-shadow(0 0 1px var(--background));
+}
+
+/* a bare arrow and plus need a little weight to match the solid signs */
+.tracker-pin--waiting .tracker-pin-sign,
+.tracker-pin--available .tracker-pin-sign {
+  stroke: currentColor;
+  stroke-width: 0.75px;
+}
+
+/* in the air: full size, casting a shadow */
+.tracker-pin--flying {
+  width: 31px;
+  height: 31px;
+  background: transparent;
+  color: var(--pin);
+  filter: drop-shadow(0 4px 2px rgb(0 0 0 / 0.4));
+}
+
+.tracker-pin.tracker-hub {
+  width: 34px;
+  height: 34px;
+  box-shadow: 0 3px 8px rgb(0 0 0 / 0.35);
+}
+
+.tracker-hub > span {
+  display: flex;
+  width: 25px;
+  height: 25px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  background: var(--card);
+  color: var(--foreground);
+  font-size: 0.75rem;
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+}
+
+.tracker-pin--group {
+  width: 24px;
+  height: 24px;
+  background: var(--card);
+  color: var(--foreground);
+  font-size: 0.75rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+/* a soft gold halo marks the pilot's own */
+.tracker-pin.tracker-pin--mine {
+  box-shadow: 0 0 0 5px color-mix(in srgb, var(--tracker-gold) 40%, transparent);
+}
+
+.tracker-pin:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 3px;
+}
+
+.tracker-label {
+  margin-top: 3px;
+  white-space: nowrap;
+  color: var(--foreground);
+  font-size: 0.625rem;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  text-shadow: 0 0 4px var(--background), 0 0 8px var(--background);
+  pointer-events: none;
+}
+
+.tracker-label--airport {
+  display: block;
+  margin-top: 24px;
+  color: var(--muted-foreground);
+}
+
+/* the aircraft sheet slides up from the bottom of a phone */
+@media (max-width: 767px) {
+  .tracker-sheet {
+    animation: tracker-sheet 0.35s cubic-bezier(0.16, 1, 0.3, 1);
+    transition: transform 0.2s ease;
+  }
+}
+
+@keyframes tracker-sheet {
+  from {
+    transform: translate3d(0, 110%, 0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tracker-sheet {
+    animation: none;
+    transition: none;
+  }
+}
+
+/* names and codes never take the tap meant for the marker or the map */
+.maplibregl-marker:has(> .tracker-label) {
+  pointer-events: none;
+}
+
+/* ── Always-White Paper Air Cargo Manifest (Light & Dark Mode) ────────── */
+.oryx-paper-sheet {
+  --paper-bg: #ffffff;
+  --paper-surface: #f7f4f5;
+  --paper-ink: #111827;
+  --paper-muted: #525866;
+  --paper-rule: #d8cfd3;
+  --paper-rule-strong: #1f2430;
+  --paper-accent: #6A0C2C;
+  --paper-danger: #9f1239;
+  --paper-warn-bg: #fffbeb;
+  --paper-warn-border: #d97706;
+  background-color: var(--paper-bg);
+  color: var(--paper-ink);
+  border-color: var(--paper-rule);
+}
+
+.oryx-paper-sheet header,
+.oryx-paper-sheet footer {
+  background-color: var(--paper-bg) !important;
+  color: var(--paper-ink) !important;
+  border-color: var(--paper-rule);
+}
+
+/* Clean Isolated PDF / Print: ONLY the white manifest sheet prints */
+@media print {
+  @page {
+    size: A4 portrait;
+    margin: 12mm;
+  }
+
+  html,
+  body {
+    background: #ffffff !important;
+    color: #111827 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+
+  body * {
+    visibility: hidden !important;
+  }
+
+  .oryx-printable-manifest,
+  .oryx-printable-manifest * {
+    visibility: visible !important;
+  }
+
+  .oryx-printable-manifest {
+    position: fixed !important;
+    inset: 0 !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    margin: 0 !important;
+    border: none !important;
+    box-shadow: none !important;
+    border-radius: 0 !important;
+    background: #ffffff !important;
+    color: #111827 !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  .oryx-print-hidden {
+    display: none !important;
+    visibility: hidden !important;
   }
 }
