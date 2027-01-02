@@ -77,6 +77,7 @@ export default function PaxCabinLab() {
   return (
     <Page
       title="Pax Cabin Lab"
+      className="max-w-7xl"
       actions={
         <div className="flex flex-wrap items-center gap-2">
           <Button
@@ -242,14 +243,8 @@ export default function PaxCabinLab() {
             </div>
           </Card>
 
-          {/* Side-by-side vertical cabin comparison on desktop, stacked on mobile */}
-          <div
-            className={
-              previewMode === "BOTH"
-                ? "grid gap-4 lg:grid-cols-2"
-                : "grid gap-4"
-            }
-          >
+          {/* Stacked full-width horizontal nose-LEFT cabin blueprints (matches cargo deck maps) */}
+          <div className="grid gap-4">
             {(previewMode === "EMPTY" || previewMode === "BOTH") && (
               <Card className="p-4">
                 <PaxCabinMap

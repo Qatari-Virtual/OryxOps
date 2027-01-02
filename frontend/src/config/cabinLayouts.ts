@@ -74,9 +74,9 @@ export interface CabinZoneConfig {
   cabin: CabinClass;
   label: string;
   seatType: SeatTypeId;
-  /** Column letters per aisle block, e.g. [["A","B","C"], ["D","E","F"]]. */
+  /** Column letters per aisle block from Port (bottom) to Starboard (top) when nose points LEFT. */
   columns: string[][];
-  /** Physical row numbers in order front-to-back. */
+  /** Physical row numbers in order front-to-back (left-to-right on horizontal nose-LEFT map). */
   rows: number[];
   pitchInches: number;
   widthLabel: string;
@@ -87,31 +87,33 @@ export interface CabinZoneConfig {
 }
 
 /**
- * Vertical compartment inside the real Airbus/Boeing ACAP cabin blueprint SVG.
- * Coordinates are percentages of the blueprint hull height so every seat group
- * sits accurately between real passenger/emergency doors and overwing exits.
+ * Horizontal compartment inside the real Airbus/Boeing ACAP cabin blueprint SVG (nose LEFT).
+ * Coordinates are percentages of the blueprint hull width so every seat group sits accurately
+ * between real passenger/emergency doors and overwing exits.
  */
 export interface CabinSectionConfig {
   /** Index into `layout.zones`. */
   zoneIndex: number;
-  /** Physical rows rendered inside this compartment (front-to-back). */
+  /** Physical rows rendered inside this compartment (front/left to aft/right). */
   rows: number[];
-  /** Top offset (%) relative to the blueprint hull container. */
-  topPct: number;
-  /** Bottom end (%) relative to the blueprint hull container. */
-  bottomPct: number;
+  /** Left offset (%) from nose edge. */
+  leftPct: number;
+  /** Right end (%) from nose edge. */
+  rightPct: number;
 }
 
 export interface CabinHullBlueprint {
-  /** SVG viewBox aspect ratio string, e.g. "67.70 / 684.60". */
+  /** Horizontal SVG viewBox aspect ratio string, e.g. "684.60 / 67.70". */
   aspectRatio: string;
-  /** 3 CSS-mask SVG layers extracted from the official ACAP interior plan-view page. */
+  /** Minimum pixel width inside horizontal scroll container so seats remain crisp and clickable. */
+  minWidthPx: number;
+  /** 3 CSS-mask SVG layers extracted from the official ACAP interior plan-view page (nose LEFT). */
   floorSvg: string;
   amenitiesSvg: string;
   linesSvg: string;
-  /** Horizontal inner cabin padding (%) clearing the fuselage windows and door hinges. */
-  innerLeftPct: number;
-  innerRightPct: number;
+  /** Vertical inner cabin padding (%) clearing the fuselage windows and door hinges. */
+  innerTopPct: number;
+  innerBottomPct: number;
 }
 
 export interface BellyHoldConfig {
@@ -159,41 +161,42 @@ export const CABIN_LAYOUTS: Record<string, CabinLayoutConfig> = {
     variantNote:
       "Airbus A321neo-ACF hull (ACAP p. 98) · QR 236Y All-Economy (rows 1–41, row 13 skipped) · 5+5 belly holds (ACAP p. 109)",
     cabinHull: {
-      aspectRatio: "67.70 / 684.60",
+      aspectRatio: "684.60 / 67.70",
+      minWidthPx: 2020,
       floorSvg: "/airframes/A21N-cabin-floor.svg",
       amenitiesSvg: "/airframes/A21N-cabin-amenities.svg",
       linesSvg: "/airframes/A21N-cabin-lines.svg",
-      innerLeftPct: 9.2,
-      innerRightPct: 9.2,
+      innerTopPct: 9.2,
+      innerBottomPct: 9.2,
     },
     sections: [
       // Door 1 -> Overwing Exits
       {
         zoneIndex: 0,
         rows: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 14, 15, 16, 17, 18],
-        topPct: 13.4,
-        bottomPct: 44.8,
+        leftPct: 13.4,
+        rightPct: 44.8,
       },
       // Dual Overwing Exit rows
       {
         zoneIndex: 0,
         rows: [19, 20],
-        topPct: 45.5,
-        bottomPct: 49.5,
+        leftPct: 45.5,
+        rightPct: 49.5,
       },
       // Overwing Exits -> Door 3
       {
         zoneIndex: 0,
         rows: [21, 22, 23, 24, 25, 26, 27, 28, 29],
-        topPct: 50.2,
-        bottomPct: 65.2,
+        leftPct: 50.2,
+        rightPct: 65.2,
       },
       // Door 3 -> Door 4 (aft galley beside row 41)
       {
         zoneIndex: 0,
         rows: [30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41],
-        topPct: 69.0,
-        bottomPct: 91.2,
+        leftPct: 69.0,
+        rightPct: 91.2,
       },
     ],
     lowerHullSvg: "/airframes/A21N-lower-fuselage.svg",
@@ -240,41 +243,42 @@ export const CABIN_LAYOUTS: Record<string, CabinLayoutConfig> = {
     variantNote:
       "Airbus A321-200 hull (ACAP p. 97) · QR 12J/165Y (rows 1–3 & 8–36, row 13 skipped) · 5+5 belly holds",
     cabinHull: {
-      aspectRatio: "75.60 / 674.40",
+      aspectRatio: "674.40 / 75.60",
+      minWidthPx: 1784,
       floorSvg: "/airframes/A321-cabin-floor.svg",
       amenitiesSvg: "/airframes/A321-cabin-amenities.svg",
       linesSvg: "/airframes/A321-cabin-lines.svg",
-      innerLeftPct: 8.8,
-      innerRightPct: 8.8,
+      innerTopPct: 8.8,
+      innerBottomPct: 8.8,
     },
     sections: [
       // Door 1 -> Door 2 (Business)
       {
         zoneIndex: 0,
         rows: [1, 2, 3],
-        topPct: 14.9,
-        bottomPct: 22.8,
+        leftPct: 14.9,
+        rightPct: 22.8,
       },
       // Door 1 -> Door 2 (Forward Economy)
       {
         zoneIndex: 1,
         rows: [8, 9, 10, 11, 12],
-        topPct: 24.4,
-        bottomPct: 33.4,
+        leftPct: 24.4,
+        rightPct: 33.4,
       },
       // Door 2 -> Door 3
       {
         zoneIndex: 1,
         rows: [14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25],
-        topPct: 36.4,
-        bottomPct: 61.8,
+        leftPct: 36.4,
+        rightPct: 61.8,
       },
       // Door 3 -> Door 4
       {
         zoneIndex: 1,
         rows: [26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36],
-        topPct: 65.4,
-        bottomPct: 87.6,
+        leftPct: 65.4,
+        rightPct: 87.6,
       },
     ],
     lowerHullSvg: "/airframes/A21N-lower-fuselage.svg",

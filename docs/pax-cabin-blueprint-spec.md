@@ -9,7 +9,7 @@
 ## 1. Goal & Scope
 
 Establish **one repeatable, data-driven template** where:
-1. **Airframe cabin blueprints come directly from official Airbus / Boeing ACAP PDFs** (real nose, cockpit windows, fuselage curve, passenger/emergency doors, overwing exits, bulkheads, galleys, and lavatories — nose pointing **UP**).
+1. **Airframe cabin blueprints come directly from official Airbus / Boeing ACAP PDFs** (real nose, cockpit windows, fuselage curve, passenger/emergency doors, overwing exits, bulkheads, galleys, and lavatories — **horizontal, nose pointing LEFT**, matching the `B77F` / `A33F` cargo deck maps and lower-deck belly hold).
 2. **Airline seat maps (rows, columns, missing exit seats) are arranged strictly inside those real cabin compartments** between doors — zero fake CSS box outlines and zero clutter markings.
 3. **Seat types keep their fixed cabin colors** (matching Qatar Airways seat maps) whether empty or occupied, and **seated passengers render in one dedicated high-contrast color** overlaid cleanly on top.
 
@@ -61,18 +61,18 @@ All 6 seat SVGs face **UP** (toward the aircraft nose) and use solid layered alp
 
 ## 4. Cabin Blueprint SVG Convention (3 CSS-Mask Layers)
 
-For each aircraft `<ICAO>`, strip dummy Airbus/Boeing seats, callout arrows, text labels, and legends from the official ACAP interior plan-view page, rotate nose-**UP**, and emit 3 matching-`viewBox` mask layers in `frontend/public/airframes/`:
+For each aircraft `<ICAO>`, strip dummy Airbus/Boeing seats, callout arrows, text labels, and legends from the official ACAP interior plan-view page, rotate **horizontal nose-LEFT** (Starboard top, Port bottom — matching `B77F`, `A33F`, and `A21NLowerHull`), and emit 3 matching-`viewBox` mask layers in `frontend/public/airframes/`:
 1. `<ICAO>-cabin-floor.svg` — closed outer fuselage silhouette (rendered in `var(--card)`).
 2. `<ICAO>-cabin-amenities.svg` — galleys, lavatories, stowage, jumpseats (rendered in `var(--pax-amenity-bg)`).
 3. `<ICAO>-cabin-lines.svg` — fuselage walls, windows, cockpit panes, doors, overwing hatches, bulkheads (rendered in `var(--cargo-hull-stroke)`).
 
 ### Implemented Blueprints & Compartment Alignment
-| Aircraft | ACAP Source Page | `viewBox` | Inner X Bounds | Seat Sections (top → bottom %) |
-| :--- | :--- | :--- | :--- | :--- |
-| **`A21N` (`236Y`)** | `aca32101-jul-2026.pdf` p. 98 | `0 0 67.70 684.60` | `9.2%` – `90.8%` | Rows `1–18` (`13.4–44.8%`) · Overwing `19–20` (`45.5–49.5%`) · `21–29` (`50.2–65.2%`) · Aft `30–41` (`69.0–91.2%`) |
-| **`A321` (`12J/165Y`)** | `aca32101-jul-2026.pdf` p. 97 | `0 0 75.60 674.40` | `8.8%` – `91.2%` | J `1–3` (`14.8–23.0%`) · Y `8–12` (`24.4–33.4%`) · Y `14–25` (`36.4–61.8%`) · Y `26–36` (`65.4–87.6%`) |
+| Aircraft | ACAP Source Page | Horizontal `viewBox` | `minWidthPx` | Inner Y Bounds | Seat Sections (left → right %) |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **`A21N` (`236Y`)** | `aca32101-jul-2026.pdf` p. 98 | `0 0 684.60 67.70` | `2020px` | `9.2%` – `9.2%` | Rows `1–18` (`13.4–44.8%`) · Overwing `19–20` (`45.5–49.5%`) · `21–29` (`50.2–65.2%`) · Aft `30–41` (`69.0–91.2%`) |
+| **`A321` (`12J/165Y`)** | `aca32101-jul-2026.pdf` p. 97 | `0 0 674.40 75.60` | `1784px` | `8.8%` – `8.8%` | J `1–3` (`14.9–22.8%`) · Y `8–12` (`24.4–33.4%`) · Y `14–25` (`36.4–61.8%`) · Y `26–36` (`65.4–87.6%`) |
 
-Each `CabinSectionConfig` in `frontend/src/config/cabinLayouts.ts` positions a group of seat rows cleanly between real blueprint doors using `{ zoneIndex, rows, topPct, bottomPct }`.
+Each `CabinSectionConfig` in `frontend/src/config/cabinLayouts.ts` positions a group of seat rows cleanly between real blueprint doors using `{ zoneIndex, rows, leftPct, rightPct }`. Seats render with `facing="left"` inside the horizontal hull (`-rotate-90`) so every seat and passenger faces the aircraft nose (`←`).
 
 ---
 

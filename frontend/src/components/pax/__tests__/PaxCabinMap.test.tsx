@@ -37,8 +37,9 @@ describe("cabinLayouts & PaxCabinMap (Airbus blueprint + cabin-colored seats)", 
     const emptySeats = container.querySelectorAll('[data-seat-state="empty"]');
     // 236 seats inside blueprint + 1 legend swatch
     expect(emptySeats.length).toBe(237);
-    // Economy seats always carry their dedicated cabin color variable
+    // Economy seats always carry their dedicated cabin color variable and face LEFT inside the horizontal blueprint
     expect(emptySeats[emptySeats.length - 1]).toHaveAttribute("data-seat-color", "var(--pax-seat-economy)");
+    expect(emptySeats[emptySeats.length - 1]).toHaveAttribute("data-seat-facing", "left");
 
     rerender(<PaxCabinMap layout={layout} boardedByCabin={{ ECONOMY: 18 }} />);
     const occupiedSeats = container.querySelectorAll('[data-seat-state="occupied"]');

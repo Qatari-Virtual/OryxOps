@@ -7,13 +7,15 @@ export type SeatVisualState = "empty" | "occupied" | "unavailable";
 export interface SeatIconProps {
   seatType: SeatTypeId;
   state?: SeatVisualState;
+  /** Orientation of seat & passenger: `"up"` for library swatches, `"left"` for horizontal nose-LEFT cabin maps. */
+  facing?: "up" | "left";
   label?: string;
   sizeClass?: string;
   className?: string;
 }
 
 /**
- * Theme-aware top-down aircraft seat micro-SVG (natively nose-UP).
+ * Theme-aware top-down aircraft seat micro-SVG.
  * - Seats ALWAYS keep their fixed cabin color (`--pax-seat-economy`, `--pax-seat-business`, `--pax-seat-first`),
  *   matching Qatar Airways seat maps — empty seats are colored sculpted seats, never blank wireframe boxes.
  * - `occupied`: keeps the exact same cabin-colored seat underneath and overlays `pax-silhouette.svg`
@@ -23,6 +25,7 @@ export interface SeatIconProps {
 export const SeatIcon = React.memo(function SeatIcon({
   seatType,
   state = "empty",
+  facing = "up",
   label,
   sizeClass = "h-7 w-7",
   className,
@@ -36,10 +39,12 @@ export const SeatIcon = React.memo(function SeatIcon({
       data-seat-type={seatType}
       data-seat-state={state}
       data-seat-color={meta.colorVar}
+      data-seat-facing={facing}
       title={label ?? `${meta.label} (${state})`}
       className={cn(
         "relative inline-flex shrink-0 items-center justify-center transition-opacity",
         sizeClass,
+        facing === "left" && "-rotate-90",
         state === "unavailable" && "opacity-25",
         className,
       )}
