@@ -71,7 +71,7 @@ export const SeatIcon = React.memo(function SeatIcon({
         <span
           aria-hidden="true"
           data-testid="pax-silhouette"
-          className="pointer-events-none absolute inset-0 m-auto mb-[16%] block h-[68%] w-[68%]"
+          className="pointer-events-none absolute inset-0 m-auto block h-[70%] w-[70%]"
           style={{
             backgroundColor: "var(--pax-figure)",
             filter: "drop-shadow(0 0 1px var(--pax-figure-halo)) drop-shadow(0 0 0.6px var(--pax-figure-halo))",

@@ -85,71 +85,17 @@ function MaskLayer({
 }
 
 function CabinBlueprintHull({ hull, icao }: { hull: CabinHullBlueprint; icao: string }) {
-  const ref = React.useRef<HTMLDivElement>(null);
-  const [diag, setDiag] = React.useState<string>("checking...");
-
-  React.useEffect(() => {
-    let active = true;
-    const urls = [
-      ["floor", hull.floorSvg],
-      ["amen", hull.amenitiesSvg],
-      ["lines", hull.linesSvg],
-    ] as const;
-
-    void (async () => {
-      const box = ref.current?.getBoundingClientRect();
-      const cs = ref.current?.lastElementChild
-        ? window.getComputedStyle(ref.current.lastElementChild)
-        : null;
-      const results = await Promise.all(
-        urls.map(async ([k, url]) => {
-          try {
-            const res = await fetch(url, { cache: "no-store" });
-            const ct = res.headers.get("content-type") ?? "none";
-            const txt = await res.text();
-            return `${k}:${res.status} ct=${ct} len=${txt.length} head=${JSON.stringify(txt.slice(0, 24))}`;
-          } catch (e) {
-            return `${k}:ERR(${String(e)})`;
-          }
-        }),
-      );
-      const summary = [
-        `[${icao}]`,
-        `rect=${box ? `${Math.round(box.width)}x${Math.round(box.height)}` : "null"}`,
-        `bg=${cs?.backgroundColor ?? "none"}`,
-        `mask=${cs?.getPropertyValue("mask-image").slice(0, 60) || "none"}`,
-        `wkitMask=${cs?.getPropertyValue("-webkit-mask-image").slice(0, 60) || "none"}`,
-        ...results,
-      ].join(" | ");
-      console.info("[PAX-HULL-DEBUG]", summary);
-      if (active) setDiag(summary);
-    })();
-
-    return () => {
-      active = false;
-    };
-  }, [hull, icao]);
-
   return (
-    <>
-      <div
-        ref={ref}
-        data-testid={`cabin-blueprint-${icao}`}
-        role="img"
-        aria-label={`${icao} Airbus cabin blueprint`}
-        className="pointer-events-none absolute inset-0 h-full w-full select-none"
-      >
-        <MaskLayer svgUrl={hull.floorSvg} color="var(--card)" />
-        <MaskLayer svgUrl={hull.amenitiesSvg} color="var(--pax-amenity-bg)" />
-        <MaskLayer svgUrl={hull.linesSvg} color="var(--cargo-hull-stroke)" />
-      </div>
-      <div
-        data-testid="pax-hull-debug"
-        className="pointer-events-auto absolute left-0 top-0 z-20 max-w-full rounded bg-amber-500/15 px-1.5 py-0.5 text-[9px] text-amber-800 dark:text-amber-200"
-      >
-        {diag}
-      </div>
-    </>
+    <div
+      data-testid={`cabin-blueprint-${icao}`}
+      role="img"
+      aria-label={`${icao} Airbus cabin blueprint`}
+      className="pointer-events-none absolute inset-0 h-full w-full select-none"
+    >
+      <MaskLayer svgUrl={hull.floorSvg} color="var(--card)" />
+      <MaskLayer svgUrl={hull.amenitiesSvg} color="var(--pax-amenity-bg)" />
+      <MaskLayer svgUrl={hull.linesSvg} color="var(--cargo-hull-stroke)" />
+    </div>
   );
 }
 
