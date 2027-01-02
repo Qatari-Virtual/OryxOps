@@ -2,7 +2,7 @@
 
 > **Status:** Active implementation (Executive Test Lab phase — no live booking/DB mutations yet)  
 > **Audience:** Engineers, UI contributors, and Executive testers  
-> **Related Docs:** [`unified-pax-belly-load-plan.md`](unified-pax-belly-load-plan.md) · [`ui-patterns.md`](ui-patterns.md) · [`design-system-spec.md`](design-system-spec.md) · [`cargo-system-plan.md`](cargo-system-plan.md)
+> **Related Docs:** [`pax-aircraft-svg-guide.md`](pax-aircraft-svg-guide.md) (step-by-step SVG extraction guide for coders) · [`unified-pax-belly-load-plan.md`](unified-pax-belly-load-plan.md) · [`ui-patterns.md`](ui-patterns.md) · [`design-system-spec.md`](design-system-spec.md) · [`cargo-system-plan.md`](cargo-system-plan.md)
 
 ---
 
@@ -21,7 +21,7 @@ Establish **one repeatable, data-driven template** where:
   - **Lower Deck Belly Hull (`A21NLowerHull`)**: horizontal nose-LEFT `BF 5 + BA 5` from `aca32101-jul-2026.pdf` p. 74 / p. 109.
   - **Executive-only Test UI** at **`/admin/pax-lab`** (`frontend/src/pages/admin/PaxCabinLab.tsx`).
 - **Deferred for team coders:**
-  - Remaining passenger airframes: `A320`, `A319`, `A332`, `A333`, `A359`, `A35K`, `B788`, `B789`, `B77W`, `B77L`, `A388` (Main + Upper deck).
+  - Remaining passenger airframes: `A320`, `A333`, `A359`, `A35K`, `B788`, `B789`, `B77W`, `B77L`, `A388` (Main + Upper deck). *(Excludes Amiri `A319` / `A332`.)*
 
 ---
 
