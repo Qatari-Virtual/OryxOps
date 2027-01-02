@@ -310,6 +310,15 @@
     --cargo-hull-wingbox: #CBD5E1;
     --cargo-door-fill: #FDE68A;
     --cargo-door-stroke: #B45309;
+
+    /* ── Passenger Cabin & Seat Colors (Light) ──────────────── */
+    --pax-seat-economy: #6A0C2C;
+    --pax-seat-business: #4B505A;
+    --pax-seat-first: #B58E43;
+    --pax-figure: #38BDF8;
+    --pax-figure-halo: #0F172A;
+    --pax-amenity-bg: #E2E8F0;
+    --pax-amenity-stroke: #64748B;
   }
 
   .dark {
@@ -403,6 +412,15 @@
     --cargo-hull-wingbox: #07090D;
     --cargo-door-fill: rgba(245, 158, 11, 0.28);
     --cargo-door-stroke: #FBBF24;
+
+    /* ── Passenger Cabin & Seat Colors (Dark) ───────────────── */
+    --pax-seat-economy: #A8244E;
+    --pax-seat-business: #64748B;
+    --pax-seat-first: #D4AF37;
+    --pax-figure: #38BDF8;
+    --pax-figure-halo: #090D16;
+    --pax-amenity-bg: #1E2430;
+    --pax-amenity-stroke: #64748B;
 
     --status-error-bg: rgba(244, 63, 94, 0.13);
     --status-error-text: #fca5a5;

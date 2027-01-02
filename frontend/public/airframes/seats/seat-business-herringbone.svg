@@ -1,11 +1,11 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" data-seat-type="business-herringbone">
-  <!-- Outer angled privacy pod (facing UP) -->
-  <path d="M 3 5.5 C 3 3.8, 4.3 2.5, 6 2.5 L 26 2.5 C 27.7 2.5, 29 3.8, 29 5.5 L 29 24 C 29 27.5, 26 29.5, 21 29.5 L 6.5 29.5 C 4.6 29.5, 3 27.9, 3 26 Z" fill="currentColor" fill-opacity="0.06"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" fill="currentColor" data-seat-type="business-herringbone">
+  <!-- Outer angled privacy pod shell (facing UP) -->
+  <path d="M 3 5.5 C 3 3.8, 4.3 2.5, 6 2.5 L 26 2.5 C 27.7 2.5, 29 3.8, 29 5.5 L 29 24 C 29 27.5, 26 29.5, 21 29.5 L 6.5 29.5 C 4.6 29.5, 3 27.9, 3 26 Z" fill-opacity="0.38"/>
   <!-- Side table console -->
-  <path d="M 29 13 L 21.5 13 L 21.5 2.5" stroke-opacity="0.45"/>
-  <!-- Diagonal angled seat -->
+  <rect x="22" y="3.2" width="6" height="9.2" rx="1.2" fill-opacity="0.65"/>
+  <!-- Diagonal angled flatbed seat -->
   <g transform="rotate(12 15 16)">
-    <rect x="8.5" y="5.7" width="12.5" height="15.5" rx="2"/>
-    <rect x="8.5" y="22" width="12.5" height="4.5" rx="2" fill="currentColor" fill-opacity="0.24"/>
+    <rect x="8.2" y="5.6" width="12.8" height="15.2" rx="2" fill-opacity="0.84"/>
+    <rect x="8.2" y="22" width="12.8" height="4.8" rx="2" fill-opacity="1"/>
   </g>
 </svg>

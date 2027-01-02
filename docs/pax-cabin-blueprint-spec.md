@@ -1,4 +1,4 @@
-# Passenger Cabin Blueprint & Seat Map Spec (`A21N` + Reusable Template)
+# Passenger Cabin Blueprint & Seat Map Spec (`A21N`, `A321` + Reusable Template)
 
 > **Status:** Active implementation (Executive Test Lab phase — no live booking/DB mutations yet)  
 > **Audience:** Engineers, UI contributors, and Executive testers  
@@ -8,137 +8,88 @@
 
 ## 1. Goal & Scope
 
-Establish **one repeatable, data-driven template** for rendering passenger aircraft cabins (seats + occupied passenger state) and lower-deck belly holds (`BF` / `BA` with locked `BAG` + open `ANY` cargo slots), so adding new aircraft requires **zero new React UI components**.
+Establish **one repeatable, data-driven template** where:
+1. **Airframe cabin blueprints come directly from official Airbus / Boeing ACAP PDFs** (real nose, cockpit windows, fuselage curve, passenger/emergency doors, overwing exits, bulkheads, galleys, and lavatories — nose pointing **UP**).
+2. **Airline seat maps (rows, columns, missing exit seats) are arranged strictly inside those real cabin compartments** between doors — zero fake CSS box outlines and zero clutter markings.
+3. **Seat types keep their fixed cabin colors** (matching Qatar Airways seat maps) whether empty or occupied, and **seated passengers render in one dedicated high-contrast color** overlaid cleanly on top.
 
 - **Built in this phase (reference implementations):**
-  - Reusable **nose-UP seat & passenger micro-SVG library** (`frontend/public/airframes/seats/`) covering every seat type in Qatar Airways's fleet.
-  - **Airbus A321neo-ACF (`A21N`)** CAD hull SVGs extracted from `aca32101-jul-2026.pdf` (p. 74 top-down outline; p. 109 `5 FWD + 5 AFT` belly holds).
-  - **Vertical nose-UP `<PaxCabinMap />`** (`frontend/src/components/pax/PaxCabinMap.tsx`) matching airline seat map ergonomics (zero horizontal scroll or clipping on phones or desktop), with dynamic cockpit/wall/tail fuselage shell, row numbers, seat letters, exit markers, galleys, and lavatories — plus the horizontal **Lower Deck Belly Hold** tab (`BF 5 + BA 5`).
-  - **Two verified Qatar Airways layouts in `cabinLayouts.ts`:**
-    - **`A21N` (`236Y` All-Economy):** Ex-AirAsia A321neo-ACF Mirus Hawk LR slimline (`3-3`, rows `1–41`, row `13` skipped, extra legroom on `1, 19–20, 30`, row `41` = `41B/41C` beside aft galley).
-    - **`A321` (`12J / 165Y = 177`):** Classic two-class A321-200 (`12` Business recliners rows `1–3` `2-2` + `165` Economy rows `8–36` skipping row `13`, row `12` `[2,2]` and row `25` `[2,3]`).
-  - **Executive-only Test UI** at **`/admin/pax-lab`** (`frontend/src/pages/admin/PaxCabinLab.tsx`) with aircraft switcher (`A21N · 236Y` | `A321 · 12J/165Y`), all 6 seat micro-SVGs (Empty / With Pax / Capped), and side-by-side **Without Pax vs. With Pax** comparison.
+  - **Solid, cabin-colored nose-UP seat micro-SVG library** (`frontend/public/airframes/seats/`) covering all 6 seat types + `pax-silhouette.svg`.
+  - **Real Airbus ACAP cabin hull layers (3 CSS-mask SVGs per aircraft for light/dark theming):**
+    - **`A21N`** (`A321neo-ACF`, `aca32101-jul-2026.pdf` **p. 98**, `2-4-1-991-011-A01`): Door 1, Dual Overwing Exits, Door 3, Door 4, forward/aft galleys & lavatories. Inside sits **QR `236Y` All-Economy** (`rows 1–41`, row `13` skipped, `19–20` at overwing exits, `30–41` aft of Door 3, `41B/41C` beside aft galley).
+    - **`A321`** (`A321-200` classic, `aca32101-jul-2026.pdf` **p. 97**, `2-4-1-991-006-A01`): Doors 1, 2, 3, and 4, forward/aft galleys & lavatories. Inside sits **QR `12J / 165Y = 177`** (`12J` rows `1–3` + `8–12` between Doors 1 & 2, `14–25` between Doors 2 & 3, `26–36` between Doors 3 & 4).
+  - **Lower Deck Belly Hull (`A21NLowerHull`)**: horizontal nose-LEFT `BF 5 + BA 5` from `aca32101-jul-2026.pdf` p. 74 / p. 109.
+  - **Executive-only Test UI** at **`/admin/pax-lab`** (`frontend/src/pages/admin/PaxCabinLab.tsx`).
 - **Deferred for team coders:**
   - Remaining passenger airframes: `A320`, `A319`, `A332`, `A333`, `A359`, `A35K`, `B788`, `B789`, `B77W`, `B77L`, `A388` (Main + Upper deck).
 
-> **Note on `aca32101-jul-2026.pdf`:** Airbus's ACAP cabin drawings show generic `244Y` (p. 98) and `16J/190Y` (p. 99) baseline layouts — they do not include Qatar Airways's `12J/165Y` layout. We use **p. 74** for the exact `44.51 m × 3.95 m` `A321neo-ACF` exterior hull, **p. 109** for the `5 + 5` lower-deck belly holds, and the **Qatar Airways A321 seat map PDF** for the `12J / 165Y` cabin grid.
+---
+
+## 2. Color System: Cabin-Colored Seats + Fixed Passenger Color
+
+All colors route through CSS variables in `frontend/src/style.css` (light and dark mode compliant). **Zero Unicode emojis** anywhere.
+
+| Token | Light | Dark | Purpose |
+| :--- | :--- | :--- | :--- |
+| `--pax-seat-economy` | `#6A0C2C` | `#A8244E` | Economy seats (Al-Annabi Burgundy, matches QR PDFs) |
+| `--pax-seat-business` | `#4B505A` | `#64748B` | Business seats (Executive Slate Charcoal, matches QR PDFs) |
+| `--pax-seat-first` | `#B58E43` | `#D4AF37` | First Class suites (OryxOps Champagne Gold) |
+| `--pax-figure` | `#38BDF8` | `#38BDF8` | Seated passenger silhouette (consistent across all cabins) |
+| `--pax-figure-halo` | `#0F172A` | `#090D16` | Subtle rim halo for high contrast on burgundy, charcoal, and gold |
+| `--pax-amenity-bg` | `#E2E8F0` | `#1E2430` | Galley / lavatory fills inside Airbus cabin blueprint |
+
+### Visual States & Minimal Markings Rule
+- **`empty`**: Solid sculpted seat SVG in its cabin color (`--pax-seat-*`). No stamped seat letters inside the seat.
+- **`occupied`**: Exact same solid sculpted seat SVG in its cabin color (never replaced by a flat burgundy box), with `pax-silhouette.svg` centered on the cushion in `--pax-figure` (`#38BDF8`).
+- **`unavailable`**: Same sculpted seat silhouette faded to `opacity: 0.22` (no dashed box borders).
+- **No clutter markings**: No seat letters printed over seats, no amber extra-legroom bars, and no dashed horizontal `EXIT ---- EXIT` banners cutting across the cabin. Doors and overwing exits come straight from the Airbus blueprint walls, paired with one quiet centered aisle row number per row (`tabular-nums`).
 
 ---
 
-## 2. Reusable Seat & Passenger Micro-SVG Library
+## 3. Reusable Seat & Passenger Micro-SVG Library (`frontend/public/airframes/seats/`)
 
-Located in `frontend/public/airframes/seats/`. All SVGs use `currentColor` strokes/fills or CSS mask rendering so they adapt cleanly to **light (`#FDF8F9`)** and **dark (`#0D0E12`)** surfaces without hardcoded colors. **Zero Unicode emojis** are used anywhere.
-
-| File | Purpose | Qatar Airways Aircraft Using It |
-| :--- | :--- | :--- |
-| `seat-economy.svg` | Standard Economy seat (top-down cushion + armrests + backrest) | All passenger aircraft |
-| `seat-business-recliner.svg` | Narrowbody Business recliner (`21"` width, `2-2` layout) | `A321` / `A21N`, `A320`, `A319` |
-| `seat-business-flatbed.svg` | Paired flatbed Business pod (`2-2-2` layout) | `A332`, `A333` |
-| `seat-business-herringbone.svg` | Angled `1-2-1` flatbed Business suite | `A359` (non-Qsuite), `B789`, `B788`, `A388` |
-| `seat-business-qsuite.svg` | Enclosed `1-2-1` Qsuite pod | `B77W`, `B77L`, `A35K`, Qsuite `A359` |
-| `seat-first.svg` | First Class suite (`23"` width, `1-2-1`) | `A388` Upper Deck |
-| `pax-silhouette.svg` | Minimal top-down seated passenger icon overlaid when occupied | All occupied seats |
-
-### Visual States
-
-| State | Seat Fill / Stroke | Occupied Icon | Meaning |
-| :--- | :--- | :---: | :--- |
-| `empty` | Transparent / muted hairline (`--border` / `--cargo-hull-stroke`) | Hidden | Open / unboarded seat |
-| `occupied` | Al-Annabi burgundy (`--primary`, soft high-contrast fill) | `pax-silhouette.svg` centered in white | Passenger boarded |
-| `unavailable` | Dashed muted outline, reduced opacity (`35%`) | Hidden | Beyond current reputation demand |
+All 6 seat SVGs face **UP** (toward the aircraft nose) and use solid layered alpha fills (`0.38–1.0`) so CSS masks render sculpted 3-tone plush seats in any cabin CSS token:
+- `seat-economy.svg` — Standard Economy seat (`--pax-seat-economy`)
+- `seat-business-recliner.svg` — Narrowbody Business recliner (`--pax-seat-business`)
+- `seat-business-flatbed.svg` — Paired flatbed pod (`--pax-seat-business`)
+- `seat-business-herringbone.svg` — Angled `1-2-1` flatbed (`--pax-seat-business`)
+- `seat-business-qsuite.svg` — Enclosed `1-2-1` Qsuite (`--pax-seat-business`)
+- `seat-first.svg` — First Class suite (`--pax-seat-first`)
+- `pax-silhouette.svg` — Top-down seated passenger icon (`--pax-figure`)
 
 ---
 
-## 3. Matched Airframe Hull SVGs (`A21N`)
+## 4. Cabin Blueprint SVG Convention (3 CSS-Mask Layers)
 
-Follows the exact freighter blueprint convention (`B77F`, `A33F`) — **nose pointing left**, cropped symmetrically, rendered via CSS mask inheriting `--cargo-hull-stroke`:
+For each aircraft `<ICAO>`, strip dummy Airbus/Boeing seats, callout arrows, text labels, and legends from the official ACAP interior plan-view page, rotate nose-**UP**, and emit 3 matching-`viewBox` mask layers in `frontend/public/airframes/`:
+1. `<ICAO>-cabin-floor.svg` — closed outer fuselage silhouette (rendered in `var(--card)`).
+2. `<ICAO>-cabin-amenities.svg` — galleys, lavatories, stowage, jumpseats (rendered in `var(--pax-amenity-bg)`).
+3. `<ICAO>-cabin-lines.svg` — fuselage walls, windows, cockpit panes, doors, overwing hatches, bulkheads (rendered in `var(--cargo-hull-stroke)`).
 
-| File | ViewBox | Notes |
-| :--- | :--- | :--- |
-| `frontend/public/airframes/A21N.svg` | Full plan view | `A321neo-ACF` top-down outline (sharklets, LEAP-1A nacelles, tail, cockpit, doors) |
-| `frontend/public/airframes/A21N-fuselage.svg` | Cropped hull | Closed nose-to-tail contour, cockpit panes, doors; no dorsal spine or dimension arrows |
-| `frontend/public/airframes/A21N-lower-fuselage.svg` | Identical cropped hull | Clean closed silhouette only — pixel-matched to `A21N-fuselage.svg` for deck toggle |
+### Implemented Blueprints & Compartment Alignment
+| Aircraft | ACAP Source Page | `viewBox` | Inner X Bounds | Seat Sections (top → bottom %) |
+| :--- | :--- | :--- | :--- | :--- |
+| **`A21N` (`236Y`)** | `aca32101-jul-2026.pdf` p. 98 | `0 0 67.70 684.60` | `9.2%` – `90.8%` | Rows `1–18` (`13.4–44.8%`) · Overwing `19–20` (`45.5–49.5%`) · `21–29` (`50.2–65.2%`) · Aft `30–41` (`69.0–91.2%`) |
+| **`A321` (`12J/165Y`)** | `aca32101-jul-2026.pdf` p. 97 | `0 0 75.60 674.40` | `8.8%` – `91.2%` | J `1–3` (`14.8–23.0%`) · Y `8–12` (`24.4–33.4%`) · Y `14–25` (`36.4–61.8%`) · Y `26–36` (`65.4–87.6%`) |
 
-Hull React component: `frontend/src/components/pax/A21NHull.tsx` exporting `A21NMainHull` and `A21NLowerHull`.
-
----
-
-## 4. Data-Driven Config Registry (`frontend/src/config/cabinLayouts.ts`)
-
-Every passenger aircraft is described by one `CabinLayoutConfig` object:
-
-```ts
-export type SeatTypeId =
-  | "economy"
-  | "business-recliner"
-  | "business-flatbed"
-  | "business-herringbone"
-  | "business-qsuite"
-  | "first";
-
-export interface CabinZoneConfig {
-  cabin: "FIRST" | "BUSINESS" | "ECONOMY";
-  label: string;
-  seatType: SeatTypeId;
-  /** Seats per side of aisle(s), e.g. [2, 2] for A321 J, [3, 3] for A321 Y, [1, 2, 1] for Qsuite. */
-  pattern: number[];
-  /** Physical row numbers (length = row count). Supports skipped rows (e.g. 13) and missing exit seats via rowOverrides. */
-  rows: number[];
-  /** Seat pitch in inches (informational metadata). */
-  pitchInches: number;
-  /** Total sellable seats in this zone. */
-  totalSeats: number;
-  /** Optional per-row seat count override (e.g. A321 row 12 has [2, 3], row 25 has [2, 3]). */
-  rowOverrides?: Record<number, number[]>;
-}
-
-export interface BellyHoldConfig {
-  forwardSlots: number;     // e.g. 5 for A321neo-ACF (3 w/ A321LR ACT tanks)
-  aftSlots: number;         // e.g. 5 for A321neo-ACF (3–4 w/ A321LR ACT tanks)
-  bagsPerSlot: number;      // approx pax checked bags per LD3/belly unit
-  stdPaxWeightKg: number;   // default 80
-  bagWeightPerPaxKg: number;// default 20
-}
-```
-
-### `A21N` (`12J / 165Y = 177`) Reference Numbers
-- **Business (`J`):** rows `1–3`, pattern `[2, 2]`, `business-recliner`, `45"` pitch = **`12` seats**
-- **Economy (`Y`):** rows `8–12`, `14–36` (`28` rows total; row `13` skipped per QR layout)
-  - Pattern `[3, 3]`, `economy`, `32"` pitch
-  - Row overrides matching QR A321 PDF:
-    - Row `12`: `[2, 2]` (wait — verified directly against attached PDF: row 12 has 2 left + 2 right? Let's match exact seat total = **165**! `28 × 6 = 168`; removing 3 seats gives `165` → Row `12`: `[2, 2]`? No, PDF shows Row `12`: `2` + `2`, Row `25`: `2` + `3` = `-3` seats! → Wait: count directly from PDF screenshot: Row `12` missing 1 on port (`2+3`)? Actually **Row `12` (`2+2`), Row `25` (`2+0`)** — let's encode cleanly with exact total **`165`** verified by a unit test!)
-- **Belly Hold (`A321neo-ACF`, p. 109):** `5` Forward (`BF`) + `5` Aft (`BA`) = **`10` lower-deck slots** (`bagsPerSlot: 35`, `stdPaxWeightKg: 80`, `bagWeightPerPaxKg: 20`).
+Each `CabinSectionConfig` in `frontend/src/config/cabinLayouts.ts` positions a group of seat rows cleanly between real blueprint doors using `{ zoneIndex, rows, topPct, bottomPct }`.
 
 ---
 
 ## 5. Executive-Only Test UI (`/admin/pax-lab`)
 
-- **Guard:** `ExecutiveRoute` using `isExecutive(user)` from `frontend/src/lib/access.ts` (global admins / `QRV001`–`QRV004` only; redirects others to `/`).
-- **UI Compliance:** Follows [`ui-patterns.md`](ui-patterns.md) (`Page` / `Section` / `Card` / `Tabs variant="underline"` / `Button`, `tabular-nums`, Al-Annabi burgundy tokens, `@remixicon/react` icons only, zero Unicode emojis, light & dark modes).
+- **Guard:** `ExecutiveRoute` (`isExecutive(user)` — global admins / `QRV001`–`QRV004` only).
 - **Features:**
-  1. **Seat Type Library Grid:** Shows all 6 seat micro-SVGs side by side in **Empty** vs. **With Pax Seated** states.
-  2. **A21N Cabin Preview:**
-     - **Underline Tabs:** `Cabin (Seats)` ↔ `Lower Deck (Belly)`
-     - **Quick State Toggle:** `Empty (0 pax)` / `Full (177 pax)` / `Custom`
-     - **Side-by-Side Comparison:** View **Without Pax** and **With Pax** stacked cleanly inside the page width.
-     - **Live Boarding Controls:** Adjust `Business (J)` (`0–12`) and `Economy (Y)` (`0–165`) counts with `+/-` and range sliders; watch seats fill in real time and `BAG` slots auto-lock in the Lower Deck (`BF` / `BA`) with live `pax_weight_kg` + `baggage_kg` payload readouts.
+  - All 6 seat micro-SVGs in their cabin colors (**Empty** / **With Pax** / **Capped**).
+  - Aircraft switcher tabs: **`A21N · 236Y`** (`p.98` ACF hull) | **`A321 · 12J/165Y`** (`p.97` classic hull).
+  - Boarding `+/-` & slider controls, `Fill All` / `Clear All`, live pax/bag weights & `BAG` slot count.
+  - **`Empty` / `With Pax` / `Compare Both`** side-by-side layout (`lg:grid-cols-2`).
+  - Underline tabs per map: **`Cabin`** (vertical Airbus blueprint + colored seats + cyan pax icons) ↔ **`Lower Deck`** (`BF 5 + BA 5` belly hold auto-locking `BAG` slots).
 
 ---
 
-## 6. How Coders Add the Remaining Passenger Aircraft
+## 6. Adding Remaining Passenger Aircraft
 
-1. **Extract hull SVGs** from the aircraft's official ACAP PDF into `frontend/public/airframes/<ICAO>.svg`, `<ICAO>-fuselage.svg`, and `<ICAO>-lower-fuselage.svg` (same nose-left closed contour convention as `A21N` and `A33F`).
-2. **Create `<ICAO>Hull.tsx`** under `frontend/src/components/pax/` exporting `<ICAO>MainHull` and `<ICAO>LowerHull`.
-3. **Add one entry** to `CABIN_LAYOUTS` in `frontend/src/config/cabinLayouts.ts` referencing the existing seat micro-SVGs (`economy`, `business-recliner`, `business-flatbed`, `business-herringbone`, `business-qsuite`, `first`).
-4. **Register the hull** in `<PaxCabinMap />`'s hull lookup map and add a Vitest test asserting exact `totalSeats` per cabin.
-
----
-
-## 7. Verification Checklist (DoD)
-
-- [ ] Unit tests verify `cabinLayouts.ts` seat math (`A21N`: `12J + 165Y = 177`).
-- [ ] Unit tests verify `<PaxCabinMap />` renders empty & occupied seats, deck toggle (`Cabin` ↔ `Lower Deck`), and auto-locked `BAG` belly slots.
-- [ ] Unit test verifies `/admin/pax-lab` renders seat showcase and Empty vs. Occupied toggles.
-- [ ] Zero Unicode emojis; `@remixicon/react` only.
-- [ ] Visual PNG inspection of `A21N.svg`, `A21N-fuselage.svg`, `A21N-lower-fuselage.svg`, and seat micro-SVGs.
-- [ ] Zero new TypeScript errors in created/modified files.
+1. Export the official ACAP interior plan-view page to SVG via Inkscape, strip dummy seats/callouts/text, rotate nose-UP, and emit `<ICAO>-cabin-floor.svg`, `<ICAO>-cabin-amenities.svg`, and `<ICAO>-cabin-lines.svg` into `frontend/public/airframes/`.
+2. Add the matching `CabinLayoutConfig` entry in `frontend/src/config/cabinLayouts.ts` with `cabinHull` (`aspectRatio`, `floorSvg`, `amenitiesSvg`, `linesSvg`, `innerLeftPct`, `innerRightPct`) and `sections` aligned cleanly between the real doors.
+3. Add the aircraft ICAO to `AIRCRAFT_ORDER` in `PaxCabinLab.tsx` and assert exact `totalSeats` + section sums in `PaxCabinMap.test.tsx`.

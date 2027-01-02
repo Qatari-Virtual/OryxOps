@@ -7,10 +7,6 @@ export type SeatVisualState = "empty" | "occupied" | "unavailable";
 export interface SeatIconProps {
   seatType: SeatTypeId;
   state?: SeatVisualState;
-  /** Optional short seat letter (e.g. "A") rendered subtly on empty seats when legible. */
-  seatLetter?: string;
-  /** Marks exit/bulkhead seats with a subtle amber leading-edge bar. */
-  extraLegroom?: boolean;
   label?: string;
   sizeClass?: string;
   className?: string;
@@ -18,15 +14,15 @@ export interface SeatIconProps {
 
 /**
  * Theme-aware top-down aircraft seat micro-SVG (natively nose-UP).
- * - `empty`: clean card background with crisp seat outline and optional seat letter
- * - `occupied`: Al-Annabi burgundy seat shell with crisp white seated pax silhouette
- * - `unavailable`: faded dashed outline indicating seat beyond current demand
+ * - Seats ALWAYS keep their fixed cabin color (`--pax-seat-economy`, `--pax-seat-business`, `--pax-seat-first`),
+ *   matching Qatar Airways seat maps — empty seats are colored sculpted seats, never blank wireframe boxes.
+ * - `occupied`: keeps the exact same cabin-colored seat underneath and overlays `pax-silhouette.svg`
+ *   in one dedicated high-contrast passenger color (`--pax-figure`).
+ * - `unavailable`: same sculpted seat silhouette faded gently (`opacity-25`).
  */
 export const SeatIcon = React.memo(function SeatIcon({
   seatType,
   state = "empty",
-  seatLetter,
-  extraLegroom = false,
   label,
   sizeClass = "h-7 w-7",
   className,
@@ -39,28 +35,21 @@ export const SeatIcon = React.memo(function SeatIcon({
       aria-label={label ?? `${meta.label} (${state})`}
       data-seat-type={seatType}
       data-seat-state={state}
-      data-extra-legroom={extraLegroom ? "true" : undefined}
+      data-seat-color={meta.colorVar}
       title={label ?? `${meta.label} (${state})`}
       className={cn(
-        "relative inline-flex shrink-0 items-center justify-center rounded-[5px] transition-colors",
+        "relative inline-flex shrink-0 items-center justify-center transition-opacity",
         sizeClass,
-        state === "occupied" && "bg-primary text-primary-foreground shadow-xs",
-        state === "empty" && "bg-card border border-border/80 text-muted-foreground",
-        state === "unavailable" && "bg-transparent border border-dashed border-border opacity-35",
-        extraLegroom && state !== "unavailable" && "border-t-2 border-t-amber-500",
+        state === "unavailable" && "opacity-25",
         className,
       )}
     >
-      {/* Sculpted seat micro-SVG layer */}
+      {/* Solid cabin-colored sculpted seat SVG layer */}
       <span
         aria-hidden="true"
-        className={cn(
-          "block h-[92%] w-[92%]",
-          state === "occupied"
-            ? "bg-primary-foreground/30"
-            : "bg-muted-foreground/75",
-        )}
+        className="block h-full w-full"
         style={{
+          backgroundColor: meta.colorVar,
           WebkitMaskImage: `url('${meta.svgUrl}')`,
           maskImage: `url('${meta.svgUrl}')`,
           WebkitMaskSize: "contain",
@@ -72,23 +61,15 @@ export const SeatIcon = React.memo(function SeatIcon({
         }}
       />
 
-      {/* Seat letter hint on empty seats */}
-      {state === "empty" && seatLetter && (
-        <span
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-0 flex items-center justify-center pb-[18%] text-[8.5px] font-bold leading-none text-foreground/70"
-        >
-          {seatLetter}
-        </span>
-      )}
-
-      {/* Seated passenger silhouette overlaid on occupied seats */}
+      {/* Dedicated fixed-color passenger silhouette overlaid when occupied */}
       {state === "occupied" && (
         <span
           aria-hidden="true"
           data-testid="pax-silhouette"
-          className="pointer-events-none absolute inset-0 m-auto mb-[18%] block h-[64%] w-[64%] bg-primary-foreground"
+          className="pointer-events-none absolute inset-0 m-auto mb-[16%] block h-[68%] w-[68%]"
           style={{
+            backgroundColor: "var(--pax-figure)",
+            filter: "drop-shadow(0 0 1px var(--pax-figure-halo)) drop-shadow(0 0 0.6px var(--pax-figure-halo))",
             WebkitMaskImage: `url('${PAX_SILHOUETTE_URL}')`,
             maskImage: `url('${PAX_SILHOUETTE_URL}')`,
             WebkitMaskSize: "contain",

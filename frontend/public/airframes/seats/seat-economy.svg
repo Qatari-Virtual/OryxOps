@@ -1,11 +1,11 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 26" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" data-seat-type="economy">
-  <!-- Seat cushion (facing UP toward aircraft nose) -->
-  <rect x="4" y="3" width="16" height="14.5" rx="2.5" fill="currentColor" fill-opacity="0.06"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 26" fill="currentColor" data-seat-type="economy">
   <!-- Left & right armrests -->
-  <rect x="1.8" y="6" width="2.1" height="11.5" rx="1" fill="currentColor" fill-opacity="0.16"/>
-  <rect x="20.1" y="6" width="2.1" height="11.5" rx="1" fill="currentColor" fill-opacity="0.16"/>
-  <!-- Backrest at bottom -->
-  <path d="M 3.6 17.5 Q 12 15.8 20.4 17.5 L 20.4 20.8 Q 20.4 23 18.2 23 L 5.8 23 Q 3.6 23 3.6 20.8 Z" fill="currentColor" fill-opacity="0.22"/>
-  <!-- Headrest pillow -->
-  <rect x="7" y="19.3" width="10" height="3.2" rx="1.4" fill="currentColor" fill-opacity="0.28" stroke-width="1.1"/>
+  <rect x="1.2" y="5.5" width="2.4" height="12.5" rx="1.1" fill-opacity="0.92"/>
+  <rect x="20.4" y="5.5" width="2.4" height="12.5" rx="1.1" fill-opacity="0.92"/>
+  <!-- Solid sculpted seat cushion (facing UP toward nose) -->
+  <rect x="4.1" y="2.6" width="15.8" height="13.4" rx="2.4" fill-opacity="0.74"/>
+  <!-- Subtle backrest curve gap separates cushion from backrest -->
+  <path d="M 3.6 17.1 Q 12 15.6 20.4 17.1 L 20.4 20.9 Q 20.4 23.4 17.9 23.4 L 6.1 23.4 Q 3.6 23.4 3.6 20.9 Z" fill-opacity="0.96"/>
+  <!-- Plush headrest pillow -->
+  <rect x="7" y="19.2" width="10" height="3.3" rx="1.5" fill-opacity="1"/>
 </svg>
