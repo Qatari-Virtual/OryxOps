@@ -380,8 +380,6 @@ export default function CargoFleet() {
     [fleet, currentPilotId],
   );
 
-  const photo = aircraftPhoto("B77F", "Qatar");
-
   const handleClaim = async (frame: CargoFleetOut) => {
     setActionError(null);
     setClaimingId(frame.id);
@@ -421,7 +419,7 @@ export default function CargoFleet() {
           frame={frame}
           isMine={isFrameMine(frame)}
           isClaiming={isClaiming && claimingId === frame.id}
-          photo={photo}
+          photo={aircraftPhoto(frame.type_icao, "Qatar")}
           onClaim={() => void handleClaim(frame)}
           onOpenDeck={() => navigate(`/cargo/flight/${frame.id}`)}
         />

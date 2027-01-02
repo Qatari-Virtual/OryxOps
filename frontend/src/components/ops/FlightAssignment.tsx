@@ -35,7 +35,10 @@ export function aircraftPhoto(
     return undefined;
 
   const retro = type === "B77W" && /retro/i.test(livery ?? "");
-  const freighter = type === "A332" && /cargo/i.test(livery ?? "");
+  const freighter =
+    type === "A33F" ||
+    type === "A332F" ||
+    (type === "A332" && /cargo/i.test(livery ?? ""));
   const file = retro ? "B77W-retro" : freighter ? "A332F" : type;
   return PHOTOS[`../../assets/aircraft-photos/${file}.webp`];
 }
